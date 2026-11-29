@@ -2,7 +2,7 @@
 
 ## Latest milestone (CI2h)
 
-**In progress: self-review done, awaiting the implementation review.** Plan `docs/ai-workflow/CONTROLLER_CI2H_PLAN.md` (revision 4), three checkpoints; the after-merge determinism check runs in two legs, each checking one part of the scenario catalogue.
+**Complete: accepted by policy (`MILESTONE_COMPLETE`).** Accepted after the functional review passed (checks green at the approved head; flows 1 and 2 were rerun on the host after the sandbox's environmental failure, `unshare` refused there). Two Optional findings go to follow-up issue #393, three are fixed. Plan `docs/ai-workflow/CONTROLLER_CI2H_PLAN.md` (revision 4), three checkpoints; the after-merge determinism check runs in two legs, each checking one part of the scenario catalogue.
 
 - **CP1 complete (verified state).** `tests/test_catalogue_determinism.py` replaces `CatalogueDeterminismTest` with `CatalogueDeterminismLeg0Test` and `CatalogueDeterminismLeg1Test` over one base (`LEGS = 2`). `partition(names, seconds, parts)` (D2) places each scenario, largest first, on the part with the smallest total; `committed_seconds` reads the CI-profile seconds of each scenario's generated atom from `tools/test_timings.json`. A leg lists the catalogue in the sandbox, runs both passes of its part at the same time in two clones, asserts the records of each pass equal the part exactly and compares the summaries. New classes `PartitionTest` (five pure cases) and `CatalogueCoverageTest` (the parts together equal the registered catalogue, at least 15); `IsolationGateTest` points at a leg class. `tools/test_timings.json` replaces the old class's entry with seeded, hand-kept entries for every class of the module (legs 537.7 s each; `RunConcurrentlyTest` 2 s/3, `RunBoundedTest` 12 s/5, `IsolationGateTest` 1 s/2, `PartitionTest` 1 s/5, `CatalogueCoverageTest` 2 s/1, seconds measured once locally and rounded up). Verified with `tests.test_catalogue_determinism` (both legs ran, 172 s each locally), `tests.test_test_shards`, `tests.test_run_scenarios`, `tests.test_package_structure` and `tests.test_write_containment` (322 tests, 8 shards, exact coverage, passing).
 
@@ -844,4 +844,4 @@ Expected: every `rc=0`; `# Test run: PASS`; `preflight-accept` `"ok": true`.
 
 ## Next action
 
-`/milestone-plan` for `workflow-controller-ci2h` (CI: split the after-merge determinism check (#317)), the item `python3 scripts/workflow_backlog.py next` returns, ready for `PLANNING`.
+`/milestone-plan` for `workflow-controller-bl1` (Owner-requested backlog and docs changes run through the Controller), the item `python3 scripts/workflow_backlog.py next` returns, ready for `PLANNING`.

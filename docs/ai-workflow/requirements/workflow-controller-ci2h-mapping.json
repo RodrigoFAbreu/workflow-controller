@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "work_item_id": "workflow-controller-ci2h",
+  "requirements": {
+    "R1": {
+      "description": "The determinism check runs in two legs, each running both passes of one deterministic part of the catalogue and comparing them, and the parts together are the whole catalogue",
+      "checkpoint_ids": [
+        "CP1"
+      ]
+    },
+    "R2": {
+      "description": "The generated workflows run two legs of each after-merge check under the same job ids, the planner puts the two determinism leg classes on different shards, and the six-runner peak and the release gate are unchanged",
+      "checkpoint_ids": [
+        "CP2"
+      ]
+    },
+    "R3": {
+      "description": "The pages and item records state the split, the partition rule, the estimate with its caveat and the open point that 6 to 9 minutes needs more than six runners",
+      "checkpoint_ids": [
+        "CP3"
+      ]
+    }
+  }
+}

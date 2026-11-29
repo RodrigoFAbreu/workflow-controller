@@ -237,8 +237,11 @@ python3 tools/run_tests.py --replay RESULTS/plan.json [--shard i]   # re-run a r
   `python3 tools/run_tests.py main-check MODULE` runs one the way `CI` does
   on `main` (it fails on an empty selection, a skip or a failure);
   `main-check MODULE --shard I --of N` runs leg `I` of `N` of the module's plan
-  (CI runs the mutation check as three legs, each failing closed on its own
-  tests). `--shards N` pins it, `--jobs J` runs at most `J` at
+  (CI runs the mutation check and the determinism check as two legs each, each
+  failing closed on its own tests; the determinism module's legs are the
+  generated classes `CatalogueDeterminismLeg0Test` and `...Leg1Test`, and a new
+  scenario is placed on a leg by `partition` in `tests/test_catalogue_determinism.py`
+  from the committed timings, so it needs no table entry). `--shards N` pins it, `--jobs J` runs at most `J` at
   once, and `--target-seconds`, `--min-shards` and `--max-shards`
   override the planning parameters. A local shard runs its conformance suites
   (CI's do not, see above) in a helper process beside its Controller tests (the same executor in
@@ -357,6 +360,14 @@ python3 tools/run_tests.py --replay RESULTS/plan.json [--shard i]   # re-run a r
   different: its old entry names an atom that no longer exists, which
   `CommittedTimingsTest` rejects until a `timings merge` prunes it (the
   merge drops every entry the inventory no longer contains).
+  **Hand-kept entries.** The entries of `tests.test_catalogue_determinism` in
+  `tools/test_timings.json` are seeded by hand and never refreshed: the weekly
+  refresh collects only pull-request runs, `CI_PLACEMENT` places that module on
+  `main`, and the after-merge job uploads no timings artifact, so no record of
+  it reaches `timings merge`. A class added to the module therefore needs a
+  timing entry in the same change, which `tests.test_ci_workflows` enforces (an
+  untimed class would shift the module mean and could put both legs on one
+  shard).
   **Staleness ratchet.** Nothing else rejects an atom with no entry, so
   `CommittedTimingsTest` also fails when the atoms absent from the committed file
   hold more than `MAX_UNTIMED_TEST_SHARE` (20 percent) of the tests of the atoms the

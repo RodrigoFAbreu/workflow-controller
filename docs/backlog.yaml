@@ -614,7 +614,7 @@ items:
     detail: docs/items/workflow-controller-ci2g.md
   - id: workflow-controller-ci2h
     title: "CI: split the after-merge determinism check (#317)"
-    status: next
+    status: done
     order: 105
     depends_on: [workflow-controller-ci2d]
     detail: docs/items/workflow-controller-ci2h.md

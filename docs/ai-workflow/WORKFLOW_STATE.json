@@ -87465,6 +87465,643 @@
         "evaluated_at": "2026-11-26T17:13:42Z",
         "workflow_release": "2.29.3"
       }
+    },
+    "workflow-controller-ci2h": {
+      "work_item_type": "product",
+      "work_item_kind": "product",
+      "work_item_id": "workflow-controller-ci2h",
+      "parent_work_item_id": null,
+      "plan_path": "docs/ai-workflow/CONTROLLER_CI2H_PLAN.md",
+      "registry_path": "docs/ai-workflow/registry/workflow-controller-ci2h-registry.json",
+      "mapping_path": "docs/ai-workflow/requirements/workflow-controller-ci2h-mapping.json",
+      "governing_workflow_version": "2.2",
+      "phase": "MILESTONE_COMPLETE",
+      "plan_revision": 4,
+      "implementation_revision": 3,
+      "functional_review_round": null,
+      "base_commit": "5a1d0ac702d49dfa56f55513a3d6e0af9e4aef9f",
+      "reviewed_implementation_head": "c9c9c45fb453a8f236705434421ad9515c599f21",
+      "current_checkpoint_id": null,
+      "last_completed_checkpoint_id": "CP3",
+      "checkpoints": {
+        "CP1": {
+          "status": "COMPLETE",
+          "start_commit": "02b671e6d85ba78bf3dd07b63b1a392017ade85e"
+        },
+        "CP2": {
+          "status": "COMPLETE",
+          "start_commit": "30a3200f268f06848ef781e16d5ad9f22e3d7ad4"
+        },
+        "CP3": {
+          "status": "COMPLETE",
+          "start_commit": "3c463d1c9b3b9bd986d9b47ea31a7f4960b37b38"
+        }
+      },
+      "current_bundle_id": "5e0aeb26623209ef93eab7dc5c1322e4f85bb5c3844581fb7c97c6ce3aaa8c24",
+      "plan_approval": {
+        "status": "CURRENT",
+        "basis": "POLICY_SATISFIED",
+        "reviewed_bundle_id": "5e0aeb26623209ef93eab7dc5c1322e4f85bb5c3844581fb7c97c6ce3aaa8c24",
+        "approved_review_content_id": "b45cd5e01e5a9d1b2ec7703950ed43773a4d32118a21e3aaba64cfc3a62de76f",
+        "review_content_manifest": [
+          {
+            "path": "docs/ai-workflow/CONTROLLER_CI2H_PLAN.md",
+            "exists": true,
+            "mode": "100644",
+            "blob": "b92fae5896ee214a98ce433742727729af6fbf50"
+          },
+          {
+            "path": "docs/ai-workflow/registry/workflow-controller-ci2h-registry.json",
+            "exists": true,
+            "mode": "100644",
+            "blob": "acbc4815c34bb7fe9d50b200adf9b8ac018dfba9"
+          },
+          {
+            "path": "docs/ai-workflow/requirements/workflow-controller-ci2h-mapping.json",
+            "exists": true,
+            "mode": "100644",
+            "blob": "2ac936646fc0edf3d126252788ed078b1e25111d"
+          }
+        ],
+        "reviewed_content_commit": null,
+        "legacy_evidence": null,
+        "user_confirmation": "policy:bae758b4f4ce132042f656ca8ff42d47634c2abae3b005efbb3aa2c9513e56a3",
+        "waived_guarantees": [],
+        "recorded_at": "2026-11-29T00:05:45Z",
+        "policy_evidence": {
+          "policy_digest": "bae758b4f4ce132042f656ca8ff42d47634c2abae3b005efbb3aa2c9513e56a3",
+          "policy_source": "default",
+          "file_digest": null,
+          "adopted_digest": null,
+          "adopted_at": null,
+          "requirements": [
+            {
+              "id": "gate_reachable",
+              "met": true,
+              "detail": "the approval gate is reachable"
+            },
+            {
+              "id": "verdict_approve_bound",
+              "met": true,
+              "detail": "the latest verdict is APPROVE and names the current bundle"
+            },
+            {
+              "id": "distinct_reviewer_models",
+              "met": true,
+              "detail": "families 'anthropic' and 'openai' differ"
+            },
+            {
+              "id": "review_evidence_audited",
+              "met": true,
+              "detail": "both stages carry the audit keys"
+            }
+          ],
+          "inputs": {
+            "review_content_id": "b45cd5e01e5a9d1b2ec7703950ed43773a4d32118a21e3aaba64cfc3a62de76f",
+            "ledger": {
+              "local": {
+                "bundle_id": "5e0aeb26623209ef93eab7dc5c1322e4f85bb5c3844581fb7c97c6ce3aaa8c24",
+                "verdict": "APPROVE",
+                "round": 4,
+                "verdict_sha256": "daecbafd1420731b9383f1145c2df4f19cb99849c6b1fb583a9113a90dc82dc8",
+                "ledger_entry_sha256": "61f0517f9ecc5f933deff4985ef890340b2632cec7e5874032461e719ea620fd",
+                "run_ref": "session:local /home/rodrigo/Workspace/workflow-controller/.ai-review/workflow-controller-ci2h/feedback/REVIEW_FEEDBACK.md",
+                "reviewer_model": "anthropic/claude-opus-5-5"
+              },
+              "manual": {
+                "bundle_id": "5e0aeb26623209ef93eab7dc5c1322e4f85bb5c3844581fb7c97c6ce3aaa8c24",
+                "verdict": "APPROVE",
+                "round": 4,
+                "verdict_sha256": "99aafa3c4644f289d0b949bd61752b41af99fce84e863e114ef6141e73d05793",
+                "ledger_entry_sha256": "a8b23ea32a0c740b4df16609cdf3c2d714231de35a8cff9705723d27f7923556",
+                "run_ref": "codex:20261129T000044Z-1c20e3da",
+                "reviewer_model": "openai/gpt-6.1-sol"
+              }
+            },
+            "gate_status_digest": "208019226c6b1f204dc9cf40421b18bfb7dcdd87f3fee052ed0d7e6aa156165f"
+          },
+          "floor_digest": null,
+          "trust": {
+            "review_verdicts": "orchestrator"
+          },
+          "evaluated_at": "2026-11-29T00:05:45Z",
+          "workflow_release": "2.29.3"
+        }
+      },
+      "technical_approval": {
+        "status": "CURRENT",
+        "basis": "POLICY_SATISFIED",
+        "reviewed_bundle_id": "2a86a97498894605688da3a59aaf0d22d00027350f3fa741c7a764c202deb3ca",
+        "approved_review_content_id": "8dd4742369bb63b53453416719b545414f29e6ee0dc07419356fbd066cc9581d",
+        "review_content_manifest": [
+          {
+            "path": "docs/ai-workflow/registry/workflow-controller-ci2h-artifacts.json",
+            "exists": true,
+            "mode": "100644",
+            "blob": "2f0f1761786ee7993310b370c02cf7624159e2c0"
+          },
+          {
+            "path": "docs/guide/ci-and-releases.md",
+            "exists": true,
+            "mode": "100644",
+            "blob": "e729f0a7373604ec94edd5b9730a925296907cab"
+          },
+          {
+            "path": "docs/guide/development.md",
+            "exists": true,
+            "mode": "100644",
+            "blob": "6cacd3faf00a9fc2902ac6e5c7e238881b17178a"
+          },
+          {
+            "path": "tests/test_catalogue_determinism.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "982c89fcaf84df26372d229c9b0e2e8435d8cf2b"
+          },
+          {
+            "path": "tests/test_ci_workflows.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "de84de795223f7d39ff3d267c85bbffcd628f0e0"
+          },
+          {
+            "path": "tools/ci_workflows.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "d678307398942a33c667a6d33983c5068baf2be6"
+          },
+          {
+            "path": "tools/test_timings.json",
+            "exists": true,
+            "mode": "100644",
+            "blob": "1dc02489f4def24870b6f1d622dee9c924dddd39"
+          }
+        ],
+        "reviewed_content_commit": "c9c9c45fb453a8f236705434421ad9515c599f21",
+        "legacy_evidence": null,
+        "user_confirmation": "policy:bae758b4f4ce132042f656ca8ff42d47634c2abae3b005efbb3aa2c9513e56a3",
+        "waived_guarantees": [],
+        "recorded_at": "2026-11-29T01:31:17Z",
+        "policy_evidence": {
+          "policy_digest": "bae758b4f4ce132042f656ca8ff42d47634c2abae3b005efbb3aa2c9513e56a3",
+          "policy_source": "default",
+          "file_digest": null,
+          "adopted_digest": null,
+          "adopted_at": null,
+          "requirements": [
+            {
+              "id": "gate_reachable",
+              "met": true,
+              "detail": "the approval gate is reachable"
+            },
+            {
+              "id": "verdict_approve_bound",
+              "met": true,
+              "detail": "the latest verdict is APPROVE and names the current bundle"
+            },
+            {
+              "id": "distinct_reviewer_models",
+              "met": true,
+              "detail": "families 'anthropic' and 'openai' differ"
+            },
+            {
+              "id": "review_evidence_audited",
+              "met": true,
+              "detail": "both stages carry the audit keys"
+            }
+          ],
+          "inputs": {
+            "review_content_id": "8dd4742369bb63b53453416719b545414f29e6ee0dc07419356fbd066cc9581d",
+            "ledger": {
+              "local": {
+                "bundle_id": "2a86a97498894605688da3a59aaf0d22d00027350f3fa741c7a764c202deb3ca",
+                "verdict": "APPROVE",
+                "round": 3,
+                "verdict_sha256": "8ca00bb6ccae0a425fcd8f0adcb711fcc0a60839f25e1e5c0a5247ae7e6b10ce",
+                "ledger_entry_sha256": "fae51b23c79a1d7c93a70d49418cace5a08781467ea87df303cdf552619a45ce",
+                "run_ref": "session:local /home/rodrigo/Workspace/workflow-controller/.ai-review/workflow-controller-ci2h/feedback/REVIEW_FEEDBACK.md",
+                "reviewer_model": "anthropic/claude-opus-5-5"
+              },
+              "manual": {
+                "bundle_id": "2a86a97498894605688da3a59aaf0d22d00027350f3fa741c7a764c202deb3ca",
+                "verdict": "APPROVE",
+                "round": 3,
+                "verdict_sha256": "1703b30cae5b9f49d2f2a1dbfe7bf86f55cd2f4d7c7b4025e028f790a572b29e",
+                "ledger_entry_sha256": "10f913e073c416d1f50c8319de2f8ecc6de7466a785d500d237b97299eb03a1b",
+                "run_ref": "codex:20261129T012729Z-9b953f6c",
+                "reviewer_model": "openai/gpt-6.1-sol"
+              }
+            },
+            "gate_status_digest": "208019226c6b1f204dc9cf40421b18bfb7dcdd87f3fee052ed0d7e6aa156165f"
+          },
+          "floor_digest": null,
+          "trust": {
+            "review_verdicts": "orchestrator"
+          },
+          "evaluated_at": "2026-11-29T01:31:17Z",
+          "workflow_release": "2.29.3"
+        }
+      },
+      "technical_review_block_pins": [],
+      "plan_review_stages": {
+        "review_content_id": "b45cd5e01e5a9d1b2ec7703950ed43773a4d32118a21e3aaba64cfc3a62de76f",
+        "LOCAL_MODEL_PLAN_REVIEW": {
+          "bundle_id": "5e0aeb26623209ef93eab7dc5c1322e4f85bb5c3844581fb7c97c6ce3aaa8c24",
+          "verdict": "APPROVE",
+          "round": 4,
+          "completed_at": "2026-11-28T01:41:37Z",
+          "verdict_sha256": "daecbafd1420731b9383f1145c2df4f19cb99849c6b1fb583a9113a90dc82dc8",
+          "run_ref": "session:local /home/rodrigo/Workspace/workflow-controller/.ai-review/workflow-controller-ci2h/feedback/REVIEW_FEEDBACK.md",
+          "reviewer_model": "anthropic/claude-opus-5-5"
+        },
+        "MANUAL_EXTERNAL_PLAN_REVIEW": {
+          "bundle_id": "5e0aeb26623209ef93eab7dc5c1322e4f85bb5c3844581fb7c97c6ce3aaa8c24",
+          "verdict": "APPROVE",
+          "round": 4,
+          "completed_at": "2026-11-29T00:02:34Z",
+          "verdict_sha256": "99aafa3c4644f289d0b949bd61752b41af99fce84e863e114ef6141e73d05793",
+          "run_ref": "codex:20261129T000044Z-1c20e3da",
+          "reviewer_model": "openai/gpt-6.1-sol"
+        }
+      },
+      "functional_acceptance_status": null,
+      "blocking_decisions": [],
+      "review_round_counts": {
+        "plan": {
+          "local": 4,
+          "external": 1
+        },
+        "implementation": {
+          "local": 3,
+          "external": 2
+        }
+      },
+      "state_revision": 31,
+      "last_transition": "2026-11-29T10:38:03Z",
+      "feedback_layout": "scoped",
+      "plan_review_binding": {
+        "status": "BOUND",
+        "at": "2026-11-28T01:40:03Z",
+        "consumed": {
+          "review_content_id": "a6a5dab118733f72d3b571282bc86523f303504fe1e534f6a1a1f82038935303",
+          "plan_revision": 3,
+          "legacy": false
+        },
+        "published": {
+          "review_content_id": "b45cd5e01e5a9d1b2ec7703950ed43773a4d32118a21e3aaba64cfc3a62de76f",
+          "plan_revision": 4
+        },
+        "bound": {
+          "review_content_id": "b45cd5e01e5a9d1b2ec7703950ed43773a4d32118a21e3aaba64cfc3a62de76f",
+          "bundle_id": "5e0aeb26623209ef93eab7dc5c1322e4f85bb5c3844581fb7c97c6ce3aaa8c24",
+          "plan_revision": 4
+        }
+      },
+      "consumed_plan_review_content_ids": [
+        "2b60d542d69fa8a826d15812c2f7b8ba6c4f33b86b51ad907eec3607e4fc3a19",
+        "37953899f7b04ad03f12322645730775c123a6bf485867d343aad0991e19b873",
+        "a6a5dab118733f72d3b571282bc86523f303504fe1e534f6a1a1f82038935303"
+      ],
+      "optional_findings": {
+        "F-404ecb624c43": {
+          "digest": "404ecb624c43c11392bc4f8f85d6c7459abd9cb075633773da0201c47d3e9ea9",
+          "text": "**O1. State the case where the release target is an ancestor from before CI2h.** `release-target-determinism` checks out `release-plan.outputs.commit` and runs the new `--shard I --of 2` command. If that commit predates this item, its module still holds the single `CatalogueDeterminismTest` plus the small classes. `main-check` then plans it into two shards and one leg runs the whole catalogue while the other runs only the small classes. That is still correct and fail-closed, and the shard count is met because the module has more than two atoms. A sentence in D2 or D5, and on the guide page, saying that such a release waits as long as it does today would stop the timing from being misread as a regression.",
+          "raised": [
+            {
+              "stage": "plan",
+              "role": "LOCAL_MODEL_PLAN_REVIEW",
+              "round": 1,
+              "review_content_id": "2b60d542d69fa8a826d15812c2f7b8ba6c4f33b86b51ad907eec3607e4fc3a19",
+              "verdict": "REVISE",
+              "at": "2026-11-28T01:31:44Z"
+            }
+          ]
+        },
+        "F-9fec6e5bf94e": {
+          "digest": "9fec6e5bf94ec3bba23c104dc225ac21028688d8af03fdd4c3b478dfa92501a4",
+          "text": "**O2. D6's bound would be clearer per leg.** 2035 s spread over four runners gives the average of 510 s. The critical path, though, is a determinism leg, about 540 s with both passes in parallel (1075.387 × 390/780), against about 480 s for a mutation leg. The 9 to 10 minute estimate still holds. Saying which leg bounds the wait would show the owner why moving the mutation check back to three legs would not help.",
+          "raised": [
+            {
+              "stage": "plan",
+              "role": "LOCAL_MODEL_PLAN_REVIEW",
+              "round": 1,
+              "review_content_id": "2b60d542d69fa8a826d15812c2f7b8ba6c4f33b86b51ad907eec3607e4fc3a19",
+              "verdict": "REVISE",
+              "at": "2026-11-28T01:31:44Z"
+            }
+          ]
+        },
+        "F-6b7547a5a60b": {
+          "digest": "6b7547a5a60b0805ca007fc03ec4a60487d0f1ff22bb234668ff29ccc6414d0a",
+          "text": "**O1. Name the CP2 premise precisely.** CP2 pins that \"each leg atom's estimate from `estimate_atoms` is larger than the sum of every other atom of the module together\". Read literally, \"every other atom\" includes the other leg (537.7 against 537.7 plus the small classes), which can never hold. The intended invariant is that each leg's estimate exceeds the sum of every non-leg atom of the module. Strictly, `assign_atoms`' LPT over two shards needs only that the two legs are the two largest atoms. Saying \"every non-leg atom\" avoids an implementer writing an impossible assertion or quietly weakening it.",
+          "raised": [
+            {
+              "stage": "plan",
+              "role": "LOCAL_MODEL_PLAN_REVIEW",
+              "round": 3,
+              "review_content_id": "a6a5dab118733f72d3b571282bc86523f303504fe1e534f6a1a1f82038935303",
+              "verdict": "REVISE",
+              "at": "2026-11-28T01:38:48Z"
+            }
+          ]
+        },
+        "F-cdcaa3061fc3": {
+          "digest": "cdcaa3061fc30ac6dbeb2b5877c968f3e4845f9bd5232da9224a4a4a8fbfd0da",
+          "text": "**O1. The coverage test and the legs list the catalogue by two routes.** The legs run `tools/run_scenarios.py list` (module `tests.scenarios.catalogue`). `CatalogueCoverageTest` calls `kit.list_scenarios(\"\", include_selftest=False)` and relies on the empty module meaning the same default catalogue. Both return the same 24 names today. If the two defaults ever drifted apart, though, the coverage test would pass over a different set from the one the legs partition. Passing `run_scenarios.DEFAULT_MODULE` (or the same constant) explicitly would tie them.",
+          "raised": [
+            {
+              "stage": "implementation",
+              "role": "LOCAL_MODEL_IMPLEMENTATION_REVIEW",
+              "round": 1,
+              "review_content_id": "4244ca6b5a95d1489d0e6a6490921147f20f6e7bd7e81c046068fa23ed36a251",
+              "verdict": "APPROVE",
+              "at": "2026-11-29T00:43:14Z"
+            }
+          ]
+        },
+        "F-28a6a4df9624": {
+          "digest": "28a6a4df9624a735754bc2c2681b1da67fd99124a1e5076598e07a818af72057",
+          "text": "**O2. `test_a_new_or_untimed_name_is_placed` checks only that the name is present.** It does not pin D2's \"an untimed name counts as the mean of the timed ones\" weighting. A case where the mean decides the part, for example one untimed name that has to go to the lighter part because of the mean, would pin the rule and not only completeness.",
+          "raised": [
+            {
+              "stage": "implementation",
+              "role": "LOCAL_MODEL_IMPLEMENTATION_REVIEW",
+              "round": 1,
+              "review_content_id": "4244ca6b5a95d1489d0e6a6490921147f20f6e7bd7e81c046068fa23ed36a251",
+              "verdict": "APPROVE",
+              "at": "2026-11-29T00:43:14Z"
+            }
+          ]
+        }
+      },
+      "implementation_review_stages": {
+        "review_content_id": "8dd4742369bb63b53453416719b545414f29e6ee0dc07419356fbd066cc9581d",
+        "LOCAL_MODEL_IMPLEMENTATION_REVIEW": {
+          "bundle_id": "2a86a97498894605688da3a59aaf0d22d00027350f3fa741c7a764c202deb3ca",
+          "verdict": "APPROVE",
+          "round": 3,
+          "completed_at": "2026-11-29T01:26:59Z",
+          "verdict_sha256": "8ca00bb6ccae0a425fcd8f0adcb711fcc0a60839f25e1e5c0a5247ae7e6b10ce",
+          "run_ref": "session:local /home/rodrigo/Workspace/workflow-controller/.ai-review/workflow-controller-ci2h/feedback/REVIEW_FEEDBACK.md",
+          "reviewer_model": "anthropic/claude-opus-5-5"
+        },
+        "MANUAL_EXTERNAL_IMPLEMENTATION_REVIEW": {
+          "bundle_id": "2a86a97498894605688da3a59aaf0d22d00027350f3fa741c7a764c202deb3ca",
+          "verdict": "APPROVE",
+          "round": 3,
+          "completed_at": "2026-11-29T01:30:00Z",
+          "verdict_sha256": "1703b30cae5b9f49d2f2a1dbfe7bf86f55cd2f4d7c7b4025e028f790a572b29e",
+          "run_ref": "codex:20261129T012729Z-9b953f6c",
+          "reviewer_model": "openai/gpt-6.1-sol"
+        }
+      },
+      "gate_evidence": {
+        "functional": {
+          "flow-1": {
+            "flow_id": "flow-1",
+            "status": "passed",
+            "head": "490c983bb79c0a902f7d40f12b2247a2accc7561",
+            "ran_at": "2026-11-29T10:40:00Z",
+            "summary": {
+              "checklist_blob": "2fda1c77d398a0dab076b6755c74f0e21ceafc0f",
+              "text": "Host rerun (no sandbox): rc=0, Test run PASS, 17 tests in 2 shards, exact coverage, 0 skipped; CatalogueCoverageTest and PassCheckTest ran and passed."
+            },
+            "log_digest": "c4e8da301a81ea9b9af178f03490547a33abff7aa01dd7d5c2df90f7ee826951",
+            "run_ref": "manual:host-rerun-2026-11-29",
+            "reporter": "host-rerun claude orchestrator-subagent",
+            "identity": "8dd4742369bb63b53453416719b545414f29e6ee0dc07419356fbd066cc9581d",
+            "recorded_at": "2026-11-29T10:37:30Z"
+          },
+          "flow-2": {
+            "flow_id": "flow-2",
+            "status": "passed",
+            "head": "490c983bb79c0a902f7d40f12b2247a2accc7561",
+            "ran_at": "2026-11-29T10:40:00Z",
+            "summary": {
+              "checklist_blob": "2fda1c77d398a0dab076b6755c74f0e21ceafc0f",
+              "text": "Host rerun: CatalogueDeterminismLeg0Test (173.8 s) and Leg1Test (172.5 s) each ran, not skipped, rc=0, Test run PASS; both passes compared equal."
+            },
+            "log_digest": "9ad49241c5d61d60fc2028ee9167fbf43bb9e17b9269f11d7f90a03db20c3fbf",
+            "run_ref": "manual:host-rerun-2026-11-29",
+            "reporter": "host-rerun claude orchestrator-subagent",
+            "identity": "8dd4742369bb63b53453416719b545414f29e6ee0dc07419356fbd066cc9581d",
+            "recorded_at": "2026-11-29T10:37:30Z"
+          },
+          "flow-3": {
+            "flow_id": "flow-3",
+            "status": "passed",
+            "head": "490c983bb79c0a902f7d40f12b2247a2accc7561",
+            "ran_at": "2026-11-29T01:34:49Z",
+            "summary": {
+              "checklist_blob": "2fda1c77d398a0dab076b6755c74f0e21ceafc0f",
+              "text": "ci_workflows.py --check rc=0; both ci.yml and build-publish.yml run 'main-check tests.test_catalogue_determinism --shard ${{ matrix.shard }} --of 2' with a [0, 1] matrix; MAIN_CHECK_LEGS = {\"determinism\": 2, \"mutations\": 2}; job ids unchanged (after-merge-determinism, release-target-determinism)."
+            },
+            "log_digest": "adcb0ca31322a9d0145560a5ad97de0c8d432a4e8fbc204d59a1ceb6428e983b",
+            "run_ref": "controller:20261129T013302Z-527d69bd",
+            "reporter": "workflow-controller 1.32.0",
+            "identity": "8dd4742369bb63b53453416719b545414f29e6ee0dc07419356fbd066cc9581d",
+            "recorded_at": "2026-11-29T01:34:49Z"
+          },
+          "flow-4": {
+            "flow_id": "flow-4",
+            "status": "passed",
+            "head": "490c983bb79c0a902f7d40f12b2247a2accc7561",
+            "ran_at": "2026-11-29T01:34:49Z",
+            "summary": {
+              "checklist_blob": "2fda1c77d398a0dab076b6755c74f0e21ceafc0f",
+              "text": "Run PASS rc=0. Some test_run_scenarios fixtures (DiscoveryIsolationTest, RecordShapeTest etc.) were skipped for the unshare refusal, but they are not the flow's named tests; test_ci_workflows (AfterMergeChecksTest, RunnerLimitTest), test_run_tests and test_test_shards ran with no skip reported."
+            },
+            "log_digest": "b19cf8837235ca9be31308bbaeab89de772386edf06296c5da11ff2e4f62616d",
+            "run_ref": "controller:20261129T013302Z-527d69bd",
+            "reporter": "workflow-controller 1.32.0",
+            "identity": "8dd4742369bb63b53453416719b545414f29e6ee0dc07419356fbd066cc9581d",
+            "recorded_at": "2026-11-29T01:34:49Z"
+          },
+          "flow-5": {
+            "flow_id": "flow-5",
+            "status": "passed",
+            "head": "490c983bb79c0a902f7d40f12b2247a2accc7561",
+            "ran_at": "2026-11-29T01:34:49Z",
+            "summary": {
+              "checklist_blob": "2fda1c77d398a0dab076b6755c74f0e21ceafc0f",
+              "text": "PASS rc=0, 126 tests, exact coverage, OrphanWatchdogTest ran and passed, no skips."
+            },
+            "log_digest": "a34e503ca4f61bd276be55a3e543b319c42b0c6f6fa1e4819df6783b7d7e9ed6",
+            "run_ref": "controller:20261129T013302Z-527d69bd",
+            "reporter": "workflow-controller 1.32.0",
+            "identity": "8dd4742369bb63b53453416719b545414f29e6ee0dc07419356fbd066cc9581d",
+            "recorded_at": "2026-11-29T01:34:49Z"
+          },
+          "flow-6": {
+            "flow_id": "flow-6",
+            "status": "passed",
+            "head": "490c983bb79c0a902f7d40f12b2247a2accc7561",
+            "ran_at": "2026-11-29T01:34:49Z",
+            "summary": {
+              "checklist_blob": "2fda1c77d398a0dab076b6755c74f0e21ceafc0f",
+              "text": "Read the pages. The guide states two legs, the partition rule, comparison inside a leg, estimate 549.7/543.7 s and 480 s, about 9 to 10 minutes as an estimate read from the first main run, and the pre-CI2h release target running the whole catalogue in one leg. development.md says timings are hand-kept. ci2h page records O1 and O2; ci2d marks O1 resolved by CI2h; ci2 marks the slice implemented."
+            },
+            "log_digest": "eed39ccab1012bb80616259031d0bdb2064a2a0f5a6ff4cbf128343f34f56971",
+            "run_ref": "controller:20261129T013302Z-527d69bd",
+            "reporter": "workflow-controller 1.32.0",
+            "identity": "8dd4742369bb63b53453416719b545414f29e6ee0dc07419356fbd066cc9581d",
+            "recorded_at": "2026-11-29T01:34:49Z"
+          },
+          "flow-7": {
+            "flow_id": "flow-7",
+            "status": "passed",
+            "head": "490c983bb79c0a902f7d40f12b2247a2accc7561",
+            "ran_at": "2026-11-29T01:34:49Z",
+            "summary": {
+              "checklist_blob": "2fda1c77d398a0dab076b6755c74f0e21ceafc0f",
+              "text": "check_docs rc=0; test_docs and test_plan_document_consistency PASS rc=0; workflow_backlog check rc=0; preflight-accept workflow-controller-ci2h rc=0 with ok true."
+            },
+            "log_digest": "fcd2b741a7692ce0d66fc98f49021d81683aca1467f2014f61f0ca2b71ed1cd8",
+            "run_ref": "controller:20261129T013302Z-527d69bd",
+            "reporter": "workflow-controller 1.32.0",
+            "identity": "8dd4742369bb63b53453416719b545414f29e6ee0dc07419356fbd066cc9581d",
+            "recorded_at": "2026-11-29T01:34:50Z"
+          }
+        },
+        "pr": {
+          "pr": {
+            "number": 391,
+            "url": "https://github.com/RodrigoFAbreu/workflow-controller/pull/391"
+          },
+          "state": "open",
+          "head": "490c983bb79c0a902f7d40f12b2247a2accc7561",
+          "review_decision": null,
+          "reviewed_head": null,
+          "checks": {
+            "state": "success",
+            "failing": []
+          },
+          "review_id": null,
+          "findings": null,
+          "identity_at_head": "8dd4742369bb63b53453416719b545414f29e6ee0dc07419356fbd066cc9581d",
+          "observed_at": "2026-11-29T10:38:03Z",
+          "ingest_seq": 1,
+          "repository": "RodrigoFAbreu/workflow-controller",
+          "queried_commit": "c9c9c45fb453a8f236705434421ad9515c599f21",
+          "provenance": {
+            "source": "workflow_gh",
+            "fetched_by": {
+              "name": "workflow-gh",
+              "version": "pr-list-v1"
+            },
+            "fetched_at": "2026-11-29T10:38:03Z",
+            "raw_sha256": "252e5547e00d84c8a05a45b155eb0df758e977c8c6c06f5a63d7bb898b38a648",
+            "run_ref": null,
+            "gh_path": "/usr/bin/gh",
+            "gh_sha256": "978350509c2883379c95475668f0173a838512fa57d52a0dde4a0579be7c1cbb"
+          },
+          "fact_id": "e31a6a9bd8b35c4f2aa796d623cf4c8cc37d99f475f1d3d5b5ab820232a15269"
+        },
+        "pr_reported": null,
+        "pr_keys": {
+          "reopened_for": [],
+          "applied": [],
+          "ingest_seq": 1
+        }
+      },
+      "acceptance_satisfaction": {
+        "policy_digest": "bae758b4f4ce132042f656ca8ff42d47634c2abae3b005efbb3aa2c9513e56a3",
+        "policy_source": "default",
+        "file_digest": null,
+        "adopted_digest": null,
+        "floor_digest": null,
+        "requirements": [
+          {
+            "id": "checkpoints_complete",
+            "met": true,
+            "detail": "every checkpoint of the item's own registry is COMPLETE"
+          },
+          {
+            "id": "technical_approval_current",
+            "met": true,
+            "detail": "the technical approval is CURRENT for the content now"
+          },
+          {
+            "id": "functional_flows_passed",
+            "met": true,
+            "detail": "flows ['flow-1', 'flow-2', 'flow-3', 'flow-4', 'flow-5', 'flow-6', 'flow-7'] passed at the approved content"
+          },
+          {
+            "id": "pr_fact_current",
+            "met": true,
+            "detail": "workflow_gh fact for PR #391 at 490c983bb79c0a902f7d40f12b2247a2accc7561 is current"
+          },
+          {
+            "id": "no_standing_pr_objection",
+            "met": true,
+            "detail": "no CHANGES_REQUESTED decision and no failed check"
+          },
+          {
+            "id": "ci_green",
+            "met": true,
+            "detail": "checks are 'success'"
+          }
+        ],
+        "inputs": {
+          "anchor_commit": "c9c9c45fb453a8f236705434421ad9515c599f21",
+          "anchor_identity": "8dd4742369bb63b53453416719b545414f29e6ee0dc07419356fbd066cc9581d",
+          "technical_approval": {
+            "basis": "POLICY_SATISFIED",
+            "approved_review_content_id": "8dd4742369bb63b53453416719b545414f29e6ee0dc07419356fbd066cc9581d",
+            "recorded_at": "2026-11-29T01:31:17Z"
+          },
+          "functional": {
+            "flow-1": {
+              "evidence_id": "32cbb3be800aeadebe5f4c409a44bcd0c800fe3028d3b3647dd6ece927aef9ae",
+              "log_digest": "c4e8da301a81ea9b9af178f03490547a33abff7aa01dd7d5c2df90f7ee826951",
+              "run_ref": "manual:host-rerun-2026-11-29"
+            },
+            "flow-2": {
+              "evidence_id": "623852f4744503e9ffe77bcdbf77def385eb97b01afee0ab0a92486775dd2a70",
+              "log_digest": "9ad49241c5d61d60fc2028ee9167fbf43bb9e17b9269f11d7f90a03db20c3fbf",
+              "run_ref": "manual:host-rerun-2026-11-29"
+            },
+            "flow-3": {
+              "evidence_id": "2f3d00500139d0753e97585d73b2307e568e2ef76b8be37f52ae927b62e2b808",
+              "log_digest": "adcb0ca31322a9d0145560a5ad97de0c8d432a4e8fbc204d59a1ceb6428e983b",
+              "run_ref": "controller:20261129T013302Z-527d69bd"
+            },
+            "flow-4": {
+              "evidence_id": "f16af6c6b3494b16728cdc7df3483d994d81057a613ba4107fc6878030538036",
+              "log_digest": "b19cf8837235ca9be31308bbaeab89de772386edf06296c5da11ff2e4f62616d",
+              "run_ref": "controller:20261129T013302Z-527d69bd"
+            },
+            "flow-5": {
+              "evidence_id": "5d6dec5aa5b6c4c371b12e7904fc001fe29d7c3755d1e36ab265ffc6199693e3",
+              "log_digest": "a34e503ca4f61bd276be55a3e543b319c42b0c6f6fa1e4819df6783b7d7e9ed6",
+              "run_ref": "controller:20261129T013302Z-527d69bd"
+            },
+            "flow-6": {
+              "evidence_id": "272c471d6666d02c742e69a96daeb8d2e4aaad86691ebea8811425d49963cccd",
+              "log_digest": "eed39ccab1012bb80616259031d0bdb2064a2a0f5a6ff4cbf128343f34f56971",
+              "run_ref": "controller:20261129T013302Z-527d69bd"
+            },
+            "flow-7": {
+              "evidence_id": "f3a3a880a9d219ea2ce6ec21cf39d891e8542c11173182ea359f2a34686358b0",
+              "log_digest": "fcd2b741a7692ce0d66fc98f49021d81683aca1467f2014f61f0ca2b71ed1cd8",
+              "run_ref": "controller:20261129T013302Z-527d69bd"
+            }
+          },
+          "pr": {
+            "fact_id": "e31a6a9bd8b35c4f2aa796d623cf4c8cc37d99f475f1d3d5b5ab820232a15269",
+            "head": "490c983bb79c0a902f7d40f12b2247a2accc7561",
+            "provenance": "workflow_gh",
+            "raw_sha256": "252e5547e00d84c8a05a45b155eb0df758e977c8c6c06f5a63d7bb898b38a648"
+          }
+        },
+        "trust": {
+          "review_verdicts": "orchestrator",
+          "functional_evidence": "orchestrator",
+          "pr_fact": "workflow_gh"
+        },
+        "evaluated_at": "2026-11-29T10:38:03Z",
+        "workflow_release": "2.29.3"
+      }
     }
   }
 }

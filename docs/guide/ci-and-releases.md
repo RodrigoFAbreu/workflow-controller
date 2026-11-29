@@ -18,7 +18,7 @@ pull request, push to main, manual run
        ├─ validate ── tests.yml  "Tests"
        │                ├─ changes, docs-tests (shared python-tests.yml), docs
        │                └─ plan, tests (<i>), tests-result, package
-       ├─ after-merge-determinism, after-merge-mutations   (after validate, not on a pull request)
+       ├─ after-merge-determinism (2 legs), after-merge-mutations (2 legs)   (after validate, not on a pull request)
        └─ build-publish ── build-publish.yml  "Build and publish"
                              (main only, once validate succeeded)
                              release-plan, release-target-*, build, publish
@@ -199,8 +199,9 @@ are the single-test ones: the generated `Scenario_*` classes (the four
 `protocol`, `state` and `gate_policy` suites and the four `tests.test_functional_lifecycle`
 classes, which have left the shards; a class of one test cannot be made smaller by
 moving methods. The largest
-check outside the shard estimate is `tests.test_catalogue_determinism.CatalogueDeterminismTest`
-(1075.4 s), which `CI_PLACEMENT` runs on `main` after the merge. Six classes of several
+checks outside the shard estimate are the two leg classes of `tests.test_catalogue_determinism`
+(`CatalogueDeterminismLeg0Test` and `CatalogueDeterminismLeg1Test`, 537.7 s each since CI2h;
+the single class they replace was 1075.4 s), which `CI_PLACEMENT` runs on `main` after the merge. Six classes of several
 tests that held a shard up were split along their test methods in CI1b, and a ratchet in
 `tests.test_test_shards` keeps a multi-test class from growing back past 200 s.
 
@@ -224,10 +225,10 @@ push to `main` where its condition holds). The mechanisms:
   never skips the required `validate / package` check;
 - the two `after-merge-*` jobs wait for `validate`, so they no longer run beside the
   shards;
-- on a push to `main` after `validate` the runners are the determinism job, the
-  three legs of the mutation job (see "Checks that run after the merge"), the
-  managed `workflow-conformance` job and `reuse-report`: six, the limit exactly.
-  A fourth mutation leg would fail the test, not the run.
+- on a push to `main` after `validate` the runners are the two legs of the
+  determinism job, the two legs of the mutation job (see "Checks that run after
+  the merge"), the managed `workflow-conformance` job and `reuse-report`: six,
+  the limit exactly. A third leg of either check would fail the test, not the run.
 
 The count of `docs-tests` as one runner is an assumption: it calls
 `RodrigoFAbreu/action-workflows/.github/workflows/python-tests.yml@main`, a
@@ -410,12 +411,12 @@ the other: determinism 32.1 minutes, mutations 17.3; since the passes run at the
 time, the first `main` run after that change, at cbb8d11, measured determinism 17.4 minutes and mutations 14.9), plus
 setup and the release jobs. Before CI2d a release therefore waited about
 as long as the mutations job after the merge (11.3 to 17.2 minutes measured).
-Since CI2d the mutation check is split in three legs (below), so the wait is
-bounded by the determinism job (12.6 to 15.7 minutes measured), not by the
-mutations; the determinism job is not split here, and a backlog item
-([`workflow-controller-ci2h`](../items/workflow-controller-ci2h.md)) holds that
-split, so the release wait does not reach the 6 to 9 minutes the CI2 page
-hoped for until it lands. Locally on four CPUs the module took a
+Since CI2d the mutation check is split in legs (below), so the wait was
+bounded by the determinism job (12.6 to 15.7 minutes measured); since CI2h the
+determinism check is split in two legs as well (below), and the wait is bounded
+by a determinism leg. The estimate is about 9 to 10 minutes after `validate`,
+not the 6 to 9 the CI2 page hoped for (see "The determinism check in two legs").
+Locally on four CPUs the module took a
 median of 11.5 minutes before and 6.1 after (three runs each). The two passes use two
 clones and never share a checkout; a failed or hung pass fails the test within a
 bounded time and leaves no process behind. A `RESUME` of an ancestor adds the target checks
@@ -425,26 +426,61 @@ moved module blocks the release (fail-closed) for the owner to decide. A
 non-deterministic scenario or a flow that stops failing under its mutation is
 therefore found on `main`, before the release but after the merge.
 
-**The mutation check in three legs** (CI2d). `python3 tools/run_tests.py
+**The mutation check in legs** (CI2d, two legs since CI2h). `python3 tools/run_tests.py
 main-check MODULE --shard I --of N` (both flags or neither; `N` at least 1,
 `I` from `0` to `N-1`; anything else exits 2) plans the module for `N` shards
 with the committed timings, runs shard `I`, and applies the same fail-closed
 rule to that leg's own planned tests: an empty leg, a short or different set,
 a skip or a failure fails the leg. `after-merge-mutations` (in `ci.yml`) and
 `release-target-mutations` (in `build-publish.yml`) are a `fail-fast: false`
-matrix of `shard: [0, 1, 2]` (`MAIN_CHECK_LEGS` in `tools/ci_workflows.py`),
+matrix of `shard: [0, 1]` (`MAIN_CHECK_LEGS` in `tools/ci_workflows.py`),
 named `<prefix>-mutations (<shard>)`; the job ids, the `needs.<id>.result` the
 release gate reads and `build-publish.yml`'s inputs are unchanged, because a
 matrix job's result is `success` only when every leg succeeded. A test proves
 offline that the legs are disjoint and together equal the module's
-inventory. The planner's estimate for `tests.test_scenarios_negative` (the
-committed timings, `ci` profile) is 959.7 s for one shard and 319.8, 320.1 and
-319.8 s for the three legs (13, 17 and 16 tests; longest over mean 1.0006). That
+inventory. The planner's estimate for `tests.test_scenarios_negative`
+(the committed timings, `ci` profile) is 959.7 s for one shard and 480.1 and
+479.7 s for the two legs (23 tests each; CI2d used three legs of about 320 s,
+CI2h gave one runner back to the determinism check). That
 is an estimate and not a measurement: the real job time is read from the first
-`main` run after the merge. Three legs make a push to `main` use six runners
-(see "The six-runner limit"). A release target that predates `--shard` refuses
+`main` run after the merge. A release target that predates `--shard` refuses
 the flags, so a `RESUME` of such an ancestor fails closed at the target
 mutation check, as it already does for a target that lacks `main-check`.
+
+**The determinism check in two legs** (CI2h). `tests/test_catalogue_determinism.py`
+holds two generated classes over one base, `CatalogueDeterminismLeg0Test` and
+`CatalogueDeterminismLeg1Test` (`LEGS = 2`), and `main-check
+tests.test_catalogue_determinism --shard I --of 2` runs one of them, so
+`after-merge-determinism` and `release-target-determinism` are a `fail-fast:
+false` matrix of `shard: [0, 1]` under the same job ids as before. A leg checks
+one part of the catalogue: it runs pass A and pass B of its own scenarios at the
+same time in two clones and compares the normalised summaries scenario by
+scenario, so the parts together check exactly what the whole-catalogue
+comparison checked, and the comparison stays inside a leg (no artifact between
+runners, no compare job, no seventh runner). The parts come from `partition` in
+the test module: scenarios largest first (by the CI-profile seconds of the
+scenario's generated atom in `tools/test_timings.json`; a scenario with no
+timing counts as the mean of the timed ones), each placed on the part with the
+smallest total so far, ties by name and by the lower part. Every leg lists the
+catalogue itself and computes the same partition from the same checkout, so a
+new scenario is placed by the rule and no table can go stale. A leg asserts that
+its record names equal its part exactly and are not empty, and a test proves the
+parts together equal the registered catalogue (at least 15 scenarios).
+
+The timings paragraph: the two checks are about 2035 s of runner time (1075 s
+of determinism and 960 s of mutations), so four runners cannot finish before
+about 510 s of work plus about a minute of setup per job. The planner estimates a
+determinism leg at 549.7 s and 543.7 s (a leg is 537.7 s, the small classes of the
+module the rest) and a mutation leg at 480 s, so the critical path is a
+determinism leg and the release wait after `validate` is roughly **9 to 10
+minutes**, against 12.6 to 15.7 before. That is an estimate: the real figure is
+read from the first `main` run after the merge. Reaching 6 to 9 minutes needs
+more runners than the six-runner limit allows (open point O1 of the
+[CI2h item page](../items/workflow-controller-ci2h.md)). A release target that
+predates CI2h still holds the single `CatalogueDeterminismTest`: `main-check`
+plans that module into two shards, one leg runs the whole catalogue and the
+other only the small classes, which is correct and fail-closed and waits as long
+as today, so it is not a regression.
 
 A `workflow_dispatch` of `ci.yml` on a branch still runs the `after-merge-*`
 jobs, because they run on any event that is not a pull request once `validate`

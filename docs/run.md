@@ -52,7 +52,9 @@ Global options go before the subcommand and the repository goes last, as in `wor
        review itself under an automatic acceptance gate: an independent tester runs the checklist's
        flows in a sandbox and the Controller records one result per flow (see "The automated functional review" in the
        [automation guide](guide/automation.md#protocol-mode-workflow-27-and-later)). It stops for a
-       person only for a fault (`flows_not_runnable`, `functional_tester_unavailable`,
+       person only for a fault. A flow the tester failed for an environment reason is first rerun by
+       the Controller on the host (`functional.host_rerun`, on by default); `flows_not_runnable` now means
+       that rerun failed, was off or had no command to run. The faults are (`flows_not_runnable`, `functional_tester_unavailable`,
        `isolation_breach` and the others listed there); then test the head by hand and record one
        result per required flow, for example `python3 scripts/workflow_protocol.py record-external-result --work-item <id> --kind functional_evidence --input result.json`,
        or set `functional.automated` to `false` to keep this stop for the repository. Controllers

@@ -179,7 +179,10 @@ that needs no decision from you also sends `review_wait`
 an external reviewer's verdict on a Workflow-governed target (a legacy target
 keeps `user_gate` for every gate at those phases) and the functional tester's
 fault stops, each titled "Waiting: <stop> (<work item>)", although the
-tester's record now also carries `protocol_gate`; `isolation_breach` stays a
+tester's record now also carries `protocol_gate`, except `flows_not_runnable` and
+`functional_rounds_exhausted`, which nobody clears by waiting and which send `lane_blocked`
+("Blocked: <work item>"). The operator's watchdog script is outside this repository and the Controller cannot make
+it handle a gate: the notice, not the watchdog, is what the Controller guarantees. `isolation_breach` stays a
 `user_gate`, because a person must look at what changed. A wait whose
 `user_gate` an earlier version already delivered is not announced again.
 A finished step, a
@@ -550,8 +553,43 @@ this head and recorded every flow, yet the Workflow still needs evidence, for ex
 `required_flows` the checklist does not cover: one `functional_unchanged` stop naming the Workflow's
 detail, no repeated run).
 
+#### The host rerun of environment-failed flows
+
+From the FT1 release, when a flow ends `failed` with the reason `environment` (the tester said so, or the
+Controller wrote it for a flow left out or timed out) and `functional.host_rerun` is true (the default), the
+Controller reruns that flow itself, outside the tester's sandbox, before it records anything. A `defect` entry is
+never rerun, so a product failure still ends in findings.
+
+- **Which commands.** The flow's `Run` sentences: the inline code spans that open each sentence, joined only by
+  `, `, ` and `, `, and ` or ` or `, then `, with the checklist's `Setup:` paragraph spans run first, in the same
+  shell, before each command. A flow with no such command is not rerunnable and its tester entry stands.
+- **What it judges on.** The exit status of the command, never of a trailing `; echo rc=$?` (exactly one such
+  suffix is removed; a command with `rc=$?` anywhere else is not rerunnable). The checklist's `Expected` text is
+  prose and is not checked: a host pass rests on exit statuses alone, which is weaker than the tester reading the
+  output against `Expected`. The entry recorded is `passed`, its summary begins `host rerun:` and names each
+  command and status, and the log (`<flow>.host.log`) is the Controller's own bytes with its sha256 as the
+  evidence's log digest. One record per flow: the host entry replaces the tester's failed one.
+- **Trust.** The commands are the implementer's own, in the checklist the implementer wrote, at the same trust as
+  the test modules `run_tests` already runs on the host for the same implementer. The isolation protects the
+  operator's checkout from an honest command, not from a hostile one.
+- **Isolation, and what it does not cover.** A private clone of the tested head (`git clone --no-hardlinks`, a
+  scratch bare origin) under the job's runtime folder; an allowlisted environment (the host's `PATH`, a scratch
+  `HOME`, `XDG_*` and `TMPDIR`, the ownership tag; no `SSH_AUTH_SOCK`, `GH_TOKEN`, `GITHUB_TOKEN`, `GIT_*`,
+  `PYTHONPATH` or `CONTROLLER_*`); each command wrapped in `unshare --user --map-current-user --pid --fork
+  --kill-child --mount-proc`, so a bare `kill(-1)` reaches only the rerun (where the host refuses `unshare` the
+  command is never run unwrapped); and a before/after snapshot of the real repository, a difference ending at
+  `isolation_breach` with nothing recorded. A scratch `HOME` does not hide `~/.ssh` from OpenSSH, which reads the
+  passwd entry, so a command that reaches an absolute path is covered by the trust above, not by the environment.
+- **A rerun that fails** (a non-zero status, a timeout, a refused `unshare`, an unreadable clone) stays an
+  `environment` failure and the step ends at `flows_not_runnable`; the stop text names each failed command, its
+  status and the rerun's log path. It is not turned into a `defect`, because a failure on a host cannot tell the
+  product from the host. The rerun shares one deadline of `functional.timeout_seconds` across the flows.
+- **Placement.** The rerun runs after the results are completed and before the Workflow-state currency check, so a
+  state change during it ends at the usual stale-decision path. The job record's `functional.host_rerun` block
+  names the flows rerun, each command and status, and whether the rerun was on.
+
 The stops, each with its remedy in the message: `flows_not_runnable` (the `environment_limited`
-case: run those flows by hand on the host and record them with `record-external-result --kind functional_evidence`
+case, now after the host rerun failed, was off or found no command: run those flows by hand on the host and record them with `record-external-result --kind functional_evidence`
 (a flow that needs the PID-namespace launcher is one of them), or change the checklist so they run offline),
 `checklist_unrecognised`, `functional_tester_unavailable` (no `claude` binary, the role refused, `bwrap` or `socat`
 missing, no seccomp filter or a `claude` build not yet verified (run `workflow-controller verify-claude`): these host causes are found before
@@ -565,8 +603,9 @@ person must look before anything is tested again), `tested_bytes_unbound` (the c
 matches the candidate after the run; nothing is recorded), `recording_refused` (the Workflow
 refused a flow's result; results accepted before it stand) and `functional_rounds_exhausted` (the
 tester has ended in `findings` three times for the work item; the count is read from job records
-and nothing resets it). `functional_unchanged` sends `lane_blocked`, `isolation_breach` sends `user_gate`, and every other
-one, `functional_rounds_exhausted` included, sends `review_wait` (`INFO`/`LOW`, see
+and nothing resets it). `functional_unchanged`, `flows_not_runnable` and `functional_rounds_exhausted` send
+`lane_blocked` (no orchestrator clears them by waiting), `isolation_breach` sends `user_gate`, and every other
+one sends `review_wait` (`INFO`/`LOW`, see
 [notifications](#notifications-from-an-unattended-run)). The remedy of the others is to test the head by hand
 and record the evidence as before, or to set `functional.automated` false, which restores the old
 stop at row 38e for the repository so the tester is not launched again. A usage limit is handled

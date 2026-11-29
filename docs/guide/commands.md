@@ -274,8 +274,9 @@ category and severity, see
 
 [ADR 0012](../adr/0012-signalhub-notifications.md) says what each one is
 derived from, except `review_wait` and `checks_wait`, added later. `orchestrator_wait` is a stop the orchestrator clears by waiting or re-running (a
-pull-request fact or functional evidence awaited, the loop guard), `review_wait` is a stop that waits for an external reviewer or for the
-functional tester's fault to be looked at, `checks_wait` is a spent wait, or a
+pull-request fact or functional evidence awaited, the loop guard), `review_wait` is a stop that waits for an external reviewer or for a
+functional tester fault to be looked at (`flows_not_runnable` and `functional_rounds_exhausted` are not among
+them: nobody clears those by waiting, so they send `lane_blocked`), `checks_wait` is a spent wait, or a
 stop in a repository without auto-merge, for a pull request's checks,
 and [automation](automation.md#notifications-from-an-unattended-run) says which stops send it.
 

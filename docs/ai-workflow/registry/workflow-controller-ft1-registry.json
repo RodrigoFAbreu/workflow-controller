@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "work_item_id": "workflow-controller-ft1",
+  "plan_revision": 3,
+  "checkpoints": [
+    {
+      "id": "CP1",
+      "name": "The Codex-home locks and one retry of a home refusal",
+      "depends_on": [],
+      "complexity": 2,
+      "session_target": 1
+    },
+    {
+      "id": "CP2",
+      "name": "The host rerun of the flows that failed for an environment reason",
+      "depends_on": [],
+      "complexity": 3,
+      "session_target": 1
+    },
+    {
+      "id": "CP3",
+      "name": "The setting, the call in the step and the blocker notice",
+      "depends_on": [
+        "CP2"
+      ],
+      "complexity": 3,
+      "session_target": 1
+    },
+    {
+      "id": "CP4",
+      "name": "The pages and the item record",
+      "depends_on": [
+        "CP1",
+        "CP3"
+      ],
+      "complexity": 1,
+      "session_target": 1
+    }
+  ]
+}

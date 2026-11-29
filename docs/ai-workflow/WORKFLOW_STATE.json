@@ -87475,7 +87475,7 @@
       "registry_path": "docs/ai-workflow/registry/workflow-controller-ci2h-registry.json",
       "mapping_path": "docs/ai-workflow/requirements/workflow-controller-ci2h-mapping.json",
       "governing_workflow_version": "2.2",
-      "phase": "AWAITING_LOCAL_IMPLEMENTATION_REVIEW",
+      "phase": "APPLYING_REVIEW_FEEDBACK",
       "plan_revision": 4,
       "implementation_revision": 2,
       "functional_review_round": null,
@@ -87619,12 +87619,12 @@
           "external": 1
         },
         "implementation": {
-          "local": 1,
+          "local": 2,
           "external": 1
         }
       },
-      "state_revision": 25,
-      "last_transition": "2026-11-29T00:52:55Z",
+      "state_revision": 26,
+      "last_transition": "2026-11-29T00:54:47Z",
       "feedback_layout": "scoped",
       "plan_review_binding": {
         "status": "BOUND",

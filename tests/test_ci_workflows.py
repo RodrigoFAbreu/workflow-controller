@@ -1415,22 +1415,51 @@ class AfterMergeChecksTest(unittest.TestCase):
                     self.assertEqual(_run(steps[4]), f"python3 tools/run_tests.py main-check {module}{flags}")
                     self.assertEqual(len(steps), 5)
 
-    def test_the_mutation_check_runs_in_three_legs_under_the_same_job_id(self) -> None:
-        # CI2d D4: a matrix of legs is one job id, so the release gate's inputs, the
-        # needs and the conditions read the job's result exactly as before; the
-        # determinism check is not split (D5).
-        self.assertEqual(ci.MAIN_CHECK_LEGS, {"determinism": 1, "mutations": 3})
+    def test_each_check_runs_in_two_legs_under_the_same_job_id(self) -> None:
+        # CI2d D4, CI2h D5: a matrix of legs is one job id, so the release gate's inputs,
+        # the needs and the conditions read the job's result exactly as before.
+        self.assertEqual(ci.MAIN_CHECK_LEGS, {"determinism": 2, "mutations": 2})
         for kind, jobs in (("after-merge", self.ci_jobs), ("release-target", self.jobs)):
-            job = jobs[f"{kind}-mutations"]
-            with self.subTest(job=f"{kind}-mutations"):
-                self.assertEqual(job["strategy"], {"fail-fast": False, "matrix": {"shard": [0, 1, 2]}})
-                self.assertNotIn("max-parallel", job["strategy"])
-                self.assertEqual(job["name"], f"{kind}-mutations (${{{{ matrix.shard }}}})")
-            plain = jobs[f"{kind}-determinism"]
-            self.assertNotIn("strategy", plain)
-            self.assertNotIn("name", plain)
+            for check in ("determinism", "mutations"):
+                job = jobs[f"{kind}-{check}"]
+                with self.subTest(job=f"{kind}-{check}"):
+                    self.assertEqual(job["strategy"], {"fail-fast": False, "matrix": {"shard": [0, 1]}})
+                    self.assertNotIn("max-parallel", job["strategy"])
+                    self.assertEqual(job["name"], f"{kind}-{check} (${{{{ matrix.shard }}}})")
         self.assertEqual(list(self.jobs), ["release-plan", *self.TARGETS, "build", "publish"])
 
+    def test_the_planner_puts_the_two_determinism_legs_on_different_shards(self) -> None:
+        # CI2h D3: the legs are two generated classes of one module, placed by the real
+        # planner with the committed timings. The separation is by construction: every
+        # atom of the module is timed (so no module-mean estimate applies) and each leg
+        # outweighs all the small classes together.
+        from tests import test_catalogue_determinism as determinism
+        module = ci.MAIN_TEST_MODULES["determinism"]
+        self.assertEqual(module, determinism.__name__)
+        self.assertEqual(determinism.LEGS, ci.MAIN_CHECK_LEGS["determinism"])
+        root = fixtures.REPO_ROOT
+        selection = shards.build_inventory(root).select([module])
+        legs = {f"{module}.CatalogueDeterminismLeg{i}Test" for i in range(determinism.LEGS)}
+        keys = {atom.key for atom in selection.atoms}
+        self.assertTrue(legs <= keys, keys)
+        timings = [loaded for _, loaded in shards.timings_for(shards.CI, root)]
+        committed = {key for profile in timings for key in profile.atoms}
+        self.assertEqual(sorted(keys - committed), [],
+                         "every atom of the module needs a hand-kept entry in "
+                         "tools/test_timings.json (CI2h D3)")
+        estimates = shards.estimate_atoms(selection.atoms, timings)
+        small = sum(v for k, v in estimates.items() if k not in legs)
+        for leg in sorted(legs):
+            with self.subTest(leg=leg):
+                self.assertGreater(estimates[leg], small)
+        parameters = shards.profile_parameters(shards.CI, shards=determinism.LEGS,
+                                               conformance_lane=False)
+        plan = shards.build_plan(selection, parameters, shards.timings_for(shards.CI, root), root)
+        self.assertEqual(plan["shard_count"], determinism.LEGS)
+        by_atom = {atom.key: set(atom.test_ids) for atom in selection.atoms}
+        on_shard = [{leg for leg in legs if by_atom[leg] <= set(shard["test_ids"])}
+                    for shard in plan["shards"]]
+        self.assertEqual([len(s) for s in on_shard], [1] * determinism.LEGS, on_shard)
 
     def test_the_target_jobs_check_out_the_publication_target(self) -> None:
         for check in self.CHECKS:
@@ -1905,7 +1934,8 @@ class RunnerLimitTest(unittest.TestCase):
         # for every event by test_no_event_and_no_reuse_mode_holds_more_than_the_limit)
         # includes them.
         nodes = _runner_nodes(self.models["ci.yml"], _WorstCase({"github.event_name": "push"}))
-        self.assertEqual(nodes["after-merge-mutations"][0], 3)
+        self.assertEqual(nodes["after-merge-mutations"][0], 2)
+        self.assertEqual(nodes["after-merge-determinism"][0], 2)
         # The ancestor publication (CI2d O1): called from ci.yml with code changed, every
         # release-target leg is active, so the peak tests above count them.
         ancestor = _runner_nodes(self.models["ci.yml"], _WorstCase(
@@ -1917,7 +1947,8 @@ class RunnerLimitTest(unittest.TestCase):
                 self.assertTrue(ancestor[name][1])
         target = _runner_nodes(self.models["build-publish.yml"], _WorstCase(
             {"github.event_name": "workflow_dispatch", "github.ref": "refs/heads/main"}))
-        self.assertEqual(target["release-target-mutations"][0], 3)
+        self.assertEqual(target["release-target-mutations"][0], 2)
+        self.assertEqual(target["release-target-determinism"][0], 2)
 
     def test_a_matrix_without_max_parallel_fails(self) -> None:
         model = {"jobs": {"tests": {"runs-on": "ubuntu-latest", "strategy": {"matrix": {"shard": "x"}}}}}
@@ -1930,7 +1961,7 @@ class RunnerLimitTest(unittest.TestCase):
         for name, model in self.models.items():
             for job_name, job in _jobs(model).items():
                 if "matrix" in job.get("strategy", {}):
-                    if job_name.endswith("-mutations"):
+                    if job_name.endswith(("-mutations", "-determinism")):
                         # CI2d D4: a literal list of legs, all allowed at once and counted
                         # as such by _runner_nodes; the peak test proves the limit.
                         legs_seen.append(job["strategy"]["matrix"]["shard"])
@@ -1939,7 +1970,7 @@ class RunnerLimitTest(unittest.TestCase):
                     with self.subTest(workflow=name, job=job_name):
                         self.assertEqual(job["strategy"]["max-parallel"], ci.TEST_MAX_PARALLEL)
         self.assertEqual(count, 1)
-        self.assertEqual(legs_seen, [[0, 1, 2]] * 2)
+        self.assertEqual(legs_seen, [[0, 1]] * 4)
         # The model does not import the planner: this test ties the two numbers.
         self.assertLessEqual(ci.TEST_MAX_PARALLEL, shards.CI_MAX_SHARDS)
         # Option B (CI3 O1): the planner plans no more shards than may run.

@@ -922,7 +922,7 @@ class OutcomesFailureTest(_TesterCase):
         gate = record["human_gate_pending"]["what_is_required"]
         self.assertIn("flow-1", gate)
         self.assertIn("*.egg-info/", gate)  # the writable-location patterns the sandbox refused
-        self.assertEqual([e.event_type for e in job.derive_job_event(record)], ["review_wait"])
+        self.assertEqual([e.event_type for e in job.derive_job_event(record)], ["lane_blocked"])  # FT1 D8
         # Nothing is launched next, and the run does not count towards the bound.
         self.assertEqual(life.row(), "38i")
         self.assertEqual(review_rounds.functional_rounds(life.tester_records(), str(life.root), lifecycle.WID), 0)

@@ -2329,6 +2329,7 @@ OUTCOME_STALE = "stale"
 
 #: The setting that switches the step off and the remedy the gates name.
 SETTING_AUTOMATED = "functional.automated"
+SETTING_HOST_RERUN = "functional.host_rerun"
 MANUAL_REMEDY = (
     "test the head by hand and record one `functional_evidence` result per flow with the Workflow's protocol script; "
     f"`settings set {SETTING_AUTOMATED} false` keeps the stop for a person so this step does not run the tester again"
@@ -2351,6 +2352,29 @@ def refused_text(refused: Iterable[Mapping[str, Any]]) -> str:
     if not listed:
         return ""
     return " The patterns of the repository's .gitignore that the sandbox does not make writable: " + "; ".join(listed) + "."
+
+
+def host_rerun_text(report: Mapping[str, Any] | None) -> str:
+    """What the host rerun did, for the ``flows_not_runnable`` stop (FT1 D5): each failed command with its exit
+    status and the rerun's log path, a flow that has no rerunnable command, or the refusal, so a person can repeat
+    it; or that the rerun is off (``None``)."""
+    if report is None:
+        return f" The host rerun did not run (`{SETTING_HOST_RERUN}` is false, or the step was called without it)."
+    parts: list[str] = []
+    if report.get("unavailable"):
+        parts.append(str(report["unavailable"]))
+    for flow in report.get("flows") or ():
+        if not flow.get("rerun"):
+            parts.append(f"{flow.get('flow_id')} was not rerun ({flow.get('reason')})")
+            continue
+        if flow.get("passed"):
+            continue
+        failed = [f"`{item['command']}` {_status_text(item['status'], item['timed_out'])}"
+                  for item in flow.get("commands") or () if item["timed_out"] or item["status"] != 0]
+        parts.append(f"{flow.get('flow_id')}: {'; '.join(failed)} (log {flow.get('log')})")
+    if not parts:
+        return ""
+    return " The host rerun (`" + SETTING_HOST_RERUN + "`) did not pass: " + "; ".join(parts) + "."
 
 
 def gate_text(code: str, **facts: Any) -> str:
@@ -2391,7 +2415,8 @@ def gate_text(code: str, **facts: Any) -> str:
         return (f"the flows {flows} cannot run in the sandbox (no network, no real GitHub, no real model, no "
                 "PID-namespace launcher (`unshare`), no tool outside the sandbox PATH): their results are recorded as "
                 "failed with the reason `environment`, no "
-                f"findings were written and the applier was not started ({detail}).{refused_text(facts.get('refused') or ())} "
+                f"findings were written and the applier was not started ({detail}).{refused_text(facts.get('refused') or ())}"
+                f"{host_rerun_text(facts.get('host_rerun'))} "
                 "Run those flows by hand on the host and record one `functional_evidence` result per flow with the "
                 "Workflow's protocol script, or change the checklist so they run offline")
     if code == GATE_ROUNDS_EXHAUSTED:

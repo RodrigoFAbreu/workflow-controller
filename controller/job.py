@@ -108,7 +108,7 @@ from typing import Any, Callable
 
 from controller import harness as adapters
 from controller import (
-    checkpoint_claims, codex_carry, codex_review_role, codex_tester, codex_worker, codex_worker_job, codex_worker_landing, codex_worker_sandbox, codex_worker_tree, evidence, functional_review, generator_run, gitrepo, identity, lock, milestone_branch, notify, pr_report, protocol, protocol_decision, review, review_mode, review_rounds,
+    anchor, checkpoint_claims, codex_carry, codex_review_role, codex_tester, codex_worker, codex_worker_job, codex_worker_landing, codex_worker_sandbox, codex_worker_tree, evidence, functional_review, generator_run, gitrepo, identity, lock, milestone_branch, notify, pr_report, protocol, protocol_decision, review, review_mode, review_rounds,
     route_select, routing, runtime, target_state, telemetry, usage, usage_record, worker, worker_launch, worker_stream, workflow_contract,
 )
 from controller.decision import (
@@ -7951,11 +7951,16 @@ def functional_forecast(runtime_root: Path, managed_repo: Any, work_item: Any, d
     }
 
 
+_FUNCTIONAL_BLOCKER_GATES = (functional_review.GATE_UNCHANGED, functional_review.GATE_FLOWS_NOT_RUNNABLE,
+                             functional_review.GATE_ROUNDS_EXHAUSTED)
+
+
 def _functional_blocker(record: Mapping) -> bool:
-    """Whether a tester gate record is a blocker the Controller itself calls (D7): ``functional_unchanged``
-    asks a person for no decision, it is a requirement the checklist cannot satisfy."""
+    """Whether a tester gate record is a blocker the Controller itself calls (D7; FT1 D8): ``functional_unchanged``
+    asks a person for no decision, it is a requirement the checklist cannot satisfy, and ``flows_not_runnable`` and
+    ``functional_rounds_exhausted`` are stops no orchestrator clears by waiting."""
     block = record.get("functional")
-    return isinstance(block, Mapping) and block.get("gate") == functional_review.GATE_UNCHANGED
+    return isinstance(block, Mapping) and block.get("gate") in _FUNCTIONAL_BLOCKER_GATES
 
 
 def _functional_gate_decision(managed_repo: Any, work_item: Any, decision: Decision, code: str, text: str) -> Decision:
@@ -8231,7 +8236,7 @@ def _run_functional(
         return _conclude_functional(
             managed_repo, runtime_root=runtime_root, identity=identity, work_item_id=work_item_id, decision=decision,
             digests=digests, job_id=job_id, flows=flows, candidate=candidate, result=result, finish=finish, stop=stop,
-            timeout_seconds=timeout_seconds)
+            timeout_seconds=timeout_seconds, host_rerun=bool(functional.get("host_rerun")))
     except Exception as exc:  # noqa: BLE001 -- a fault after the run (writing a log, the findings) ends the record
         if not ended:
             finish(STATUS_FAILED, outcome=functional_review.OUTCOME_ERROR, fields={
@@ -8245,7 +8250,7 @@ def _run_functional(
 def _conclude_functional(
     managed_repo: Any, *, runtime_root: Path, identity: Any, work_item_id: str | None, decision: Decision,
     digests: Mapping | None, job_id: str, flows: list, candidate: Any, result: Mapping, finish: Callable[..., JobRecord],
-    stop: Callable[..., JobRecord], timeout_seconds: int,
+    stop: Callable[..., JobRecord], timeout_seconds: int, host_rerun: bool = False,
 ) -> JobRecord:
     """What a finished tester run means (D4-D7): the breach and binding stops, the usage limit, the validated
     results, one `functional_evidence` record per flow, and the findings. Nothing is recorded for a breach, an
@@ -8285,6 +8290,22 @@ def _conclude_functional(
     for entry in entries:
         if entry.log_content is not None:
             runtime.write_bytes(runtime_root, os.path.relpath(entry.log_path, runtime_root), entry.log_content)
+    rerun_report: dict | None = None
+    if host_rerun and functional_review.environment_entries(entries):
+        # FT1 D3-D6: before the state currency check, so a Workflow state change during the rerun ends at the
+        # existing stale path and not at a recording refusal.
+        checklist_text = candidate.read_text(candidate.checklist_path) or ""
+        entries, rerun_report = functional_review.host_rerun(
+            candidate, flows, entries, setup=functional_review.host_setup(checklist_text), runtime_root=runtime_root,
+            job_id=job_id, timeout_seconds=timeout_seconds, run=review.run_bounded,
+            snapshot=review.snapshot_repository, ownership_var=anchor.OWNERSHIP_VAR, ownership_tag=job_id)
+        common["host_rerun"] = {"enabled": True, **rerun_report}
+        if rerun_report["breach"]:
+            return stop(functional_review.GATE_ISOLATION_BREACH, functional_review.OUTCOME_BREACH, fields=common,
+                        job_id=job_id, detail="host rerun changed the real repository: "
+                        + "; ".join(rerun_report["breach"][:5]), sandbox=rerun_report.get("kept"))
+    else:
+        common["host_rerun"] = {"enabled": bool(host_rerun)}
     try:
         if info.state_identity is not None:
             protocol.next_action(root, work_item_id, expect_state_identity=info.state_identity, expected_digests=digests)
@@ -8332,7 +8353,7 @@ def _conclude_functional(
     if verdict == functional_review.ENVIRONMENT_LIMITED:
         names = [entry.flow_id for entry in functional_review.environment_entries(entries)]
         return stop(functional_review.GATE_FLOWS_NOT_RUNNABLE, functional_review.ENVIRONMENT_LIMITED,
-                    fields={**fields, "environment_flows": names}, flows=names,
+                    fields={**fields, "environment_flows": names}, flows=names, host_rerun=rerun_report,
                     detail="; ".join(f"{entry.flow_id}: {entry.summary}" for entry in
                                      functional_review.environment_entries(entries))[:600],
                     refused=result.get("refused") or [])

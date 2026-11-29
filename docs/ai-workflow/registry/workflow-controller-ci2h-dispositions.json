@@ -1,0 +1,28 @@
+{
+  "dispositions": {
+    "F-28a6a4df9624": {
+      "disposition": "follow-up",
+      "link": "https://github.com/RodrigoFAbreu/workflow-controller/issues/393",
+      "note": "O2 of issue 393: pin the untimed-name weighting in a partition test."
+    },
+    "F-404ecb624c43": {
+      "disposition": "fixed",
+      "note": "Plan D6 and docs/guide/ci-and-releases.md say a release target that predates CI2h still runs the whole catalogue in one leg, correct and fail-closed, and waits as long as today."
+    },
+    "F-6b7547a5a60b": {
+      "disposition": "fixed",
+      "note": "Plan revision 4 CP2 states the premise as every non-leg atom, the other leg excluded."
+    },
+    "F-9fec6e5bf94e": {
+      "disposition": "fixed",
+      "note": "Plan D6 and the guide name the determinism leg (about 540 s) as the critical path against 480 s for a mutation leg."
+    },
+    "F-cdcaa3061fc3": {
+      "disposition": "follow-up",
+      "link": "https://github.com/RodrigoFAbreu/workflow-controller/issues/393",
+      "note": "O1 of issue 393: pass run_scenarios.DEFAULT_MODULE in the coverage test."
+    }
+  },
+  "schema_version": 1,
+  "work_item_id": "workflow-controller-ci2h"
+}

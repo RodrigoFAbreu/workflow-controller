@@ -95,10 +95,45 @@
       "seconds": 0.001,
       "tests": 4
     },
-    "tests.test_catalogue_determinism.CatalogueDeterminismTest": {
-      "samples": 10,
-      "seconds": 1075.387,
+    "tests.test_catalogue_determinism.CatalogueCoverageTest": {
+      "samples": 1,
+      "seconds": 2,
       "tests": 1
+    },
+    "tests.test_catalogue_determinism.CatalogueDeterminismLeg0Test": {
+      "samples": 1,
+      "seconds": 537.7,
+      "tests": 1
+    },
+    "tests.test_catalogue_determinism.CatalogueDeterminismLeg1Test": {
+      "samples": 1,
+      "seconds": 537.7,
+      "tests": 1
+    },
+    "tests.test_catalogue_determinism.IsolationGateTest": {
+      "samples": 1,
+      "seconds": 1,
+      "tests": 2
+    },
+    "tests.test_catalogue_determinism.PassCheckTest": {
+      "samples": 1,
+      "seconds": 3,
+      "tests": 1
+    },
+    "tests.test_catalogue_determinism.PartitionTest": {
+      "samples": 1,
+      "seconds": 1,
+      "tests": 5
+    },
+    "tests.test_catalogue_determinism.RunBoundedTest": {
+      "samples": 1,
+      "seconds": 12,
+      "tests": 5
+    },
+    "tests.test_catalogue_determinism.RunConcurrentlyTest": {
+      "samples": 1,
+      "seconds": 2,
+      "tests": 3
     },
     "tests.test_checklist_corrections.ChecklistFileExistsTest": {
       "samples": 33,

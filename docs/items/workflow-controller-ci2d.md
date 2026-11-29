@@ -32,6 +32,6 @@ The measured times that motivate the item (CI2 sizing): the after-merge mutation
 
 ## Open points
 
-- **O1. The determinism split** leaves the release wait at the determinism job's 12 to 16 minutes, not the 6 to 9 the scope hoped for; it is its own backlog item, [`workflow-controller-ci2h`](workflow-controller-ci2h.md). Drop it from `docs/backlog.yaml` if it is not wanted.
+- **O1. The determinism split (resolved by [CI2h](workflow-controller-ci2h.md)).** It left the release wait at the determinism job's 12 to 16 minutes, not the 6 to 9 the scope hoped for; it became its own backlog item, [`workflow-controller-ci2h`](workflow-controller-ci2h.md), which splits the determinism check in two legs.
 - **O2. The refresh token.** The owner creates the repository secret `TIMINGS_REFRESH_TOKEN` before the first scheduled run; the workflow fails with a message naming it until then. That a pull request opened with it collects all five required checks is **unproven** until the first run.
 - **O3. The draft rule.** If the Controller should mark a pull request ready first and wait for checks after (a change to `controller/milestone_branch.py`, its own item), the rule becomes "no shards on any draft".

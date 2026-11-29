@@ -167,9 +167,13 @@ assert set(MAIN_TEST_MODULES.values()) == {module for module, (where, _) in
 #: plans the module into that many shards and each leg runs one, so a matrix of
 #: legs is one job id (``needs.<id>.result`` is ``success`` only when every leg
 #: succeeded) and the release gate and ``build-publish.yml``'s inputs are
-#: unchanged. The determinism check compares two runs inside one test and is
-#: not split here.
-MAIN_CHECK_LEGS = {"determinism": 1, "mutations": 3}
+#: unchanged. The mutation check is planned over ``--shard I --of N`` like any
+#: module; the determinism check is split by catalogue part instead (CI2h): its
+#: two legs are two generated classes, each running both passes of one part, and
+#: ``main-check`` places them on different shards (``tests.test_catalogue_determinism``
+#: ``LEGS`` equals the count here, and a test proves it). Four runners for the two
+#: checks, so the six-runner peak of a push to ``main`` is unchanged.
+MAIN_CHECK_LEGS = {"determinism": 2, "mutations": 2}
 assert set(MAIN_CHECK_LEGS) == set(MAIN_TEST_MODULES)
 
 #: The ``tests`` jobs' planning inputs. ``plan`` and every shard job pass
@@ -1083,9 +1087,9 @@ WORKFLOWS = {
                "at once. The report-only mode is the separate workflow main-reuse-report.yml. See\n"
                "docs/guide/ci-and-releases.md.\n\n"
                "after-merge-determinism and after-merge-mutations run the two whole-catalogue scenario\n"
-               "checks on the pushed commit (tools/run_tests.py main-check) once validate succeeded, so\n"
-               "they never share its runners; they are never reused. Every action outside validate is\n"
-               "pinned to a full commit SHA."),
+               "checks on the pushed commit (tools/run_tests.py main-check), each in two legs under one\n"
+               "job id, once validate succeeded, so they never share its runners; they are never reused.\n"
+               "Every action outside validate is pinned to a full commit SHA."),
     "tests.yml": (tests_workflow,
                      "The required validation, called by ci.yml, or dispatched by hand. Its input\n"
                      "tests-from-run is empty except when ci.yml reuses a pull request run on main\n"

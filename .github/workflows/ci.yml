@@ -21,9 +21,9 @@
 # docs/guide/ci-and-releases.md.
 #
 # after-merge-determinism and after-merge-mutations run the two whole-catalogue scenario
-# checks on the pushed commit (tools/run_tests.py main-check) once validate succeeded, so
-# they never share its runners; they are never reused. Every action outside validate is
-# pinned to a full commit SHA.
+# checks on the pushed commit (tools/run_tests.py main-check), each in two legs under one
+# job id, once validate succeeded, so they never share its runners; they are never reused.
+# Every action outside validate is pinned to a full commit SHA.
 name: CI
 "on":
   pull_request:
@@ -98,6 +98,13 @@ jobs:
     needs:
       - validate
     if: "!cancelled() && needs.validate.result == 'success' && github.event_name != 'pull_request'"
+    name: "after-merge-determinism (${{ matrix.shard }})"
+    strategy:
+      fail-fast: false
+      matrix:
+        shard:
+          - 0
+          - 1
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -113,7 +120,7 @@ jobs:
       - name: "allow unprivileged user namespaces"
         run: "if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0; fi"
       - name: determinism
-        run: "python3 tools/run_tests.py main-check tests.test_catalogue_determinism"
+        run: "python3 tools/run_tests.py main-check tests.test_catalogue_determinism --shard ${{ matrix.shard }} --of 2"
   after-merge-mutations:
     needs:
       - validate
@@ -125,7 +132,6 @@ jobs:
         shard:
           - 0
           - 1
-          - 2
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -141,7 +147,7 @@ jobs:
       - name: "allow unprivileged user namespaces"
         run: "if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0; fi"
       - name: mutations
-        run: "python3 tools/run_tests.py main-check tests.test_scenarios_negative --shard ${{ matrix.shard }} --of 3"
+        run: "python3 tools/run_tests.py main-check tests.test_scenarios_negative --shard ${{ matrix.shard }} --of 2"
   build-publish:
     needs:
       - validate

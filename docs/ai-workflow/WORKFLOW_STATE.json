@@ -88130,8 +88130,8 @@
           "start_commit": "8abc2532060b6f62fe62e3b0695091caec838685"
         },
         "CP3": {
-          "status": "NEEDS_REVALIDATION",
-          "start_commit": "8b532bcaaed323216711a8f6cab2e1e6008ae225"
+          "status": "COMPLETE",
+          "start_commit": "93443baf09cf809af738927317be22645373cb46"
         }
       },
       "current_bundle_id": "0c48915ff00a0d575b037f341b166845433ac074f2ed5a064b414863ff122dc7",
@@ -88260,8 +88260,8 @@
           "external": 0
         }
       },
-      "state_revision": 25,
-      "last_transition": "2026-11-29T23:54:42Z",
+      "state_revision": 27,
+      "last_transition": "2026-11-29T23:57:29Z",
       "feedback_layout": "scoped",
       "plan_review_binding": {
         "status": "BOUND",

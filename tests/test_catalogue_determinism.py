@@ -20,7 +20,6 @@ from __future__ import annotations
 import importlib.util
 import os
 import shutil
-import subprocess
 import sys
 import tempfile
 import threading
@@ -191,10 +190,9 @@ class CatalogueCoverageTest(unittest.TestCase):
         _isolation_decision()
 
     def test_the_legs_together_cover_the_registered_scenarios(self) -> None:
-        listed = subprocess.run([sys.executable, "-B", str(base.REPO_ROOT / "tools" / "run_scenarios.py"),
-                                      "list"], cwd=base.REPO_ROOT, capture_output=True, text=True)
-        self.assertEqual(listed.returncode, 0, listed.stdout + listed.stderr)
-        names = listed.stdout.split()
+        # The listing ``run_scenarios.py list`` prints (the default module, no selftest), discovered in the sandbox by
+        # the scenario kit itself, so this test starts no process of its own.
+        names = [s.flow_id for s in kit.list_scenarios("", include_selftest=False)]
         parts = [part_of(names, leg) for leg in range(LEGS)]
         flat = [n for part in parts for n in part]
         self.assertEqual(sorted(flat), sorted(names))

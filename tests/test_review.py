@@ -819,6 +819,41 @@ class EnvironmentAndHomeTest(unittest.TestCase):
                 self.assertEqual(raised.exception.evidence["entry"], entry)
                 runtime.remove_tree(self.tmp, f"reviews/job1/codex-home/{entry.split('/')[0]}")
 
+    def test_the_two_codex_lock_files_are_state_and_an_unknown_file_still_refuses(self):
+        review.build_home(self.layout, self.operator)
+        home = self.layout.codex_home
+        for name in ("auth.json.lock", ".sqlite-maintenance.lock"):
+            self.assertIn(name, review.CODEX_STATE_ENTRIES)
+            (home / name).write_text("")
+        review.check_home(self.layout)
+        (home / "auth.json.lock2").write_text("")
+        with self.assertRaises(ReviewLaunchRefusedError) as raised:
+            review.check_home(self.layout)
+        self.assertEqual(raised.exception.evidence["entry"], "auth.json.lock2")
+
+    def test_only_the_unexpected_entry_refusal_carries_the_retry_marker(self):
+        review.build_home(self.layout, self.operator)
+        home = self.layout.codex_home
+
+        def refusal():
+            with self.assertRaises(ReviewLaunchRefusedError) as raised:
+                review.check_home(self.layout)
+            return raised.exception.evidence
+
+        (home / "mystery").write_text("x")
+        self.assertIs(refusal().get("unexpected"), True)
+        (home / "mystery").unlink()
+        for name in ("hooks.bak", "x.toml", "hooks.json", "rules"):
+            with self.subTest(name):
+                (home / name).write_text("x")
+                self.assertNotIn("unexpected", refusal())
+                (home / name).unlink()
+        (home / "skills" / "x").mkdir(parents=True)
+        self.assertNotIn("unexpected", refusal())
+        runtime.remove_tree(self.tmp, "reviews/job1/codex-home/skills")
+        (home / "config.toml").write_text("# edited\n")
+        self.assertNotIn("unexpected", refusal())
+
     def test_a_config_toml_that_differs_from_the_pinned_digest_refuses(self):
         review.build_home(self.layout, self.operator)
         (self.layout.codex_home / "config.toml").write_text('[mcp_servers.x]\ncommand = "x"\n')
@@ -1642,6 +1677,106 @@ class FakeLaunchTest(unittest.TestCase):
         self.assertEqual(result["credentials"], "operator-changed")
         self.assertNotEqual(self.auth.read_text(), original)
         self.assertIn("interactive-2", self.auth.read_text())
+
+    # -- FT1 D9: one retry of a transient unexpected plain file in the home --------------------------------------------
+
+    def planting(self, plants, calls, *, harness="codex"):
+        """Patch the registry so the harness's attempt first runs ``plants[n](home)`` (the n-th call), then the real
+        attempt, which checks the home. ``calls`` collects the call count."""
+        real = review.CODEX.attempt
+
+        def attempt(ctx, prompt, on_spawn):
+            n = len(calls)
+            calls.append(n)
+            if n < len(plants) and plants[n] is not None:
+                plants[n](ctx.layout.codex_home)
+            return real(ctx, prompt, on_spawn)
+
+        patch = mock.patch.dict(review.HARNESSES, {harness: dataclasses.replace(review.CODEX, name=harness,
+                                                                                attempt=attempt)})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_a_transient_file_in_the_home_is_removed_once_and_the_review_goes_on(self):
+        calls: list = []
+        refreshed = json.dumps({"tokens": {"refresh_token": "refreshed"}})
+
+        def plant(home):
+            (home / "stray.lock").write_text("x")
+            (home / "auth.json").write_text(refreshed)
+            (home / "sessions" / "kept.txt").write_text("rollout")
+
+        self.planting([plant], calls)
+        result = self.launch()
+        self.assertEqual(result["outcome"], "verdict", result)
+        self.assertEqual(len(calls), 2)
+        retry = result["home_retry"]
+        self.assertEqual((retry["entry"], retry["evidence"]["check"]), ("stray.lock", "home"))
+        self.assertIn("stray.lock", result["detail"])
+        home = self.runtime / "reviews" / self.jid("job1") / "codex-home"
+        self.assertFalse((home / "stray.lock").exists())
+        self.assertEqual((home / "sessions" / "kept.txt").read_text(), "rollout")  # sessions stay
+        self.assertEqual(self.auth.read_text(), refreshed)  # the refreshed credential is copied back
+        self.assertEqual(result["credentials"], "copied")
+
+    def test_a_second_refusal_raises(self):
+        calls: list = []
+        plant = (lambda home: (home / "stray.lock").write_text("x"))
+        self.planting([plant, plant], calls)
+        with self.assertRaises(ReviewLaunchRefusedError) as raised:
+            self.launch()
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(raised.exception.evidence["entry"], "stray.lock")
+
+    def test_nothing_but_an_unexpected_plain_file_is_retried(self):
+        def toml(home):
+            (home / "config.toml").write_text("# edited\n")
+
+        def directory(home):
+            (home / "strange").mkdir()
+
+        def symlink(home):
+            (home / "strange").symlink_to("auth.json")
+
+        cases = {
+            "config.toml digest": toml,
+            "hooks.bak": lambda home: (home / "hooks.bak").write_text("x"),
+            "x.toml": lambda home: (home / "x.toml").write_text("x"),
+            "hooks": lambda home: (home / "hooks").write_text("x"),
+            "skills/x": lambda home: (home / "skills" / "x").mkdir(parents=True),
+            "directory": directory,
+            "symlink": symlink,
+        }
+        for label, plant in cases.items():
+            with self.subTest(label):
+                calls: list = []
+                self.planting([plant], calls)
+                with self.assertRaises(ReviewLaunchRefusedError):
+                    self.launch(job=f"j-{len(label)}")
+                self.assertEqual(len(calls), 1)
+
+    def test_a_refusal_of_another_check_or_a_claude_harness_is_not_retried(self):
+        for check, harness in (("argv", "codex"), ("home", "claude")):
+            with self.subTest(check=check, harness=harness):
+                calls: list = []
+
+                def attempt(ctx, prompt, on_spawn, check=check):
+                    calls.append(1)
+                    (ctx.layout.codex_home / "stray.lock").write_text("x")
+                    raise ReviewLaunchRefusedError("x", evidence={"check": check, "entry": "stray.lock",
+                                                                  "unexpected": True})
+
+                patch = mock.patch.dict(review.HARNESSES, {harness: dataclasses.replace(
+                    review.CODEX, name=harness, attempt=attempt)})
+                patch.start()
+                self.addCleanup(patch.stop)
+                with self.assertRaises(ReviewLaunchRefusedError):
+                    review.launch_review(
+                        worktree=self.repo, runtime_root=self.runtime, job_id=self.jid("j-" + harness + check),
+                        harness_name=harness, binary_name=str(fake_codex.write_binary(self.tmp / "bin", {})),
+                        operator_home=self.operator, stage="plan", manifest=MANIFEST, bundle_dir="/b/current",
+                        model="gpt-6.1-sol", effort="high", timeout=60, system_dir=self.system)
+                self.assertEqual(len(calls), 1)
 
     def test_a_missing_credential_file_refuses_the_launch(self):
         self.auth.unlink()

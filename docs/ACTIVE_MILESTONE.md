@@ -1,6 +1,12 @@
 # Active Milestone
 
-## Latest milestone (CI2h)
+## Latest milestone (FT1)
+
+**In progress: implementing.** Plan `docs/ai-workflow/CONTROLLER_FT1_PLAN.md` (revision 3), four checkpoints; a functional tester's environment failure is rerun on the host and a blocked stop notifies.
+
+- **CP1 complete (verified state).** `controller/review.py`: `auth.json.lock` and `.sqlite-maintenance.lock` join `CODEX_STATE_ENTRIES` (the tester and worker sandbox home checks read the same set). `check_home`'s "unexpected entry" branch alone sets `unexpected=True` in the refusal's evidence; `launch_review` retries a Codex attempt once when that refusal names a regular file (not a directory or symlink) directly in the job's home, removing only that file (`auth.json` and `sessions/` stay, so the credential copy-back and the rollout scan are unaffected) and keeping the first refusal in `result["home_retry"]` and in `result["detail"]`. A second refusal, the `config.toml` digest and startup-loaded refusals, a directory or symlink entry, a `check` other than `home` and a Claude harness propagate as before. Tests in `tests/test_review.py` (lock acceptance, marker only on the unexpected branch, retry succeeds keeping a refreshed credential and a rollout, second refusal raises, nothing else retried) and the lock acceptance in `tests/test_codex_sandbox.py` and `tests/test_codex_worker_sandbox.py`. Verified with `tests.test_review`, `tests.test_codex_sandbox`, `tests.test_codex_worker_sandbox`, `tests.test_job_codex_review`, `tests.test_package_structure` and `tests.test_write_containment` (374 tests, 2 shards, exact coverage, passing).
+
+## Previous milestone (CI2h)
 
 **Complete: accepted by policy (`MILESTONE_COMPLETE`).** Accepted after the functional review passed (checks green at the approved head; flows 1 and 2 were rerun on the host after the sandbox's environmental failure, `unshare` refused there). Two Optional findings go to follow-up issue #393, three are fixed. Plan `docs/ai-workflow/CONTROLLER_CI2H_PLAN.md` (revision 4), three checkpoints; the after-merge determinism check runs in two legs, each checking one part of the scenario catalogue.
 

@@ -138,6 +138,7 @@ STARTUP_LOADED = ("config.toml", "hooks", "hooks.json", "rules", "skills", "plug
 #: plugins feature on; the state databases follow the suffix rule below.)
 CODEX_STATE_ENTRIES = frozenset({
     "auth.json", "sessions", "installation_id", "models_cache.json", "tmp", "thread-writer-locks",
+    "auth.json.lock", ".sqlite-maintenance.lock",
 })
 
 #: Exact child paths Codex creates below ``skills/`` and ``plugins/`` in an
@@ -943,7 +944,26 @@ def check_home(layout: JobLayout) -> None:
             raise _refuse(f"the minimal Codex home holds the startup-loaded entry {name!r}", check="home", entry=name)
         if name in CODEX_STATE_ENTRIES or name.endswith(_STATE_DB_SUFFIXES):
             continue
-        raise _refuse(f"the minimal Codex home holds the unexpected entry {name!r}", check="home", entry=name)
+        # ``unexpected`` marks this branch alone: ``launch_review`` retries only this refusal, once (FT1 D9)
+        raise _refuse(f"the minimal Codex home holds the unexpected entry {name!r}", check="home", entry=name,
+                      unexpected=True)
+
+
+def _transient_home_file(exc: ReviewLaunchRefusedError, layout: "JobLayout") -> Path | None:
+    """The one file :func:`launch_review` may clear before retrying a Codex attempt: the refusal is the
+    "unexpected entry" branch of :func:`check_home` (it alone sets ``unexpected``), its ``check`` is ``home``, and
+    the entry is a regular file, not a directory or a symlink, directly in the job's Codex home. Anything else
+    (the ``config.toml`` digest, a startup-loaded entry, another check) is ``None`` and propagates."""
+    evidence = exc.evidence
+    name = evidence.get("entry")
+    if evidence.get("check") != "home" or evidence.get("unexpected") is not True or not isinstance(name, str):
+        return None
+    if not name or "/" in name or name in (".", ".."):
+        return None
+    path = layout.codex_home / name
+    if path.is_symlink() or not path.is_file():
+        return None
+    return path
 
 
 def _check_startup_subentries(home: Path, top: Path) -> None:
@@ -2002,12 +2022,25 @@ def launch_review(*, worktree: Path, runtime_root: Path, job_id: str, harness_na
         env = selected.environment(layout, binary, job_id, inherited_env)
         ctx = AttemptContext(layout, binary, env, model, effort, timeout, system_dir, compose)
         note = None
+        home_retried = False
         for attempt in (1, 2):
             # the boundary is re-checked before every launch, the retry's included
             prompt = build_prompt(stage, expected, bundle_dir=bundle_dir, note=note, brief=brief,
                                   changes_path=changes_path, external_round=external_round)
             try:
-                made = selected.attempt(ctx, prompt, on_spawn if attempt == 1 else None)
+                try:
+                    made = selected.attempt(ctx, prompt, on_spawn if attempt == 1 else None)
+                except ReviewLaunchRefusedError as first:
+                    entry = _transient_home_file(first, layout) if harness_name == "codex" and not home_retried else None
+                    if entry is None:
+                        raise
+                    # FT1 D9: one transient plain file in the job's home is cleared once and the attempt run again;
+                    # auth.json and sessions/ stay, so no credential and no usage record is lost
+                    home_retried = True
+                    runtime.remove_tree(runtime_root, layout.rel("codex-home", entry.name))
+                    result["home_retry"] = {"entry": first.evidence.get("entry"), "message": first.message,
+                                            "evidence": dict(first.evidence)}
+                    made = selected.attempt(ctx, prompt, on_spawn if attempt == 1 else None)
             except ReviewLaunchRefusedError as exc:
                 paid = getattr(exc, "figures", None)  # a refused run's reported cost and tokens are kept
                 if paid is not None:
@@ -2068,6 +2101,10 @@ def launch_review(*, worktree: Path, runtime_root: Path, job_id: str, harness_na
             result.update(outcome="mismatch", detail=mismatch_note(check))
             note = mismatch_note(check)
             runtime.remove_tree(runtime_root, layout.rel("verdict.md"))
+        if "home_retry" in result:
+            note_text = (f"the first attempt was refused for the transient Codex-home file "
+                         f"{result['home_retry']['entry']!r}; it was removed and the attempt run again")
+            result["detail"] = note_text if not result.get("detail") else f"{note_text}; {result['detail']}"
         after = snapshot_repository(worktree, feedback_dir=feedback_dir, state_identity=identity(), exclude=own)
         differing = compare_snapshots(before, after)
         if differing:

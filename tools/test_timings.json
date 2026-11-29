@@ -115,6 +115,11 @@
       "seconds": 1,
       "tests": 2
     },
+    "tests.test_catalogue_determinism.PassCheckTest": {
+      "samples": 1,
+      "seconds": 3,
+      "tests": 1
+    },
     "tests.test_catalogue_determinism.PartitionTest": {
       "samples": 1,
       "seconds": 1,

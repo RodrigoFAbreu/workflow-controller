@@ -87475,7 +87475,7 @@
       "registry_path": "docs/ai-workflow/registry/workflow-controller-ci2h-registry.json",
       "mapping_path": "docs/ai-workflow/requirements/workflow-controller-ci2h-mapping.json",
       "governing_workflow_version": "2.2",
-      "phase": "AWAITING_LOCAL_IMPLEMENTATION_REVIEW",
+      "phase": "APPLYING_REVIEW_FEEDBACK",
       "plan_revision": 4,
       "implementation_revision": 1,
       "functional_review_round": null,
@@ -87619,12 +87619,12 @@
           "external": 1
         },
         "implementation": {
-          "local": 0,
-          "external": 0
+          "local": 1,
+          "external": 1
         }
       },
-      "state_revision": 22,
-      "last_transition": "2026-11-29T00:36:15Z",
+      "state_revision": 24,
+      "last_transition": "2026-11-29T00:45:52Z",
       "feedback_layout": "scoped",
       "plan_review_binding": {
         "status": "BOUND",
@@ -87691,7 +87691,48 @@
               "at": "2026-11-28T01:38:48Z"
             }
           ]
+        },
+        "F-cdcaa3061fc3": {
+          "digest": "cdcaa3061fc30ac6dbeb2b5877c968f3e4845f9bd5232da9224a4a4a8fbfd0da",
+          "text": "**O1. The coverage test and the legs list the catalogue by two routes.** The legs run `tools/run_scenarios.py list` (module `tests.scenarios.catalogue`). `CatalogueCoverageTest` calls `kit.list_scenarios(\"\", include_selftest=False)` and relies on the empty module meaning the same default catalogue. Both return the same 24 names today. If the two defaults ever drifted apart, though, the coverage test would pass over a different set from the one the legs partition. Passing `run_scenarios.DEFAULT_MODULE` (or the same constant) explicitly would tie them.",
+          "raised": [
+            {
+              "stage": "implementation",
+              "role": "LOCAL_MODEL_IMPLEMENTATION_REVIEW",
+              "round": 1,
+              "review_content_id": "4244ca6b5a95d1489d0e6a6490921147f20f6e7bd7e81c046068fa23ed36a251",
+              "verdict": "APPROVE",
+              "at": "2026-11-29T00:43:14Z"
+            }
+          ]
+        },
+        "F-28a6a4df9624": {
+          "digest": "28a6a4df9624a735754bc2c2681b1da67fd99124a1e5076598e07a818af72057",
+          "text": "**O2. `test_a_new_or_untimed_name_is_placed` checks only that the name is present.** It does not pin D2's \"an untimed name counts as the mean of the timed ones\" weighting. A case where the mean decides the part, for example one untimed name that has to go to the lighter part because of the mean, would pin the rule and not only completeness.",
+          "raised": [
+            {
+              "stage": "implementation",
+              "role": "LOCAL_MODEL_IMPLEMENTATION_REVIEW",
+              "round": 1,
+              "review_content_id": "4244ca6b5a95d1489d0e6a6490921147f20f6e7bd7e81c046068fa23ed36a251",
+              "verdict": "APPROVE",
+              "at": "2026-11-29T00:43:14Z"
+            }
+          ]
         }
+      },
+      "implementation_review_stages": {
+        "review_content_id": "4244ca6b5a95d1489d0e6a6490921147f20f6e7bd7e81c046068fa23ed36a251",
+        "LOCAL_MODEL_IMPLEMENTATION_REVIEW": {
+          "bundle_id": "bb3beb5c4e051e96d5deed590bfd701a229090227c83744c967712c292b4a8fe",
+          "verdict": "APPROVE",
+          "round": 1,
+          "completed_at": "2026-11-29T00:43:14Z",
+          "verdict_sha256": "1fddfba2664b5ff775292fef5158fe2fec91232eb3e3cfb5c89400ed544292be",
+          "run_ref": "session:local /home/rodrigo/Workspace/workflow-controller/.ai-review/workflow-controller-ci2h/feedback/REVIEW_FEEDBACK.md",
+          "reviewer_model": "anthropic/claude-opus-5-5"
+        },
+        "MANUAL_EXTERNAL_IMPLEMENTATION_REVIEW": null
       }
     }
   }

@@ -55,8 +55,7 @@
       "tests/golden/generate_no_policy_lifecycle.py": "the deliverable of this item, implementation content and never plan-stage design content",
       "docs/guide/commands.md": "the deliverable of this item, implementation content and never plan-stage design content",
       "docs/guide/troubleshooting.md": "the deliverable of this item, implementation content and never plan-stage design content",
-      "docs/run.md": "the deliverable of this item, implementation content and never plan-stage design content",
-      "tests/test_protocol_job.py": "the deliverable of this item, implementation content and never plan-stage design content"
+      "docs/run.md": "the deliverable of this item, implementation content and never plan-stage design content"
     },
     "excluded_prefixes": {
       ".claude/commands/": "workflow command files this milestone creates (the bootstrap command, /approve-review, /accept-milestone) or modifies (the eight existing v1 commands, per D-States/D-Self-Governance) -- implementation of the approved design, not the design itself",
@@ -109,8 +108,7 @@
       "tests/golden/generate_no_policy_lifecycle.py": "the deliverable: the Controller code, its tests, golden data or the operator page this item edits",
       "docs/guide/commands.md": "the deliverable: the Controller code, its tests, golden data or the operator page this item edits",
       "docs/guide/troubleshooting.md": "the deliverable: the Controller code, its tests, golden data or the operator page this item edits",
-      "docs/run.md": "the deliverable: the Controller code, its tests, golden data or the operator page this item edits",
-      "tests/test_protocol_job.py": "the deliverable: the Controller code, its tests, golden data or the operator page this item edits"
+      "docs/run.md": "the deliverable: the Controller code, its tests, golden data or the operator page this item edits"
     },
     "protected_prefixes": {
       "app/": "application source and its own tests -- product deliverable",

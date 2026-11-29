@@ -1,70 +1,207 @@
-"""The whole-catalogue determinism check (``workflow-controller-ci-time`` D2).
+"""The whole-catalogue determinism check, in two legs (``workflow-controller-ci-time`` D2, CI2h).
 
-Two complete runs of every registered scenario against one HEAD agree on every
-normalised summary, and every record passes the Workflow's real ingestion. The
-two passes run at the same time, each in a clone of its own
-(``workflow-controller-determinism-parallel`` D1). The
-class sits in a module of its own so that CI can place it by module: it runs in
-``main.yml`` after the merge and gates the release, not on every pull request
-(``tools/test_shards.py``'s ``CI_PLACEMENT``). A pull request keeps the
-three-flow subset in ``tests/test_run_scenarios.py``. A local ``unittest
-discover`` still runs this module.
+Two complete runs of every registered scenario against one HEAD agree on every normalised summary, and every record
+passes the Workflow's real ingestion. The catalogue is split into ``LEGS`` disjoint parts (``partition``), and each
+leg class runs both passes of its own part at the same time, each in a clone of its own
+(``workflow-controller-determinism-parallel`` D1), and compares them. The comparison is per scenario, so the parts
+together check exactly what one whole-catalogue comparison checked, and the two legs run on two runners
+(``tools/ci_workflows.py``'s ``MAIN_CHECK_LEGS``). The module sits apart so that CI can place it by module: it runs
+after the merge and gates the release, not on every pull request (``tools/test_shards.py``'s ``CI_PLACEMENT``). A pull
+request keeps the three-flow subset in ``tests/test_run_scenarios.py``. A local ``unittest discover`` still runs this
+module, and so every leg.
+
+Every class of this module has a hand-kept entry in ``tools/test_timings.json`` (the weekly refresh never replaces
+them: it collects only pull-request runs), so the planner separates the two legs by weight. A class added here needs
+its entry in the same change.
 """
 
 from __future__ import annotations
 
+import importlib.util
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import threading
 import time
 import unittest
 from pathlib import Path
+from typing import Mapping, Sequence
 from unittest import mock
 
 from tests import process_fixtures as pf
 from tests import test_run_scenarios as base
 from tests.scenarios import kit
 
+#: How many legs the check runs in; equals ``ci_workflows.MAIN_CHECK_LEGS["determinism"]`` (a test proves it).
+LEGS = 2
 
-class CatalogueDeterminismTest(base.CloneCase):
-    """D9, whole catalogue: two complete runs against one HEAD agree on every summary."""
+def _load_test_shards():
+    """``tools/test_shards.py``, loaded once under its own name whichever test loaded it first."""
+    name = "test_shards"
+    if name not in sys.modules:
+        spec = importlib.util.spec_from_file_location(name, base.REPO_ROOT / "tools" / "test_shards.py")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        spec.loader.exec_module(module)
+    return sys.modules[name]
+
+
+_SHARDS = _load_test_shards()
+
+
+def partition(names: Sequence[str], seconds: Mapping[str, float], parts: int) -> list[list[str]]:
+    """``names`` in ``parts`` disjoint lists, a pure function of the names and their seconds: largest first (ties by
+    name), each to the part with the smallest total so far (ties to the lower part number). A name without seconds
+    counts as the mean of the timed ones (1 s when none is). Each part is returned sorted by name."""
+    timed = [seconds[n] for n in names if n in seconds]
+    mean = sum(timed) / len(timed) if timed else 1.0
+    weight = {n: seconds.get(n, mean) for n in names}
+    totals, result = [0.0] * parts, [[] for _ in range(parts)]
+    for name in sorted(set(names), key=lambda n: (-weight[n], n)):
+        index = min(range(parts), key=lambda i: (totals[i], i))
+        totals[index] += weight[name]
+        result[index].append(name)
+    return [sorted(part) for part in result]
+
+
+def committed_seconds(names: Sequence[str]) -> dict[str, float]:
+    """The committed CI-profile seconds of each scenario's generated atom in ``tools/test_timings.json``, by flow id."""
+    from tests import test_scenarios
+    profile = _SHARDS.load_timings(base.REPO_ROOT / _SHARDS.CI_TIMINGS)
+    found = {}
+    for name in names:
+        entry = profile.atoms.get(f"tests.test_scenarios.{test_scenarios.class_name(name)}")
+        if entry is not None:
+            found[name] = float(entry["seconds"])
+    return found
+
+
+def part_of(names: Sequence[str], leg: int) -> list[str]:
+    """The scenarios leg ``leg`` of ``LEGS`` checks."""
+    return partition(names, committed_seconds(names), LEGS)[leg]
+
+
+def _isolation_decision() -> None:
+    # The base class skips whenever the sandbox is unavailable, and a run that only skips exits 0. Under CI an
+    # unavailable sandbox must fail the run instead (as the scenario atoms do), locally it still skips.
+    decision, reason = kit.isolation_gate(kit.probe_isolation(), os.environ)
+    if decision == "skip":
+        raise unittest.SkipTest(reason)
+    if decision == "fail":
+        raise AssertionError(reason)
+
+
+class _LegCase(base.CloneCase):
+    """One leg: both passes of one part of the catalogue agree on every summary. Holds no test of its own."""
+
+    LEG = 0
 
     @classmethod
     def setUpClass(cls) -> None:
-        # The base class skips whenever the sandbox is unavailable, and a run that only skips exits 0. Under CI an
-        # unavailable sandbox must fail the run instead (as the scenario atoms do), locally it still skips.
-        decision, reason = kit.isolation_gate(kit.probe_isolation(), os.environ)
-        if decision == "skip":
-            raise unittest.SkipTest(reason)
-        if decision == "fail":
-            raise AssertionError(reason)
+        _isolation_decision()
         super().setUpClass()
         # Pass B runs in a second clone with the same HEAD, so the two runs never contend for one checkout's index.
         # Neither clone's path contains the other's, because the bounded runner's backstop sweep tags by path.
         cls.second = cls.base / "pass-b"
         base._git(cls.base, "clone", "-q", "--no-hardlinks", str(cls.clone), str(cls.second))
 
-    def complete_run(self, clone: Path) -> dict:
+    def complete_run(self, clone: Path, names: Sequence[str]) -> dict:
         folder = Path(tempfile.mkdtemp(prefix="run-scenarios-cat-"))
         self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
-        done = self.runner("run", output=folder, module=False, clone=clone, timeout=base.PASS_DEADLINE)
+        done = self.runner("run", *names, output=folder, module=False, clone=clone, timeout=base.PASS_DEADLINE)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         return self.records(folder)
 
-    def test_two_complete_runs_agree_on_every_normalised_summary(self) -> None:
+    def check_leg(self) -> None:
+        listed = self.runner("list")
+        self.assertEqual(listed.returncode, 0, listed.stdout + listed.stderr)
+        names = part_of(listed.stdout.split(), self.LEG)
+        self.assertTrue(names, f"leg {self.LEG} has no scenario to check")
         base._git(self.second, "reset", "-q", "--hard", self.head)
-        records, other = base.run_concurrently([lambda: self.complete_run(self.clone),
-                                                lambda: self.complete_run(self.second)])
-        # D4: every record of every registered flow and variant passes the Workflow's real ingestion, not only the
-        # selftest records IngestionTest feeds it.
+        records, other = base.run_concurrently([lambda: self.complete_run(self.clone, names),
+                                                lambda: self.complete_run(self.second, names)])
+        # D4: every record of every flow of the part passes the Workflow's real ingestion, not only the selftest
+        # records IngestionTest feeds it.
         self.assert_ingested(records)
+        self.assertEqual(sorted(records), sorted(names), "the records of pass A are not the leg's part")
+        self.assertEqual(sorted(other), sorted(names), "the records of pass B are not the leg's part")
         first = {k: v["summary"] for k, v in records.items()}
         second = {k: v["summary"] for k, v in other.items()}
-        self.assertGreaterEqual(len(first), 15)
-        self.assertFalse([name for name in first if name.startswith("selftest")])
         self.assertEqual(first, second)
+
+
+class CatalogueDeterminismLeg0Test(_LegCase):
+    """D9, first part of the catalogue: two complete runs against one HEAD agree on every summary."""
+
+    LEG = 0
+
+    def test_two_complete_runs_of_the_part_agree_on_every_normalised_summary(self) -> None:
+        self.check_leg()
+
+
+class CatalogueDeterminismLeg1Test(_LegCase):
+    """D9, second part of the catalogue: two complete runs against one HEAD agree on every summary."""
+
+    LEG = 1
+
+    def test_two_complete_runs_of_the_part_agree_on_every_normalised_summary(self) -> None:
+        self.check_leg()
+
+
+class PartitionTest(unittest.TestCase):
+    """D2/D4: the partition is pure, disjoint, complete and balanced."""
+
+    SECONDS = {"a": 160.0, "b": 150.0, "c": 170.0, "d": 160.0, "e": 5.0, "f": 4.0, "g": 3.0}
+    NAMES = list(SECONDS)
+
+    def test_the_parts_are_disjoint_and_their_union_is_the_input(self) -> None:
+        for parts in (1, 2, 3):
+            result = partition(self.NAMES, self.SECONDS, parts)
+            flat = [n for part in result for n in part]
+            self.assertEqual(sorted(flat), sorted(self.NAMES))
+            self.assertEqual(len(flat), len(set(flat)))
+            self.assertEqual(len(result), parts)
+
+    def test_the_result_does_not_depend_on_the_input_order(self) -> None:
+        expected = partition(self.NAMES, self.SECONDS, 2)
+        self.assertEqual(partition(list(reversed(self.NAMES)), self.SECONDS, 2), expected)
+        self.assertEqual(partition(sorted(self.NAMES), self.SECONDS, 2), expected)
+
+    def test_the_totals_differ_by_less_than_the_largest_scenario(self) -> None:
+        totals = [sum(self.SECONDS[n] for n in part) for part in partition(self.NAMES, self.SECONDS, 2)]
+        self.assertLess(abs(totals[0] - totals[1]), max(self.SECONDS.values()))
+
+    def test_a_new_or_untimed_name_is_placed(self) -> None:
+        names = self.NAMES + ["new"]
+        result = partition(names, self.SECONDS, 2)
+        self.assertEqual(sorted(n for part in result for n in part), sorted(names))
+        self.assertEqual(partition(["x", "y"], {}, 2), [["x"], ["y"]])  # no timing at all: 1 s each, ties by name
+
+    def test_ties_go_by_name_and_to_the_lower_part(self) -> None:
+        self.assertEqual(partition(["b", "a", "c"], {"a": 1, "b": 1, "c": 1}, 2), [["a", "c"], ["b"]])
+
+
+class CatalogueCoverageTest(unittest.TestCase):
+    """D4: the legs together check the registered catalogue."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        _isolation_decision()
+
+    def test_the_legs_together_cover_the_registered_scenarios(self) -> None:
+        listed = subprocess.run([sys.executable, "-B", str(base.REPO_ROOT / "tools" / "run_scenarios.py"),
+                                      "list"], cwd=base.REPO_ROOT, capture_output=True, text=True)
+        self.assertEqual(listed.returncode, 0, listed.stdout + listed.stderr)
+        names = listed.stdout.split()
+        parts = [part_of(names, leg) for leg in range(LEGS)]
+        flat = [n for part in parts for n in part]
+        self.assertEqual(sorted(flat), sorted(names))
+        self.assertEqual(len(flat), len(set(flat)))
+        self.assertGreaterEqual(len(flat), 15)
+        self.assertFalse([n for n in flat if n.startswith("selftest")])
+        self.assertTrue(all(parts))
 
 
 class RunConcurrentlyTest(unittest.TestCase):
@@ -249,7 +386,7 @@ class IsolationGateTest(unittest.TestCase):
     def set_up_class(self, env: dict) -> None:
         with mock.patch.object(kit, "probe_isolation", return_value=self.UNAVAILABLE), \
                 mock.patch.dict(os.environ, env, clear=True):
-            CatalogueDeterminismTest.setUpClass()
+            CatalogueDeterminismLeg0Test.setUpClass()
 
     def test_an_unavailable_sandbox_fails_under_ci(self) -> None:
         with self.assertRaises(AssertionError) as caught:

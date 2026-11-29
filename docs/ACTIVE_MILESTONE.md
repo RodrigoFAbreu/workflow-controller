@@ -1,6 +1,12 @@
 # Active Milestone
 
-## Latest milestone (CI2g)
+## Latest milestone (CI2h)
+
+**In progress: implementing.** Plan `docs/ai-workflow/CONTROLLER_CI2H_PLAN.md` (revision 4), three checkpoints; the after-merge determinism check runs in two legs, each checking one part of the scenario catalogue.
+
+- **CP1 complete (verified state).** `tests/test_catalogue_determinism.py` replaces `CatalogueDeterminismTest` with `CatalogueDeterminismLeg0Test` and `CatalogueDeterminismLeg1Test` over one base (`LEGS = 2`). `partition(names, seconds, parts)` (D2) places each scenario, largest first, on the part with the smallest total; `committed_seconds` reads the CI-profile seconds of each scenario's generated atom from `tools/test_timings.json`. A leg lists the catalogue in the sandbox, runs both passes of its part at the same time in two clones, asserts the records of each pass equal the part exactly and compares the summaries. New classes `PartitionTest` (five pure cases) and `CatalogueCoverageTest` (the parts together equal the registered catalogue, at least 15); `IsolationGateTest` points at a leg class. `tools/test_timings.json` replaces the old class's entry with seeded, hand-kept entries for every class of the module (legs 537.7 s each; `RunConcurrentlyTest` 2 s/3, `RunBoundedTest` 12 s/5, `IsolationGateTest` 1 s/2, `PartitionTest` 1 s/5, `CatalogueCoverageTest` 2 s/1, seconds measured once locally and rounded up). Verified with `tests.test_catalogue_determinism` (both legs ran, 172 s each locally), `tests.test_test_shards`, `tests.test_run_scenarios`, `tests.test_package_structure` and `tests.test_write_containment` (322 tests, 8 shards, exact coverage, passing).
+
+## Previous milestone (CI2g)
 
 **Complete: accepted by policy (`MILESTONE_COMPLETE`).** Accepted after the functional review passed (PR #390, checks green at the approved head; flow 1 was rerun on the host after the sandbox's environmental failure). Plan `docs/ai-workflow/CONTROLLER_CI2G_PLAN.md` (revision 2), four checkpoints; the planner prefers to put the test classes that reach one lifecycle snapshot key on one shard.
 

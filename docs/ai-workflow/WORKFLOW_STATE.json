@@ -88112,7 +88112,7 @@
       "registry_path": "docs/ai-workflow/registry/workflow-controller-ft1-registry.json",
       "mapping_path": "docs/ai-workflow/requirements/workflow-controller-ft1-mapping.json",
       "governing_workflow_version": "2.2",
-      "phase": "IMPLEMENTING",
+      "phase": "AMENDING_PLAN",
       "plan_revision": 3,
       "implementation_revision": null,
       "functional_review_round": null,
@@ -88136,7 +88136,7 @@
       },
       "current_bundle_id": "5fc7a8eb439640810167c1e761e08a50fe01b79d5107c748489fff174db2a2eb",
       "plan_approval": {
-        "status": "CURRENT",
+        "status": "SUPERSEDED",
         "basis": "POLICY_SATISFIED",
         "reviewed_bundle_id": "5fc7a8eb439640810167c1e761e08a50fe01b79d5107c748489fff174db2a2eb",
         "approved_review_content_id": "39637c62a2c0ecedb1a4d5635b9b20447b726572ef4d3ae872b51f1a216309c7",
@@ -88260,28 +88260,22 @@
           "external": 0
         }
       },
-      "state_revision": 18,
-      "last_transition": "2026-11-29T13:39:06.515650+00:00",
+      "state_revision": 19,
+      "last_transition": "2026-11-29T23:48:05Z",
       "feedback_layout": "scoped",
       "plan_review_binding": {
-        "status": "BOUND",
-        "at": "2026-11-29T13:05:49Z",
+        "status": "CONSUMED",
+        "at": "2026-11-29T23:48:05Z",
         "consumed": {
-          "review_content_id": "77648a6556577bd40525761b1a3fb386c089ed8639578e34509e842586e31b0d",
-          "plan_revision": 2,
+          "review_content_id": "39637c62a2c0ecedb1a4d5635b9b20447b726572ef4d3ae872b51f1a216309c7",
+          "plan_revision": 3,
           "legacy": false
         },
-        "published": {
-          "review_content_id": "39637c62a2c0ecedb1a4d5635b9b20447b726572ef4d3ae872b51f1a216309c7",
-          "plan_revision": 3
-        },
-        "bound": {
-          "review_content_id": "39637c62a2c0ecedb1a4d5635b9b20447b726572ef4d3ae872b51f1a216309c7",
-          "bundle_id": "5fc7a8eb439640810167c1e761e08a50fe01b79d5107c748489fff174db2a2eb",
-          "plan_revision": 3
-        }
+        "published": null,
+        "bound": null
       },
       "consumed_plan_review_content_ids": [
+        "39637c62a2c0ecedb1a4d5635b9b20447b726572ef4d3ae872b51f1a216309c7",
         "77648a6556577bd40525761b1a3fb386c089ed8639578e34509e842586e31b0d",
         "832bb12e9b8e7ea984ed4861cf07985b5ed3ae84e52133c883d74aae94a0fe05"
       ],
@@ -88412,7 +88406,123 @@
             }
           ]
         }
-      }
+      },
+      "amendment_history": [
+        {
+          "amendment_id": "0",
+          "requested_at": "2026-11-29T23:48:05Z",
+          "requested_from_phase": "IMPLEMENTING",
+          "reason": "the plan's artifact declaration omits the deliverable tests/test_protocol_job.py (FT1 CP3 edits it); add it as excluded at the plan stage and protected at the implementation stage, as for the other FT1 test files.",
+          "superseded_plan_revision": 3,
+          "superseded_plan_approval": {
+            "status": "CURRENT",
+            "basis": "POLICY_SATISFIED",
+            "reviewed_bundle_id": "5fc7a8eb439640810167c1e761e08a50fe01b79d5107c748489fff174db2a2eb",
+            "approved_review_content_id": "39637c62a2c0ecedb1a4d5635b9b20447b726572ef4d3ae872b51f1a216309c7",
+            "review_content_manifest": [
+              {
+                "path": "docs/ai-workflow/CONTROLLER_FT1_PLAN.md",
+                "exists": true,
+                "mode": "100644",
+                "blob": "16b2730aa15da20dba498ad1363f6e9672fef19f"
+              },
+              {
+                "path": "docs/ai-workflow/registry/workflow-controller-ft1-registry.json",
+                "exists": true,
+                "mode": "100644",
+                "blob": "920c755b5ec7b940f02e64b84e90259de8cfc7ba"
+              },
+              {
+                "path": "docs/ai-workflow/requirements/workflow-controller-ft1-mapping.json",
+                "exists": true,
+                "mode": "100644",
+                "blob": "2859d4530ab501ded11d90a17dc515819b184747"
+              }
+            ],
+            "reviewed_content_commit": null,
+            "legacy_evidence": null,
+            "user_confirmation": "policy:bae758b4f4ce132042f656ca8ff42d47634c2abae3b005efbb3aa2c9513e56a3",
+            "waived_guarantees": [],
+            "recorded_at": "2026-11-29T13:15:04Z",
+            "policy_evidence": {
+              "policy_digest": "bae758b4f4ce132042f656ca8ff42d47634c2abae3b005efbb3aa2c9513e56a3",
+              "policy_source": "default",
+              "file_digest": null,
+              "adopted_digest": null,
+              "adopted_at": null,
+              "requirements": [
+                {
+                  "id": "gate_reachable",
+                  "met": true,
+                  "detail": "the approval gate is reachable"
+                },
+                {
+                  "id": "verdict_approve_bound",
+                  "met": true,
+                  "detail": "the latest verdict is APPROVE and names the current bundle"
+                },
+                {
+                  "id": "distinct_reviewer_models",
+                  "met": true,
+                  "detail": "families 'anthropic' and 'openai' differ"
+                },
+                {
+                  "id": "review_evidence_audited",
+                  "met": true,
+                  "detail": "both stages carry the audit keys"
+                }
+              ],
+              "inputs": {
+                "review_content_id": "39637c62a2c0ecedb1a4d5635b9b20447b726572ef4d3ae872b51f1a216309c7",
+                "ledger": {
+                  "local": {
+                    "bundle_id": "5fc7a8eb439640810167c1e761e08a50fe01b79d5107c748489fff174db2a2eb",
+                    "verdict": "APPROVE",
+                    "round": 3,
+                    "verdict_sha256": "e9254845322e39d0b61cb56712f6634b755ac5b9b89eac4a95d65ba35e96f0b5",
+                    "ledger_entry_sha256": "56d1cfd198d382d3502e910867d228c4b8f1e42cacb4c1dc86f62d0e1a1c3ddf",
+                    "run_ref": "session:local .ai-review/workflow-controller-ft1/feedback/REVIEW_FEEDBACK.md",
+                    "reviewer_model": "anthropic/claude-opus-5-5"
+                  },
+                  "manual": {
+                    "bundle_id": "5fc7a8eb439640810167c1e761e08a50fe01b79d5107c748489fff174db2a2eb",
+                    "verdict": "APPROVE",
+                    "round": 3,
+                    "verdict_sha256": "b1c003fd2e725026b6514de8ecec783afe6787725401be824e76a783d79dec8f",
+                    "ledger_entry_sha256": "8c9cd0782881be65ed0cbf0d9443b09d7258374070f1075c84ba1c0dafeaf70f",
+                    "run_ref": "codex:20261129T131039Z-2e610cf3",
+                    "reviewer_model": "openai/gpt-6.1-sol"
+                  }
+                },
+                "gate_status_digest": "208019226c6b1f204dc9cf40421b18bfb7dcdd87f3fee052ed0d7e6aa156165f"
+              },
+              "floor_digest": null,
+              "trust": {
+                "review_verdicts": "orchestrator"
+              },
+              "evaluated_at": "2026-11-29T13:15:04Z",
+              "workflow_release": "2.29.3"
+            }
+          },
+          "checkpoints_snapshot": {
+            "CP1": {
+              "status": "COMPLETE",
+              "start_commit": "bb897677291d5cbbbae91d27881db7cdfd80986d"
+            },
+            "CP2": {
+              "status": "COMPLETE",
+              "start_commit": "8abc2532060b6f62fe62e3b0695091caec838685"
+            },
+            "CP3": {
+              "status": "COMPLETE",
+              "start_commit": "8b532bcaaed323216711a8f6cab2e1e6008ae225"
+            }
+          },
+          "pre_amendment_approval_commit": "bb897677291d5cbbbae91d27881db7cdfd80986d",
+          "resolved_at_plan_revision": null
+        }
+      ],
+      "amendment_base_commit": "4c22b51d5accd8237e01a7c9f38e5408ea362372"
     }
   }
 }

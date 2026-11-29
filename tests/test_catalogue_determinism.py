@@ -121,9 +121,15 @@ class _LegCase(base.CloneCase):
         base._git(self.second, "reset", "-q", "--hard", self.head)
         records, other = base.run_concurrently([lambda: self.complete_run(self.clone, names),
                                                 lambda: self.complete_run(self.second, names)])
-        # D4: every record of every flow of the part passes the Workflow's real ingestion, not only the selftest
-        # records IngestionTest feeds it.
+        self.check_passes(names, records, other)
+
+    def check_passes(self, names: Sequence[str], records: dict, other: dict) -> None:
+        """The two passes' records: both ingested, both the leg's part, equal on every summary."""
+        # D4: every record of every flow of the part passes the Workflow's real ingestion in both passes (the head is
+        # not part of the summary, so comparing summaries alone would let invalid pass-B metadata through), not only
+        # the selftest records IngestionTest feeds it.
         self.assert_ingested(records)
+        self.assert_ingested(other)
         self.assertEqual(sorted(records), sorted(names), "the records of pass A are not the leg's part")
         self.assertEqual(sorted(other), sorted(names), "the records of pass B are not the leg's part")
         first = {k: v["summary"] for k, v in records.items()}
@@ -147,6 +153,33 @@ class CatalogueDeterminismLeg1Test(_LegCase):
 
     def test_two_complete_runs_of_the_part_agree_on_every_normalised_summary(self) -> None:
         self.check_leg()
+
+
+class _PassCheck(_LegCase):
+    """``check_passes`` run on given records, for ``PassCheckTest``. Holds no test of its own."""
+
+    def run_check(self) -> None:
+        self.check_passes(self.names, self.first, self.second_records)
+
+
+class PassCheckTest(base.CloneCase):
+    """D4: the checks of the two passes' records apply to both passes."""
+
+    def outcome(self, first: dict, second: dict) -> unittest.TestResult:
+        probe = _PassCheck("run_check")
+        probe.clone, probe.head, probe.base = self.clone, self.head, self.base
+        probe.names, probe.first, probe.second_records = sorted(first), first, second
+        return probe.run(unittest.TestResult())
+
+    def test_ingestion_invalid_metadata_in_pass_b_fails_though_the_summaries_agree(self) -> None:
+        self.assertEqual(self.runner("run", "selftest-basic").returncode, 0)
+        records = self.records()
+        self.assertTrue(self.outcome(records, dict(records)).wasSuccessful())
+        bad = {k: {**v, "head": "0" * 40} for k, v in records.items()}
+        self.assertEqual({k: v["summary"] for k, v in bad.items()}, {k: v["summary"] for k, v in records.items()})
+        result = self.outcome(records, bad)
+        self.assertFalse(result.wasSuccessful())
+        self.assertTrue(result.failures or result.errors)
 
 
 class PartitionTest(unittest.TestCase):

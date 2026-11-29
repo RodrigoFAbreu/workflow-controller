@@ -807,40 +807,40 @@ roadmap. Nothing calls `run_tester`; the change is a `chore:` with no release.
 
 ## Functional review checklist
 
-Item `workflow-controller-ci2g` (CI2g: shard affinity for tests that share a snapshot, [#317](https://github.com/RodrigoFAbreu/workflow-controller/issues/317)), implementation revision 2, plan `docs/ai-workflow/CONTROLLER_CI2G_PLAN.md` (revision 2), base commit `861c845`. Four checkpoints, all complete (CP1 the per-key user record in `tests/fixtures.py`, CP2 the bounded affinity unit in `tools/test_shards.py`, CP3 the measured `SNAPSHOT_AFFINITY` table, CP4 the pages), plus the self-review and review fixes. A `ci:` change; it publishes no release.
-Every flow runs offline in the tester's sandbox: no network, no real `gh`, `claude`, `codex` or `ssh` (the stand-ins refuse and log), a `PATH` of the sandbox's `bin/` and the system directories, no write inside the read-only product clone. Run from the product clone with `python3 -B` and no `PYTHONPATH=.` for the test runner; flows write only to the scratch `TMPDIR`. No flow needs a pull request or a forge call, none needs a namespace (a `namespace: none` line is expected in this sandbox and is not a failure here), and none runs the full suite. The before/after measurement of CP3 (a three-process replay of 21 modules, about 8 minutes) is out of scope; its figures are on the item page and are local, one run each.
+Item `workflow-controller-ci2h` (CI2h: split the after-merge determinism check, [#317](https://github.com/RodrigoFAbreu/workflow-controller/issues/317)), implementation revision 3, plan `docs/ai-workflow/CONTROLLER_CI2H_PLAN.md` (revision 4), base commit `5a1d0ac`. Three checkpoints, all complete (CP1 the two legs and the partition in `tests/test_catalogue_determinism.py`, CP2 `MAIN_CHECK_LEGS` and the regenerated workflows, CP3 the pages), plus the self-review and review fixes. A `ci:` change; it publishes no release.
+Every flow runs offline in the tester's sandbox: no network, no real `gh`, `claude`, `codex` or `ssh` (the stand-ins refuse and log), a `PATH` of the sandbox's `bin/` and the system directories, no write inside the read-only product clone. Run from the product clone with `python3 -B` and no `PYTHONPATH=.` for the test runner; flows write only to the scratch `TMPDIR`. No flow needs a pull request or a forge call and none runs the full suite. A `namespace: none` line is expected in this sandbox and is not a failure here (no flow proves a namespace's isolation); if a flow's launcher is refused with `Operation not permitted` or `no PID namespace here`, record `failed` with `reason` `environment`, quote the message and do not retry. The real after-merge timing needs a run on `main` and is out of scope.
 
 Setup: `export TMPDIR=$(mktemp -d); P=$PWD` (the product clone, read-only). No data to seed.
 
-**Flow 1: the snapshot users are recorded (CP1; D1).**
-Run `python3 -B tools/run_tests.py tests.test_shared_snapshot tests.test_protocol_lifecycle; echo rc=$?`.
-Expected: `# Test run: PASS`, `rc=0`. The `CountersTest` cases pass: a drive and a restore both record the test id, two inputs of one row keep apart, a scenario-kit drive records nothing, the label of a key is the fixed `row-a#8e3d18580a` in every process, and the report line carries a `users` object.
+**Flow 1: the partition and the coverage (CP1; D2).**
+Run `python3 -B tools/run_tests.py tests.test_catalogue_determinism.PartitionTest tests.test_catalogue_determinism.CatalogueCoverageTest tests.test_catalogue_determinism.PassCheckTest tests.test_catalogue_determinism.RunConcurrentlyTest tests.test_catalogue_determinism.RunBoundedTest tests.test_catalogue_determinism.IsolationGateTest; echo rc=$?`.
+Expected: `# Test run: PASS`, `rc=0`. The partition places scenarios largest first on the part with the smallest total, the two parts together equal the registered catalogue (at least 15 scenarios), `PassCheckTest` ingests both passes of a leg, and the coverage test starts no process of its own.
 
-**Flow 2: the planner places a group as one bounded unit (CP2; D3-D5).**
-Run `python3 -B tools/run_tests.py tests.test_test_shards tests.test_run_tests tests.test_ci_workflows; echo rc=$?`.
-Expected: `# Test run: PASS`, `rc=0`. `SnapshotAffinityTest` (13 cases) passes: a group of members that fit half the mean shard load becomes one unit, a member that does not fit is left alone and a smaller one still joins, the smallest unit splits back while there are fewer units than shards, the shard count is the formula's, and an empty table gives the plan digest it gave before.
+**Flow 2: a determinism leg (CP1).**
+Run `python3 -B tools/run_tests.py tests.test_catalogue_determinism.CatalogueDeterminismLeg0Test; echo rc=$?` (about 3 minutes locally; `Leg1Test` is its twin and may be run the same way).
+Expected: `# Test run: PASS`, `rc=0`; the leg ran (not skipped): it runs both passes of its part in two clones and the summaries compare equal.
 
-**Flow 3: the committed table is the declared one (CP3; D2, D6).**
-Run `python3 -B -c "import sys; sys.path.insert(0,'$P/tools'); import test_shards as t; print(t.AFFINITY_MAX_SHARE); [print(k, len(v)) for k,v in sorted(t.SNAPSHOT_AFFINITY.items())]"`.
-Expected: `0.5`, then four groups with these sizes: `to_38e#76299b5276` 5, `to_38e#bb58c678ce` 3, `to_acceptance#bae3c65c23` 8, `to_manual_plan_review#596d6480e1` 26.
+**Flow 3: the workflows (CP2; D3, D5, D7).**
+Run `python3 -B tools/ci_workflows.py --check; echo rc=$?`, then `grep -n 'main-check tests.test_catalogue_determinism' .github/workflows/ci.yml .github/workflows/build-publish.yml` and `grep -n 'MAIN_CHECK_LEGS =' tools/ci_workflows.py`.
+Expected: `rc=0` (generated files current); each workflow runs the determinism check with `--shard ${{ matrix.shard }} --of 2` and a `[0, 1]` matrix; `MAIN_CHECK_LEGS = {"determinism": 2, "mutations": 2}`; job ids and the release gate's needs are unchanged.
 
-**Flow 4: the table guards.**
-Run `python3 -B tools/run_tests.py tests.test_test_shards; echo rc=$?` and read the names `CommittedSnapshotAffinityTest` reports (or run it with `-v` if the runner offers it).
-Expected: `rc=0`; the stale, duplicate, group-of-one, conformance, exclusive and out-of-matrix guards pass, and the table moves the CI plan while the plan digest stays stable and the shard count is unchanged.
+**Flow 4: the workflow and planner tests.**
+Run `python3 -B tools/run_tests.py tests.test_ci_workflows tests.test_run_tests tests.test_test_shards tests.test_run_scenarios; echo rc=$?`.
+Expected: `# Test run: PASS`, `rc=0`. `AfterMergeChecksTest` and `RunnerLimitTest` pass: four runners for the two checks, the six-runner peak unchanged, `LEGS` equals `MAIN_CHECK_LEGS["determinism"]`, every atom of the module has a committed timing, each leg outweighs the small classes together, and the real planner puts the two legs on different shards.
 
 **Flow 5: the repository guards.**
 Run `python3 -B tools/run_tests.py tests.test_package_structure tests.test_write_containment tests.test_fake_claude_contract; echo rc=$?`.
-Expected: `# Test run: PASS`, `rc=0`. `tests.test_fake_claude_contract` includes the leftover-inventory test that the self-review fixed (the label test starts no process).
+Expected: `# Test run: PASS`, `rc=0`; `OrphanWatchdogTest` (the leftover inventory) passes.
 
-**Flow 6: the pages (CP4).**
-Read `docs/guide/development.md` "Placing the classes that share a snapshot" (around line 679), `docs/items/workflow-controller-ci2g.md` and the CI2g line of `docs/items/workflow-controller-ci2.md`.
-Expected: the guide states the table, the half-mean bound, that the placement is advisory, how to measure and refresh with `WFC_SNAPSHOT_REPORT`, how to find the 21 modules, and what a new class does; the item page records the status, the plan link, the four groups, the `built` counts (34 to 28), `restored` (208 to 213), the equal planner estimates, and says the local wall-time change is within noise and no pull request saving is claimed; the CI2 page marks the slice implemented.
+**Flow 6: the pages (CP3).**
+Read `docs/guide/ci-and-releases.md` ("Checks that run after the merge"), the determinism paragraph of `docs/guide/development.md`, `docs/items/workflow-controller-ci2h.md` and the CI2h lines of `docs/items/workflow-controller-ci2d.md` and `docs/items/workflow-controller-ci2.md`.
+Expected: the guide states the two legs, the partition rule, why the comparison stays inside a leg, the estimate (549.7 s and 543.7 s per determinism leg, 480 s per mutation leg, about 9 to 10 minutes after `validate`) as an estimate whose real figure comes from the first `main` run, and that a release target predating this item still runs the whole catalogue in one leg; the development guide says the module's timings are hand-kept; the item page records O1 and O2; `ci2d` marks its O1 resolved; `ci2` marks the slice implemented.
 
 **Flow 7: the docs checks and the backlog.**
-Run `python3 -B tools/check_docs.py; echo rc=$?`, `python3 -B tools/run_tests.py tests.test_docs tests.test_plan_document_consistency; echo rc=$?`, `python3 -B scripts/workflow_backlog.py check; echo rc=$?` and `python3 -B scripts/workflow_backlog.py preflight-accept workflow-controller-ci2g; echo rc=$?`.
+Run `python3 -B tools/check_docs.py; echo rc=$?`, `python3 -B tools/run_tests.py tests.test_docs tests.test_plan_document_consistency; echo rc=$?`, `python3 -B scripts/workflow_backlog.py check; echo rc=$?` and `python3 -B scripts/workflow_backlog.py preflight-accept workflow-controller-ci2h; echo rc=$?`.
 Expected: every `rc=0`; `# Test run: PASS`; `preflight-accept` `"ok": true`.
 
-**Known limitations / out of scope.** The table is advisory: a stale entry is guarded by a test, not by the planner. The saving is small and local: `built` falls from 34 to 28 and measured wall time from 499.2 s to 492.2 s (one run each, within noise), the balance ratio worsens from 1.05 to 1.10, and no pull request time saving is claimed; the effect on a runner is for CI's run to show. `tools/test_timings.json` is not edited. The single local full run, if any, is not repeated here; CI's run on the pull request is the full verification.
+**Known limitations / out of scope.** The estimate of 9 to 10 minutes is not a measurement: the real figure is read from the first `main` run after the merge. The 6 to 9 minute target needs more than six runners (O1, the owner's CI3 decision). The module's timings are hand-seeded and never refreshed (O2). The comparison is inside a leg, over a disjoint part, not across legs. The single local full run (self-review) had 7 timing failures under load in modules this item does not touch; CI's run on the pull request is the full verification.
 
 ## Next action
 

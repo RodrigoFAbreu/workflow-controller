@@ -8292,8 +8292,10 @@ def _conclude_functional(
             runtime.write_bytes(runtime_root, os.path.relpath(entry.log_path, runtime_root), entry.log_content)
     rerun_report: dict | None = None
     if host_rerun and functional_review.environment_entries(entries):
-        # FT1 D3-D6: before the state currency check, so a Workflow state change during the rerun ends at the
-        # existing stale path and not at a recording refusal.
+        # FT1 D3-D6: before the state currency check, so nothing is recorded against a state that changed during
+        # the rerun. A change to the real repository's files (the tracked Workflow state file included) is the
+        # rerun's breach, as for the tester's own run; a change the snapshot does not see ends at the existing
+        # stale path, never at a recording refusal.
         checklist_text = candidate.read_text(candidate.checklist_path) or ""
         entries, rerun_report = functional_review.host_rerun(
             candidate, flows, entries, setup=functional_review.host_setup(checklist_text), runtime_root=runtime_root,

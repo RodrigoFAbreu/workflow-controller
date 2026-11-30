@@ -561,7 +561,7 @@ Controller reruns that flow itself, outside the tester's sandbox, before it reco
 never rerun, so a product failure still ends in findings.
 
 - **Which commands.** The flow's `Run` sentences: the inline code spans that open each sentence, joined only by
-  `, `, ` and `, `, and ` or ` or `, then `, with the checklist's `Setup:` paragraph spans run first, in the same
+  a comma, `and`, `, and`, `then`, `, then` or `or` (each with one space on either side), with the checklist's `Setup:` paragraph spans run first, in the same
   shell, before each command. A flow with no such command is not rerunnable and its tester entry stands.
 - **What it judges on.** The exit status of the command, never of a trailing `; echo rc=$?` (exactly one such
   suffix is removed; a command with `rc=$?` anywhere else is not rerunnable). The checklist's `Expected` text is
@@ -580,12 +580,19 @@ never rerun, so a product failure still ends in findings.
   command is never run unwrapped); and a before/after snapshot of the real repository, a difference ending at
   `isolation_breach` with nothing recorded. A scratch `HOME` does not hide `~/.ssh` from OpenSSH, which reads the
   passwd entry, so a command that reaches an absolute path is covered by the trust above, not by the environment.
+  Every command is wrapped, unlike `tools/run_tests.py`, which runs a shard bare when it holds a module listed in
+  `NAMESPACE_UNSAFE_MODULES` (`tools/test_shards.py`; for example `tests.test_catalogue_determinism`). A flow that
+  runs one of those modules can fail inside the namespace on the host too, so it stays at `flows_not_runnable`:
+  run it by hand.
 - **A rerun that fails** (a non-zero status, a timeout, a refused `unshare`, an unreadable clone) stays an
   `environment` failure and the step ends at `flows_not_runnable`; the stop text names each failed command, its
   status and the rerun's log path. It is not turned into a `defect`, because a failure on a host cannot tell the
   product from the host. The rerun shares one deadline of `functional.timeout_seconds` across the flows.
-- **Placement.** The rerun runs after the results are completed and before the Workflow-state currency check, so a
-  state change during it ends at the usual stale-decision path. The job record's `functional.host_rerun` block
+- **Placement.** The rerun runs after the results are completed and before the Workflow-state currency check, so
+  nothing is recorded against a state that changed during it. A change to the real repository's files, the
+  tracked Workflow state file included, shows in the after-snapshot first and ends at `isolation_breach`, as it
+  does for the tester's own run; a state change the snapshot does not see ends at the usual stale-decision path
+  and not at a recording refusal. The job record's `functional.host_rerun` block
   names the flows rerun, each command and status, and whether the rerun was on.
 
 The stops, each with its remedy in the message: `flows_not_runnable` (the `environment_limited`

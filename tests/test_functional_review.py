@@ -1751,6 +1751,13 @@ class HostRerunTest(unittest.TestCase):
         self.assertEqual(call["command"][1:7], fr.host_launcher()[1:])
         self.assertEqual(call["cwd"], self.runtime / "host-rerun" / JOB / "clone")
 
+    def test_the_launcher_flags_are_the_test_runners(self) -> None:
+        # controller/ cannot import tools/test_shards.py, so the flags are a second copy: pin it to the runner's
+        tree = ast.parse((REPO_ROOT / "tools" / "test_shards.py").read_text(encoding="utf-8"))
+        flags = [ast.literal_eval(node.value) for node in tree.body if isinstance(node, ast.Assign)
+                 and any(isinstance(target, ast.Name) and target.id == "UNSHARE_FLAGS" for target in node.targets)]
+        self.assertEqual(flags, [fr.UNSHARE_FLAGS])
+
     def test_the_clone_is_removed_on_every_path_except_a_breach(self) -> None:
         base = self.runtime / "host-rerun" / JOB
         flows, entries = [self.flow("Run `x`.")], [self.entry("flow-1")]

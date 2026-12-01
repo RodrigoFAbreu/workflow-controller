@@ -18,6 +18,10 @@
     with plugins NOT disabled (cmp1) it also wrote .tmp/git-XXXXXX/{HEAD,objects,refs} and .tmp/plugins.sync.lock
 (e) debug prompt-input (not a Controller invocation) additionally wrote .sandbox_migration
 
+(f) later addition, observed 2026-12-01 (FT1), not part of the 2026-10-15 measurement: Codex also leaves auth.json.lock and .sqlite-maintenance.lock
+    in a home. Seen in a Codex home that the Controller's own check_home refused during the CI2h plan review (they are lock files Codex writes
+    beside auth.json and its sqlite databases).
+
 Rewrites: auth.json never rewritten in any run (sha256 2546b1c9... before and after; no refresh happened, so
 whether the refresh token rotates is OPEN). config.toml rewritten ONLY by exec/thread-start with workspace-write
 and no explicit trust entry; not by mcp list, features list or config/read.

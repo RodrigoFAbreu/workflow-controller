@@ -88112,14 +88112,14 @@
       "registry_path": "docs/ai-workflow/registry/workflow-controller-ft1-registry.json",
       "mapping_path": "docs/ai-workflow/requirements/workflow-controller-ft1-mapping.json",
       "governing_workflow_version": "2.2",
-      "phase": "IMPLEMENTING",
+      "phase": "SELF_REVIEWING_IMPLEMENTATION",
       "plan_revision": 6,
       "implementation_revision": null,
       "functional_review_round": null,
       "base_commit": "530a9d841b424d553e9b926b1dcea0744f53b4dc",
       "reviewed_implementation_head": null,
       "current_checkpoint_id": null,
-      "last_completed_checkpoint_id": "CP1",
+      "last_completed_checkpoint_id": "CP4",
       "checkpoints": {
         "CP1": {
           "status": "COMPLETE",
@@ -88134,8 +88134,8 @@
           "start_commit": "93443baf09cf809af738927317be22645373cb46"
         },
         "CP4": {
-          "status": "NEEDS_REVALIDATION",
-          "start_commit": "7601105d8139ccda0d10d6f9b19d24cbc3387608"
+          "status": "COMPLETE",
+          "start_commit": "1b2612f1a11cf900242ac38e68208e1ddb3569fe"
         }
       },
       "current_bundle_id": "44a8835a6a37858a845539d50988f080889aedd44dac81b7ec2f113dfcdae0bf",
@@ -88264,8 +88264,8 @@
           "external": 0
         }
       },
-      "state_revision": 41,
-      "last_transition": "2026-12-01T12:34:10Z",
+      "state_revision": 43,
+      "last_transition": "2026-12-01T12:35:15Z",
       "feedback_layout": "scoped",
       "plan_review_binding": {
         "status": "BOUND",

@@ -1613,6 +1613,19 @@ class HostCommandsTest(unittest.TestCase):
         self.assertEqual(commands("1. Run `a`. Expected: ok\n2. Run `b`."), ["a", "b"])
         self.assertEqual(commands("Look. Expected: the help text\nshows Run `x` here and\nthere."), [])
 
+    def test_a_run_step_no_opener_reads_never_leaves_the_flow_half_extracted(self) -> None:
+        for text in ("| 1 | Run `true` | Expected: ok |\n| 2 | Run `false` | ok |",
+                     "Run `true`.\nExpected: exit 0\nStep 2: Run `false`.",
+                     "Run `true`. Expected: ok\n**Run `false`.**",
+                     "Run `true`.\n\n1) Run `false`.",
+                     "Run `true`.\n> Run `false`."):
+            with self.subTest(text=text):
+                got = fr.host_commands(fr.Flow("flow-1", "1", text))
+                self.assertIn(got, (["true", "false"], []))  # both commands, or not rerunnable; never ['true']
+        self.assertEqual(fr.host_commands(fr.Flow("flow-1", "1", "Run `true`.\n> Run `false`.")), [])
+        self.assertEqual(fr.host_commands(fr.Flow("flow-1", "1", "Run `a`.\nThen Run `b`.")), [])
+        self.assertEqual(fr.host_commands(fr.Flow("flow-1", "1", "Run `a`. (Run `b`.)")), ["a"])
+
     def test_setup_is_the_paragraph_outside_every_flow(self) -> None:
         text = checklist(CI2H_SETUP + CI2H_FLOW_2)
         self.assertEqual(fr.host_setup(text), ("export TMPDIR=$(mktemp -d); P=$PWD",))
@@ -1733,6 +1746,13 @@ class HostRerunTest(unittest.TestCase):
         entries, _ = self.rerun([self.flow("Run `true`.\nExpected: ok\nRun `false`.")], [self.entry("flow-1")], run)
         self.assertEqual((entries[0].status, entries[0].reason), ("failed", "environment"))
         self.assertIn("false", [c["command"][-1] for c in run.calls])
+
+    def test_a_step_no_opener_reads_leaves_the_failed_entry_standing(self) -> None:
+        run = FakeRun({"false": 1})
+        text = "| 1 | Run `true` | Expected: ok |\n| 2 | Run `false` | ok |"
+        entries, _ = self.rerun([self.flow(text)], [self.entry("flow-1")], run)
+        self.assertEqual((entries[0].status, entries[0].reason), ("failed", "environment"))
+        self.assertNotEqual((entries[0].status, entries[0].rerun), ("passed", "host"))
 
     def test_only_environment_entries_are_selected(self) -> None:
         defect = self.entry("flow-1", reason="defect")

@@ -2439,6 +2439,7 @@ HOST_SUMMARY_PREFIX = "host rerun:"
 UNSHARE_FLAGS = ("--user", "--map-current-user", "--pid", "--fork", "--kill-child", "--mount-proc")
 _COMMAND_JOINERS = (", and ", ", then ", ", ", " and ", " then ", " or ")
 _RUN_RE = re.compile(r"(?:^[ \t]*|(?<=[.!?:] )|(?<=\*\*)|(?<=\| )|(?<=- )|(?<=\* ))Run[ \t]+(?=`)", re.MULTILINE)
+_ANY_RUN_RE = re.compile(r"\bRun[ \t]+(?=`)")
 _SPAN_RE = re.compile(r"`([^`\n]+)`")
 _PAREN_RE = re.compile(r"(`[^`\n]*`)|\((?:`[^`\n]*`|[^()`])*\)")
 # An Expected sentence ends at its closing punctuation or, unpunctuated, before a line break that opens a new
@@ -2481,19 +2482,27 @@ def host_commands(flow: Flow) -> list[str]:
     """A flow's declared commands (D2): the leading inline code spans of each
     sentence of its text (fenced blocks left out) that begins with ``Run``. A
     span inside a parenthesis or after a clause is not a command; a flow with
-    none is not rerunnable (the Controller never guesses a command)."""
+    none is not rerunnable (the Controller never guesses a command). A flow with
+    a ``Run`` step followed by a code span that is not read as an opener (or is
+    hidden in an ``Expected:`` sentence) is not rerunnable either: an
+    incomplete extraction fails closed rather than running only some commands."""
     text = _unfenced(flow.text)
     while True:  # a parenthetical, nested ones included, is a note and never declares a command
         stripped = _PAREN_RE.sub(lambda found: found.group(1) or " " * len(found.group(0)), text)
         if stripped == text:
             break
         text = stripped
+    declared = {found.start() for found in _ANY_RUN_RE.finditer(text)}  # every ``Run`` step the text states
     text = _EXPECTED_RE.sub(  # expected prose declares none; its closing punctuation still ends the sentence
         lambda found: " " * (len(found.group(0)) - 1) + (found.group(0)[-1] if found.group(0)[-1] in ".!?" else " "),
         text)
     commands: list[str] = []
+    openers = set()
     for opener in _RUN_RE.finditer(text):
+        openers.add(opener.start() + opener.group(0).index("Run"))
         commands.extend(_leading_spans(text, opener.end()))
+    if not declared <= openers:  # a ``Run`` step that no opener read is never skipped: the flow is not rerunnable
+        return []
     return commands
 
 

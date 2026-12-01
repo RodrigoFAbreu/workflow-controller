@@ -1586,6 +1586,11 @@ class HostCommandsTest(unittest.TestCase):
         flow = fr.Flow("flow-3", "3", CI2H_FLOW_3)
         self.assertEqual(fr.host_commands(flow), ["python3 -B a.py", "python3 -B b.py", "python3 -B c.py", "d.py"])
 
+    def test_a_run_step_from_which_no_command_is_read_makes_the_flow_not_rerunnable(self) -> None:
+        for text in ("Run `true`.\nRun `long\ncommand`.", "Run `true`.\nRun ``false``.", "Run `true`.\nRun `` ."):
+            with self.subTest(text=text):
+                self.assertEqual(fr.host_commands(fr.Flow("flow-1", "1", text)), [])
+
     def test_a_flow_without_a_run_sentence_has_no_command(self) -> None:
         self.assertEqual(fr.host_commands(fr.Flow("flow-1", "1", "Look at `x`. Expected: `y`.")), [])
         self.assertEqual(fr.host_commands(fr.Flow("flow-1", "1", "Run the thing. `x`")), [])
@@ -1707,6 +1712,12 @@ class HostRerunTest(unittest.TestCase):
         evidence = fr.evidence_input(done, head=HEAD, ran_at="t", job_id=JOB, version="1", checklist_blob=BLOB)
         self.assertEqual(evidence["summary"]["rerun"], "host")
         self.assertEqual(evidence["log_digest"], done.log_digest)
+
+    def test_a_wrapped_span_step_leaves_the_flow_failed_and_runs_nothing(self) -> None:
+        run = FakeRun({"false": 1})
+        entries, _ = self.rerun([self.flow("Run `true`.\nRun `long\nfalse`.")], [self.entry("flow-1")], run)
+        self.assertEqual((entries[0].status, entries[0].reason), ("failed", "environment"))
+        self.assertEqual(run.calls, [])
 
     def test_the_judge_is_the_status_of_the_command_not_of_the_echo(self) -> None:
         run = FakeRun({"false": 1})

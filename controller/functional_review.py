@@ -2483,8 +2483,9 @@ def host_commands(flow: Flow) -> list[str]:
     sentence of its text (fenced blocks left out) that begins with ``Run``. A
     span inside a parenthesis or after a clause is not a command; a flow with
     none is not rerunnable (the Controller never guesses a command). A flow with
-    a ``Run`` step followed by a code span that is not read as an opener (or is
-    hidden in an ``Expected:`` sentence) is not rerunnable either: an
+    a ``Run`` step from which no command is read (a span wrapped across a line,
+    a double-backtick or an empty span, or one hidden in an ``Expected:``
+    sentence) is not rerunnable either: an
     incomplete extraction fails closed rather than running only some commands."""
     text = _unfenced(flow.text)
     while True:  # a parenthetical, nested ones included, is a note and never declares a command
@@ -2499,8 +2500,10 @@ def host_commands(flow: Flow) -> list[str]:
     commands: list[str] = []
     openers = set()
     for opener in _RUN_RE.finditer(text):
-        openers.add(opener.start() + opener.group(0).index("Run"))
-        commands.extend(_leading_spans(text, opener.end()))
+        spans = _leading_spans(text, opener.end())
+        if spans:  # an opener counts as read only when a command was taken from it
+            openers.add(opener.start() + opener.group(0).index("Run"))
+        commands.extend(spans)
     if not declared <= openers:  # a ``Run`` step that no opener read is never skipped: the flow is not rerunnable
         return []
     return commands

@@ -562,7 +562,7 @@ never rerun, so a product failure still ends in findings.
 
 - **Which commands.** The flow's `Run` sentences: the inline code spans that open each sentence, joined only by
   a comma, `and`, `, and`, `then`, `, then` or `or` (each with one space on either side), with the checklist's `Setup:` paragraph spans run first, in the same
-  shell, before each command. A flow with no such command is not rerunnable and its tester entry stands.
+  shell, before each command. A `Run` sentence may be indented; text inside an `Expected:` sentence or a parenthesis never supplies a command. A flow with no such command is not rerunnable and its tester entry stands.
 - **What it judges on.** The exit status of the command, never of a trailing `; echo rc=$?` (exactly one such
   suffix is removed; a command with `rc=$?` anywhere else is not rerunnable). The checklist's `Expected` text is
   prose and is not checked: a host pass rests on exit statuses alone, which is weaker than the tester reading the

@@ -88112,7 +88112,7 @@
       "registry_path": "docs/ai-workflow/registry/workflow-controller-ft1-registry.json",
       "mapping_path": "docs/ai-workflow/requirements/workflow-controller-ft1-mapping.json",
       "governing_workflow_version": "2.2",
-      "phase": "AWAITING_LOCAL_IMPLEMENTATION_REVIEW",
+      "phase": "APPLYING_REVIEW_FEEDBACK",
       "plan_revision": 6,
       "implementation_revision": 2,
       "functional_review_round": null,
@@ -88260,12 +88260,12 @@
           "external": 3
         },
         "implementation": {
-          "local": 1,
-          "external": 0
+          "local": 2,
+          "external": 1
         }
       },
-      "state_revision": 46,
-      "last_transition": "2026-12-01T12:46:11Z",
+      "state_revision": 48,
+      "last_transition": "2026-12-01T12:53:43Z",
       "feedback_layout": "scoped",
       "plan_review_binding": {
         "status": "BOUND",
@@ -88530,6 +88530,34 @@
               "at": "2026-12-01T12:44:38Z"
             }
           ]
+        },
+        "F-5687090d20ae": {
+          "digest": "5687090d20aede3c0987259b8bc52a4ad66aa3909134125f666b07c51b92e346",
+          "text": "**O1:** The new \"Cleanup\" bullet in `docs/guide/automation.md` says \"After a breach the clone is kept, and its logs (`<flow>.host.log`) stay under `<runtime root>/host-rerun/<job id>/`\". That reads as if the logs stay only after a breach. `_remove_host_rerun` removes only `clone`, `origin.git` and `home`, so the `logs/` folder stays on every path. That is intended, because the `flows_not_runnable` stop text points at it. A wording such as \"The logs stay on every path, and after a breach the clone stays too\" would match the code.",
+          "raised": [
+            {
+              "stage": "implementation",
+              "role": "LOCAL_MODEL_IMPLEMENTATION_REVIEW",
+              "round": 2,
+              "review_content_id": "7d1df4bae587dcad2bc219ae083160c3bdfa1faf7b362eaf36c4d9503c9268c0",
+              "verdict": "APPROVE",
+              "at": "2026-12-01T12:50:12Z"
+            }
+          ]
+        },
+        "F-a5c4aaf3421f": {
+          "digest": "a5c4aaf3421fb05b19d7dab87a5032e579ab74cb92b515709ff27d52709f606f",
+          "text": "**O2:** `report[\"removed\"]` is now set in the `finally`, after the `return` value is built. The caller still sees it because the dict is shared. No `host_rerun` test asserts `report[\"removed\"] is True` on a normal path or `None` after a breach. The wiring tests fake the report. A one-line assertion in `test_the_clone_is_removed_on_every_path_except_a_breach` would pin the field the job record publishes.",
+          "raised": [
+            {
+              "stage": "implementation",
+              "role": "LOCAL_MODEL_IMPLEMENTATION_REVIEW",
+              "round": 2,
+              "review_content_id": "7d1df4bae587dcad2bc219ae083160c3bdfa1faf7b362eaf36c4d9503c9268c0",
+              "verdict": "APPROVE",
+              "at": "2026-12-01T12:50:12Z"
+            }
+          ]
         }
       },
       "amendment_history": [
@@ -88778,7 +88806,20 @@
           "resolved_review_content_id": "6f733d458d5cccb1dabdef64e08786577474e4615b5f9314a12723fd05150a7c"
         }
       ],
-      "amendment_base_commit": "2cbadf92f23f7ba93e06acd6276958dec025307e"
+      "amendment_base_commit": "2cbadf92f23f7ba93e06acd6276958dec025307e",
+      "implementation_review_stages": {
+        "review_content_id": "7d1df4bae587dcad2bc219ae083160c3bdfa1faf7b362eaf36c4d9503c9268c0",
+        "LOCAL_MODEL_IMPLEMENTATION_REVIEW": {
+          "bundle_id": "a3b2a5e1163a143e618121f63ed89cdc000444360c92d80d91531d7484d9be4e",
+          "verdict": "APPROVE",
+          "round": 2,
+          "completed_at": "2026-12-01T12:50:12Z",
+          "verdict_sha256": "079db24b3ed76563822dd2a5c05294c8e61c83e48e6ee1279c1d7e5e0c29d3be",
+          "run_ref": "session:local .ai-review/workflow-controller-ft1/feedback/REVIEW_FEEDBACK.md",
+          "reviewer_model": "anthropic/claude-opus-5-5"
+        },
+        "MANUAL_EXTERNAL_IMPLEMENTATION_REVIEW": null
+      }
     }
   }
 }

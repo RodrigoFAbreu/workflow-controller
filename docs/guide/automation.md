@@ -584,6 +584,9 @@ never rerun, so a product failure still ends in findings.
   `NAMESPACE_UNSAFE_MODULES` (`tools/test_shards.py`; for example `tests.test_catalogue_determinism`). A flow that
   runs one of those modules can fail inside the namespace on the host too, so it stays at `flows_not_runnable`:
   run it by hand.
+- **Cleanup.** The clone, the scratch origin and the scratch `HOME` are removed on every path except a reported
+  breach, an exception or Ctrl-C included. After a breach the clone is kept, and its logs (`<flow>.host.log`) stay
+  under `<runtime root>/host-rerun/<job id>/`: nothing sweeps that folder, so the operator removes it after looking.
 - **A rerun that fails** (a non-zero status, a timeout, a refused `unshare`, an unreadable clone) stays an
   `environment` failure and the step ends at `flows_not_runnable`; the stop text names each failed command, its
   status and the rerun's log path. It is not turned into a `defect`, because a failure on a host cannot tell the

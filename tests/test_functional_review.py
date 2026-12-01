@@ -1604,6 +1604,15 @@ class HostCommandsTest(unittest.TestCase):
         self.assertEqual(commands("Run `echo $(date)`, then `b` (see `$(x)` and (nested Run `c`))."),
                          ["echo $(date)", "b"])
 
+    def test_an_unpunctuated_expected_line_never_hides_a_later_run_step(self) -> None:
+        def commands(text):
+            return fr.host_commands(fr.Flow("flow-1", "1", text))
+        self.assertEqual(commands("Run `true`.\nExpected: exit 0\nRun `false`."), ["true", "false"])
+        self.assertEqual(commands("Run `true`; Expected: rc=0\n\nRun `false`."), ["true", "false"])
+        self.assertEqual(commands("- Run `true`. Expected: `rc=0`\n- Run `false`. Expected: `rc=0`"), ["true", "false"])
+        self.assertEqual(commands("1. Run `a`. Expected: ok\n2. Run `b`."), ["a", "b"])
+        self.assertEqual(commands("Look. Expected: the help text\nshows Run `x` here and\nthere."), [])
+
     def test_setup_is_the_paragraph_outside_every_flow(self) -> None:
         text = checklist(CI2H_SETUP + CI2H_FLOW_2)
         self.assertEqual(fr.host_setup(text), ("export TMPDIR=$(mktemp -d); P=$PWD",))
@@ -1718,6 +1727,12 @@ class HostRerunTest(unittest.TestCase):
         self.assertEqual(out, entries)
         self.assertEqual([c["command"][-1] for c in run.calls if c["command"][-1] != "true"], [])
         self.assertEqual([f["rerun"] for f in report["flows"]], [False, False])
+
+    def test_an_unpunctuated_expected_line_does_not_omit_a_failing_command(self) -> None:
+        run = FakeRun({"false": 1})
+        entries, _ = self.rerun([self.flow("Run `true`.\nExpected: ok\nRun `false`.")], [self.entry("flow-1")], run)
+        self.assertEqual((entries[0].status, entries[0].reason), ("failed", "environment"))
+        self.assertIn("false", [c["command"][-1] for c in run.calls])
 
     def test_only_environment_entries_are_selected(self) -> None:
         defect = self.entry("flow-1", reason="defect")

@@ -1590,6 +1590,20 @@ class HostCommandsTest(unittest.TestCase):
         self.assertEqual(fr.host_commands(fr.Flow("flow-1", "1", "Look at `x`. Expected: `y`.")), [])
         self.assertEqual(fr.host_commands(fr.Flow("flow-1", "1", "Run the thing. `x`")), [])
 
+    def test_an_indented_run_sentence_is_a_command(self) -> None:
+        flow = fr.Flow("flow-1", "1", "Run `true`.\n  Run `false`.\n\t- Run `third`.")
+        self.assertEqual(fr.host_commands(flow), ["true", "false", "third"])
+
+    def test_expected_prose_and_parenthetical_notes_declare_no_command(self) -> None:
+        def commands(text):
+            return fr.host_commands(fr.Flow("flow-1", "1", text))
+        self.assertEqual(commands("Look at the output. Expected: Run `true` is shown in the help text."), [])
+        self.assertEqual(commands("**Expected:** Run `true` is shown.\nLook."), [])
+        self.assertEqual(commands("Run `a`. (Alternative for reference: Run `false`.)"), ["a"])
+        self.assertEqual(commands("Run `a`. Expected: ok. Run `b`."), ["a", "b"])
+        self.assertEqual(commands("Run `echo $(date)`, then `b` (see `$(x)` and (nested Run `c`))."),
+                         ["echo $(date)", "b"])
+
     def test_setup_is_the_paragraph_outside_every_flow(self) -> None:
         text = checklist(CI2H_SETUP + CI2H_FLOW_2)
         self.assertEqual(fr.host_setup(text), ("export TMPDIR=$(mktemp -d); P=$PWD",))
@@ -1687,6 +1701,22 @@ class HostRerunTest(unittest.TestCase):
         out, report = self.rerun(flows, entries, run)
         self.assertEqual(out, entries)
         self.assertEqual(run.calls, [])
+        self.assertEqual([f["rerun"] for f in report["flows"]], [False, False])
+
+    def test_an_indented_failing_command_is_not_omitted_from_a_passing_rerun(self) -> None:
+        run = FakeRun({"false": 1})
+        entries, _ = self.rerun([self.flow("Run `true`.\n  Run `false`.")], [self.entry("flow-1")], run)
+        self.assertEqual((entries[0].status, entries[0].reason), ("failed", "environment"))
+        self.assertIn("false", [c["command"][-1] for c in run.calls])
+
+    def test_expected_and_parenthetical_text_leaves_the_flow_not_rerunnable(self) -> None:
+        flows = [self.flow("Look. Expected: Run `true` is shown in the help.", 1),
+                 self.flow("Look. (Alternative for reference: Run `false`.)", 2)]
+        entries = [self.entry("flow-1"), self.entry("flow-2")]
+        run = FakeRun()
+        out, report = self.rerun(flows, entries, run)
+        self.assertEqual(out, entries)
+        self.assertEqual([c["command"][-1] for c in run.calls if c["command"][-1] != "true"], [])
         self.assertEqual([f["rerun"] for f in report["flows"]], [False, False])
 
     def test_only_environment_entries_are_selected(self) -> None:

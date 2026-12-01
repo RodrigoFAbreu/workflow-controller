@@ -2438,8 +2438,10 @@ HOST_RERUN_AREA = "host-rerun"
 HOST_SUMMARY_PREFIX = "host rerun:"
 UNSHARE_FLAGS = ("--user", "--map-current-user", "--pid", "--fork", "--kill-child", "--mount-proc")
 _COMMAND_JOINERS = (", and ", ", then ", ", ", " and ", " then ", " or ")
-_RUN_RE = re.compile(r"(?:^|(?<=[.!?:] )|(?<=\*\*)|(?<=\| )|(?<=- )|(?<=\* ))Run[ \t]+(?=`)", re.MULTILINE)
+_RUN_RE = re.compile(r"(?:^[ \t]*|(?<=[.!?:] )|(?<=\*\*)|(?<=\| )|(?<=- )|(?<=\* ))Run[ \t]+(?=`)", re.MULTILINE)
 _SPAN_RE = re.compile(r"`([^`\n]+)`")
+_PAREN_RE = re.compile(r"(`[^`\n]*`)|\((?:`[^`\n]*`|[^()`])*\)")
+_EXPECTED_RE = re.compile(r"(?:\*\*)?\bExpected\b(?:\*\*)?[ \t]*:(?:\*\*)?(?:`[^`\n]*`|[^`])*?(?:[.!?](?=\s|$)|\Z)", re.MULTILINE)
 _ECHO_RC_RE = re.compile(r";[ \t]*echo[ \t]+rc=\$\?[ \t]*$")
 _SETUP_RE = re.compile(r"^[ \t]*(?:[-*][ \t]+)?(?:\*\*)?Setup(?:\*\*)?[ \t]*(?::|\.)(?:\*\*)?[ \t]*")
 
@@ -2478,6 +2480,14 @@ def host_commands(flow: Flow) -> list[str]:
     span inside a parenthesis or after a clause is not a command; a flow with
     none is not rerunnable (the Controller never guesses a command)."""
     text = _unfenced(flow.text)
+    while True:  # a parenthetical, nested ones included, is a note and never declares a command
+        stripped = _PAREN_RE.sub(lambda found: found.group(1) or " " * len(found.group(0)), text)
+        if stripped == text:
+            break
+        text = stripped
+    text = _EXPECTED_RE.sub(  # expected prose declares none; its closing punctuation still ends the sentence
+        lambda found: " " * (len(found.group(0)) - 1) + (found.group(0)[-1] if found.group(0)[-1] in ".!?" else " "),
+        text)
     commands: list[str] = []
     for opener in _RUN_RE.finditer(text):
         commands.extend(_leading_spans(text, opener.end()))

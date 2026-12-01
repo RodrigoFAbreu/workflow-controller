@@ -2610,36 +2610,41 @@ def host_rerun(
     except ValueError:
         own = []
     replaced: dict[str, Entry] = {}
+    kept = False
     try:
-        before = snapshot(candidate.repo_root, exclude=own)
-        for folder in (base, home / "tmp", home / ".config", home / ".cache", home / ".local" / "state", logs):
-            folder.mkdir(parents=True, exist_ok=True)
-        clone_candidate(candidate, clone=clone, origin=origin)
-    except (ControllerError, OSError, subprocess.SubprocessError) as exc:
-        report["unavailable"] = f"no clone for the host rerun: {exc}"
-        _remove_host_rerun(runtime_root, rel, report)
-        return list(entries), report
-    env = host_rerun_env(home, path=os.environ.get("PATH") or SYSTEM_PATH, ownership_var=ownership_var,
-                         ownership_tag=ownership_tag)
-    launcher = host_launcher()
-    deadline = time.monotonic() + timeout_seconds
-    refused = _unshare_refusal(launcher, clone, env, run, deadline)
-    if refused is not None:
-        report["unavailable"] = refused
-    else:
-        for entry, bodies in todo:
-            done = _rerun_flow(entry, bodies, setup=setup, launcher=launcher, clone=clone, env=env, run=run,
-                               deadline=deadline, logs=logs, runtime_root=runtime_root, rel=rel)
-            report["flows"].append(done["report"])
-            if done["entry"] is not None:
-                replaced[entry.flow_id] = done["entry"]
-    after = snapshot(candidate.repo_root, exclude=own)
-    report["breach"] = _snapshot_differences(before, after)
-    if report["breach"]:
-        report["kept"] = str(base)
-        return list(entries), report
-    _remove_host_rerun(runtime_root, rel, report)
-    return [replaced.get(entry.flow_id, entry) for entry in entries], report
+        try:
+            before = snapshot(candidate.repo_root, exclude=own)
+            for folder in (base, home / "tmp", home / ".config", home / ".cache", home / ".local" / "state", logs):
+                folder.mkdir(parents=True, exist_ok=True)
+            clone_candidate(candidate, clone=clone, origin=origin)
+        except (ControllerError, OSError, subprocess.SubprocessError) as exc:
+            report["unavailable"] = f"no clone for the host rerun: {exc}"
+            return list(entries), report
+        env = host_rerun_env(home, path=os.environ.get("PATH") or SYSTEM_PATH, ownership_var=ownership_var,
+                             ownership_tag=ownership_tag)
+        launcher = host_launcher()
+        deadline = time.monotonic() + timeout_seconds
+        refused = _unshare_refusal(launcher, clone, env, run, deadline)
+        if refused is not None:
+            report["unavailable"] = refused
+        else:
+            for entry, bodies in todo:
+                done = _rerun_flow(entry, bodies, setup=setup, launcher=launcher, clone=clone, env=env, run=run,
+                                   deadline=deadline, logs=logs, runtime_root=runtime_root, rel=rel)
+                report["flows"].append(done["report"])
+                if done["entry"] is not None:
+                    replaced[entry.flow_id] = done["entry"]
+        after = snapshot(candidate.repo_root, exclude=own)
+        report["breach"] = _snapshot_differences(before, after)
+        if report["breach"]:
+            kept = True
+            report["kept"] = str(base)
+            return list(entries), report
+        return [replaced.get(entry.flow_id, entry) for entry in entries], report
+    finally:
+        # Every path but a reported breach removes the clone, origin and home (D3), an exception or interrupt included.
+        if not kept:
+            _remove_host_rerun(runtime_root, rel, report)
 
 
 def _remove_host_rerun(runtime_root: Path, rel: str, report: dict[str, Any]) -> None:

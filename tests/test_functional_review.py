@@ -1775,6 +1775,19 @@ class HostRerunTest(unittest.TestCase):
         self.assertTrue((base / "clone").exists())
         self.assertEqual(report["kept"], str(base))
 
+    def test_an_exception_after_the_clone_exists_removes_it_and_reraises(self) -> None:
+        base = self.runtime / "host-rerun" / JOB
+        flows, entries = [self.flow("Run `x`.")], [self.entry("flow-1")]
+        for error in (KeyboardInterrupt(), fr.ControllerError("boom"), RuntimeError("odd")):
+            def raising(command, cwd, error=error):
+                if command[-1] != "true":
+                    self.assertTrue((base / "clone").exists())
+                    raise error
+            with self.assertRaises(type(error)):
+                self.rerun(flows, entries, FakeRun(on_call=raising))
+            for name in ("clone", "origin.git", "home"):
+                self.assertFalse((base / name).exists(), (type(error).__name__, name))
+
 
 
 class ConstantsTest(unittest.TestCase):

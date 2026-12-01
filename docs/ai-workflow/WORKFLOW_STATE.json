@@ -88112,7 +88112,7 @@
       "registry_path": "docs/ai-workflow/registry/workflow-controller-ft1-registry.json",
       "mapping_path": "docs/ai-workflow/requirements/workflow-controller-ft1-mapping.json",
       "governing_workflow_version": "2.2",
-      "phase": "AWAITING_LOCAL_IMPLEMENTATION_REVIEW",
+      "phase": "APPLYING_REVIEW_FEEDBACK",
       "plan_revision": 6,
       "implementation_revision": 1,
       "functional_review_round": null,
@@ -88260,12 +88260,12 @@
           "external": 3
         },
         "implementation": {
-          "local": 0,
+          "local": 1,
           "external": 0
         }
       },
-      "state_revision": 44,
-      "last_transition": "2026-12-01T12:38:44Z",
+      "state_revision": 45,
+      "last_transition": "2026-12-01T12:44:38Z",
       "feedback_layout": "scoped",
       "plan_review_binding": {
         "status": "BOUND",
@@ -88500,6 +88500,34 @@
               "review_content_id": "6f733d458d5cccb1dabdef64e08786577474e4615b5f9314a12723fd05150a7c",
               "verdict": "APPROVE",
               "at": "2026-12-01T12:28:07Z"
+            }
+          ]
+        },
+        "F-2accf64b0319": {
+          "digest": "2accf64b03192c97025af7b6747f71bca944e6fd61a7644546fc94ba8ab1e9d3",
+          "text": "**O1:** a clone kept after a host-rerun breach, and the per-flow `<flow>.host.log` files, stay under `host-rerun/<job id>/` forever. The tester's kept sandbox is swept when the item's next functional job starts (`sweep_kept`, \"at most one is kept per item\"). Consider the same sweep for the host-rerun area, writing an `ITEM` file as `build_sandbox` does, or say on the automation page that the operator removes it.",
+          "raised": [
+            {
+              "stage": "implementation",
+              "role": "LOCAL_MODEL_IMPLEMENTATION_REVIEW",
+              "round": 1,
+              "review_content_id": "7c615a90141675184a49fc4d32bc0d66872afd02637143a41462e8c55aee9968",
+              "verdict": "REVISE",
+              "at": "2026-12-01T12:44:38Z"
+            }
+          ]
+        },
+        "F-783b08881fc4": {
+          "digest": "783b08881fc465dca3c18de2845b94c2b04217f34b2df1bdd9ab42468002d936",
+          "text": "**O2:** `host_rerun_env` sets the ownership variable to the job id alone. Every other launcher (`child_environment`, `worker.launch`, `workflow_contract`, `model_discovery`) appends the job tag to an inherited one (`<inherited>:<tag>`), so an outer owner's (a test run's, an anchor's) descendant search still finds the processes. The PID namespace's `--kill-child` contains strays, so this is a consistency point rather than a leak. Consider appending to the Controller's own inherited tag.",
+          "raised": [
+            {
+              "stage": "implementation",
+              "role": "LOCAL_MODEL_IMPLEMENTATION_REVIEW",
+              "round": 1,
+              "review_content_id": "7c615a90141675184a49fc4d32bc0d66872afd02637143a41462e8c55aee9968",
+              "verdict": "REVISE",
+              "at": "2026-12-01T12:44:38Z"
             }
           ]
         }

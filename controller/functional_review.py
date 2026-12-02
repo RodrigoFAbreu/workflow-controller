@@ -2446,6 +2446,8 @@ _PAREN_RE = re.compile(r"(`[^`\n]*`)|\((?:`[^`\n]*`|[^()`])*\)")
 # step (a blank line, a list or number marker, a line opening ``Run```): it never hides a later declared command.
 _EXPECTED_RE = re.compile(r"(`[^`\n]*`)|(?:\*\*)?\bExpected\b(?:\*\*)?[ \t]*:(?:\*\*)?(?:`[^`\n]*`|[^`])*?"
                           r"(?:[.!?](?=\s|$)|(?=\n[ \t]*(?:\n|[-*+][ \t]|\d+[.)][ \t]|Run[ \t]+`))|\Z)", re.MULTILINE)
+# The same Expected region read without any pairing of backticks: stray backticks cannot move its start.
+_EXPECTED_REGION_RE = re.compile(_EXPECTED_RE.pattern.split("|", 1)[1], re.MULTILINE)
 _ECHO_RC_RE = re.compile(r";[ \t]*echo[ \t]+rc=\$\?[ \t]*$")
 _SETUP_RE = re.compile(r"^[ \t]*(?:[-*][ \t]+)?(?:\*\*)?Setup(?:\*\*)?[ \t]*(?::|\.)(?:\*\*)?[ \t]*")
 
@@ -2512,6 +2514,9 @@ def host_commands(flow: Flow) -> list[str]:
         if stripped == text:
             break
         text = stripped
+    for region in _EXPECTED_REGION_RE.finditer(text):  # pairing-free: expected prose never supplies a command
+        if any(_leading_span_run(text, run.end())[0] for run in _ANY_RUN_RE.finditer(text, region.start(), region.end())):
+            return []
     declared = {found.start() for found in _ANY_RUN_RE.finditer(text)}  # every ``Run`` step the text states
     text = _EXPECTED_RE.sub(  # expected prose declares none; its closing punctuation still ends the sentence
         lambda found: found.group(1) or (  # a code span is a command's text: never touched (``Expected:`` in it stays)

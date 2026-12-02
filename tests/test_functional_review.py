@@ -1591,6 +1591,18 @@ class HostCommandsTest(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(fr.host_commands(fr.Flow("flow-1", "1", text)), [])
 
+    def test_a_line_break_between_joined_spans_counts_as_a_space(self) -> None:
+        for text, expected in (("Run `a`, `b`,\n`c`, and `d`.", ["a", "b", "c", "d"]),
+                               ("Run `a` and\n`b`.", ["a", "b"]), ("Run `a`\nand `b`.", ["a", "b"]),
+                               ("Run `a` then\n`b`.", ["a", "b"])):
+            with self.subTest(text=text):
+                self.assertEqual(fr.host_commands(fr.Flow("flow-1", "1", text)), expected)
+
+    def test_a_run_sentence_with_a_span_not_taken_as_a_command_is_not_rerunnable(self) -> None:
+        for text in ("Run `a` and then `b`.", "Run `a` and ``b``.", "Run `x <<'EOF'` with the body below:\n`print(1)`."):
+            with self.subTest(text=text):
+                self.assertEqual(fr.host_commands(fr.Flow("flow-1", "1", text)), [])
+
     def test_a_flow_without_a_run_sentence_has_no_command(self) -> None:
         self.assertEqual(fr.host_commands(fr.Flow("flow-1", "1", "Look at `x`. Expected: `y`.")), [])
         self.assertEqual(fr.host_commands(fr.Flow("flow-1", "1", "Run the thing. `x`")), [])
@@ -1716,6 +1728,12 @@ class HostRerunTest(unittest.TestCase):
     def test_a_wrapped_span_step_leaves_the_flow_failed_and_runs_nothing(self) -> None:
         run = FakeRun({"false": 1})
         entries, _ = self.rerun([self.flow("Run `true`.\nRun `long\nfalse`.")], [self.entry("flow-1")], run)
+        self.assertEqual((entries[0].status, entries[0].reason), ("failed", "environment"))
+        self.assertEqual(run.calls, [])
+
+    def test_a_dropped_trailing_command_leaves_the_flow_failed_and_runs_nothing(self) -> None:
+        run = FakeRun({"false": 1})
+        entries, _ = self.rerun([self.flow("Run `true` and then `false`.")], [self.entry("flow-1")], run)
         self.assertEqual((entries[0].status, entries[0].reason), ("failed", "environment"))
         self.assertEqual(run.calls, [])
 

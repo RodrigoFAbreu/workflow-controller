@@ -2456,11 +2456,16 @@ def _unfenced(text: str) -> str:
     return "\n".join(line for line, fenced in zip(lines, mask) if not fenced)
 
 
-def _leading_spans(text: str, start: int) -> list[str]:
-    """The inline code spans that open ``text[start:]``: the first span, then
-    each next one only when exactly a joiner (``, ``, `` and ``, ``, and ``,
-    ``, then ``, `` then ``, `` or ``) lies between it and the previous span.
-    The first other text ends the list."""
+_GAP = r"(?:[ \t]+(?:\n[ \t]*)?|\n[ \t]*)"  # whitespace with at most one line break counts as one space
+_JOINER_RES = tuple(re.compile(pattern) for pattern in (
+    r"," + _GAP + r"and" + _GAP, r"," + _GAP + r"then" + _GAP, r"," + _GAP,
+    _GAP + r"and" + _GAP, _GAP + r"then" + _GAP, _GAP + r"or" + _GAP))
+# The end of a sentence: closing punctuation outside a code span, or before a line break that opens a new step.
+_SENTENCE_REST_RE = re.compile(r"(?:`[^`\n]*`|[^`]|`)*?(?:[.!?](?=\s|$)|(?=\n[ \t]*(?:\n|[-*+][ \t]|\d+[.)][ \t]|Run[ \t]+`))|\Z)")
+
+
+def _leading_span_run(text: str, start: int) -> tuple[list[str], int]:
+    """``_leading_spans`` and where the last span it took ends."""
     spans: list[str] = []
     position = start
     while True:
@@ -2469,13 +2474,23 @@ def _leading_spans(text: str, start: int) -> list[str]:
             break
         spans.append(found.group(1).strip())
         position = found.end()
-        for joiner in _COMMAND_JOINERS:
-            if text.startswith(joiner, position) and _SPAN_RE.match(text, position + len(joiner)):
-                position += len(joiner)
+        for joiner in _JOINER_RES:
+            gap = joiner.match(text, position)
+            if gap is not None and _SPAN_RE.match(text, gap.end()):
+                position = gap.end()
                 break
         else:
             break
-    return [span for span in spans if span]
+    return [span for span in spans if span], position
+
+
+def _leading_spans(text: str, start: int) -> list[str]:
+    """The inline code spans that open ``text[start:]``: the first span, then
+    each next one only when exactly a joiner (``, ``, `` and ``, ``, and ``,
+    ``, then ``, `` then ``, `` or ``) lies between it and the previous span; a
+    line break in the joiner's whitespace counts as a space. The first other
+    text ends the list."""
+    return _leading_span_run(text, start)[0]
 
 
 def host_commands(flow: Flow) -> list[str]:
@@ -2485,7 +2500,9 @@ def host_commands(flow: Flow) -> list[str]:
     none is not rerunnable (the Controller never guesses a command). A flow with
     a ``Run`` step from which no command is read (a span wrapped across a line,
     a double-backtick or an empty span, or one hidden in an ``Expected:``
-    sentence) is not rerunnable either: an
+    sentence) is not rerunnable either, and neither is a flow whose ``Run``
+    sentence still holds a code span or a backtick after the commands taken
+    (``Run `a` and then `b` ``, a span after a double-backtick): an
     incomplete extraction fails closed rather than running only some commands."""
     text = _unfenced(flow.text)
     while True:  # a parenthetical, nested ones included, is a note and never declares a command
@@ -2500,9 +2517,11 @@ def host_commands(flow: Flow) -> list[str]:
     commands: list[str] = []
     openers = set()
     for opener in _RUN_RE.finditer(text):
-        spans = _leading_spans(text, opener.end())
+        spans, end = _leading_span_run(text, opener.end())
         if spans:  # an opener counts as read only when a command was taken from it
             openers.add(opener.start() + opener.group(0).index("Run"))
+            if "`" in _SENTENCE_REST_RE.match(text, end).group(0):  # a span of the sentence not taken as a command
+                return []
         commands.extend(spans)
     if not declared <= openers:  # a ``Run`` step that no opener read is never skipped: the flow is not rerunnable
         return []

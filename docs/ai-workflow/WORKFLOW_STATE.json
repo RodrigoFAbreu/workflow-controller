@@ -88112,7 +88112,7 @@
       "registry_path": "docs/ai-workflow/registry/workflow-controller-ft1-registry.json",
       "mapping_path": "docs/ai-workflow/requirements/workflow-controller-ft1-mapping.json",
       "governing_workflow_version": "2.2",
-      "phase": "AWAITING_LOCAL_IMPLEMENTATION_REVIEW",
+      "phase": "AWAITING_FUNCTIONAL_REVIEW",
       "plan_revision": 6,
       "implementation_revision": 11,
       "functional_review_round": null,
@@ -88229,7 +88229,234 @@
           "workflow_release": "2.29.3"
         }
       },
-      "technical_approval": null,
+      "technical_approval": {
+        "status": "CURRENT",
+        "basis": "POLICY_SATISFIED",
+        "reviewed_bundle_id": "1406476290c7cc0fde7d80cf4e479b5976c1b2d1f3bede13810583eaf993647a",
+        "approved_review_content_id": "7fced0ace9719c68e6e467570c426b787cd5dd6f6828b15cc093dfcf5ef7d4cf",
+        "review_content_manifest": [
+          {
+            "path": "controller/cli.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "e00d5aeffbb3cdf8d96acee16249605e3a69197d"
+          },
+          {
+            "path": "controller/functional_review.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "8048eee6cca11ba452d5800eb3dfd44ba2877392"
+          },
+          {
+            "path": "controller/job.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "3e0cb9e7f46fc2c5e2bb9f24ccaf51caaafc513b"
+          },
+          {
+            "path": "controller/review.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "38b800e305f579109d5d5b875156dc1c469933c5"
+          },
+          {
+            "path": "controller/settings.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "6359462dc1fbb1939462e660edf0030a8c16c13e"
+          },
+          {
+            "path": "docs/ai-workflow/registry/workflow-controller-ft1-artifacts.json",
+            "exists": true,
+            "mode": "100644",
+            "blob": "36c0a277e6790097132e98f9579c678022922b10"
+          },
+          {
+            "path": "docs/common-problems.md",
+            "exists": true,
+            "mode": "100644",
+            "blob": "b04801fefe376b349dc26750d288962c192623d1"
+          },
+          {
+            "path": "docs/guide/automation.md",
+            "exists": true,
+            "mode": "100644",
+            "blob": "68d2f1babf88d2bbac3e7194ae80ceb24bac6192"
+          },
+          {
+            "path": "docs/guide/commands.md",
+            "exists": true,
+            "mode": "100644",
+            "blob": "5dd60fecc9fdc194fa2648bbf6464866ffda372b"
+          },
+          {
+            "path": "docs/guide/runtime.md",
+            "exists": true,
+            "mode": "100644",
+            "blob": "58badd99f97659c99eeacc594b7f38d5c5e1e1fd"
+          },
+          {
+            "path": "docs/guide/troubleshooting.md",
+            "exists": true,
+            "mode": "100644",
+            "blob": "ac1c817a980bc14cd348e0f399e278fa7ac7984b"
+          },
+          {
+            "path": "docs/run.md",
+            "exists": true,
+            "mode": "100644",
+            "blob": "b5090d756a5b658df2efb14fa0c7698929bb61f9"
+          },
+          {
+            "path": "tests/golden/generate_no_policy_lifecycle.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "5ba3ef8b326e48539bdb12d9448c38396203676c"
+          },
+          {
+            "path": "tests/golden/no_policy_lifecycle.json",
+            "exists": true,
+            "mode": "100644",
+            "blob": "824bccc92eabb020d33976e32d900178ec1472bc"
+          },
+          {
+            "path": "tests/harness_contract/codex/README.md",
+            "exists": true,
+            "mode": "100644",
+            "blob": "1ec7bc3932f232f8cbdffb4c199fa6f0cf0b8bb0"
+          },
+          {
+            "path": "tests/harness_contract/codex/state_entries.txt",
+            "exists": true,
+            "mode": "100644",
+            "blob": "fd8fcbe80fc2036f120a36c0caafd1f6cede2bbc"
+          },
+          {
+            "path": "tests/test_cli.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "a7837a7fc5b0cf19451271a97564e5bfec2bec9c"
+          },
+          {
+            "path": "tests/test_codex_sandbox.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "70103bbc7f91ad6c5d302bf40c3b9e231727482e"
+          },
+          {
+            "path": "tests/test_codex_worker_sandbox.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "2b36009e7ad00f0e8e3def2c3c4acbb44c608a31"
+          },
+          {
+            "path": "tests/test_functional_lifecycle.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "8e974c8def2546c43a9835e9156fc2c2c71f30b2"
+          },
+          {
+            "path": "tests/test_functional_review.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "141c0a3a79154c7670c3322be2dc74fb4e7a4607"
+          },
+          {
+            "path": "tests/test_notifications_wiring.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "89246b90d528b5173cd9025f61acaad45e5c84ff"
+          },
+          {
+            "path": "tests/test_protocol_job.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "0a72d282417f4240067f53bc515f8fcc9e286a40"
+          },
+          {
+            "path": "tests/test_review.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "905e5b91bf630c34424d6cdfc049b28a243aa7c3"
+          },
+          {
+            "path": "tests/test_settings.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "f9923607d0860d53b21b6d27e9b594166d133b15"
+          },
+          {
+            "path": "tests/test_trunk_preflight.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "3a102f21b28b6ae2b97e121bc9eaa39d9f339e50"
+          }
+        ],
+        "reviewed_content_commit": "6aea39c19afcb5c48baf66eae117e2e0c1d0b33f",
+        "legacy_evidence": null,
+        "user_confirmation": "policy:bae758b4f4ce132042f656ca8ff42d47634c2abae3b005efbb3aa2c9513e56a3",
+        "waived_guarantees": [],
+        "recorded_at": "2026-12-02T23:28:09Z",
+        "policy_evidence": {
+          "policy_digest": "bae758b4f4ce132042f656ca8ff42d47634c2abae3b005efbb3aa2c9513e56a3",
+          "policy_source": "default",
+          "file_digest": null,
+          "adopted_digest": null,
+          "adopted_at": null,
+          "requirements": [
+            {
+              "id": "gate_reachable",
+              "met": true,
+              "detail": "the approval gate is reachable"
+            },
+            {
+              "id": "verdict_approve_bound",
+              "met": true,
+              "detail": "the latest verdict is APPROVE and names the current bundle"
+            },
+            {
+              "id": "distinct_reviewer_models",
+              "met": true,
+              "detail": "families 'anthropic' and 'openai' differ"
+            },
+            {
+              "id": "review_evidence_audited",
+              "met": true,
+              "detail": "both stages carry the audit keys"
+            }
+          ],
+          "inputs": {
+            "review_content_id": "7fced0ace9719c68e6e467570c426b787cd5dd6f6828b15cc093dfcf5ef7d4cf",
+            "ledger": {
+              "local": {
+                "bundle_id": "1406476290c7cc0fde7d80cf4e479b5976c1b2d1f3bede13810583eaf993647a",
+                "verdict": "APPROVE",
+                "round": 11,
+                "verdict_sha256": "c0494ccad29b92ed8166efbcd6d8361ddbbaf26acb3fea123e7cdfc162a856be",
+                "ledger_entry_sha256": "7840764f63d8e46e60b2a27bfae8e3db2c501ae44615f74dee0027cd5c93cb6a",
+                "run_ref": "session:local .ai-review/workflow-controller-ft1/feedback/REVIEW_FEEDBACK.md",
+                "reviewer_model": "anthropic/claude-opus-5-5"
+              },
+              "manual": {
+                "bundle_id": "1406476290c7cc0fde7d80cf4e479b5976c1b2d1f3bede13810583eaf993647a",
+                "verdict": "APPROVE",
+                "round": 11,
+                "verdict_sha256": "33886ad2d96b233de3f328082cb9be67b8baa6dc06808d1651e8a17e6dc4eeca",
+                "ledger_entry_sha256": "f983fb1a23b3f6a3c2ca093e6b39fe196444093e1a1752b6b992d3b4dc17fe24",
+                "run_ref": "codex:20261202T232246Z-71f39c92",
+                "reviewer_model": "openai/gpt-6.1-sol"
+              }
+            },
+            "gate_status_digest": "208019226c6b1f204dc9cf40421b18bfb7dcdd87f3fee052ed0d7e6aa156165f"
+          },
+          "floor_digest": null,
+          "trust": {
+            "review_verdicts": "orchestrator"
+          },
+          "evaluated_at": "2026-12-02T23:28:09Z",
+          "workflow_release": "2.29.3"
+        }
+      },
       "technical_review_block_pins": [],
       "plan_review_stages": {
         "review_content_id": "6f733d458d5cccb1dabdef64e08786577474e4615b5f9314a12723fd05150a7c",
@@ -88260,12 +88487,12 @@
           "external": 3
         },
         "implementation": {
-          "local": 10,
-          "external": 2
+          "local": 11,
+          "external": 3
         }
       },
-      "state_revision": 66,
-      "last_transition": "2026-12-02T23:17:55Z",
+      "state_revision": 69,
+      "last_transition": "2026-12-02T23:28:09Z",
       "feedback_layout": "scoped",
       "plan_review_binding": {
         "status": "BOUND",
@@ -88586,6 +88813,20 @@
               "at": "2026-12-02T00:04:15Z"
             }
           ]
+        },
+        "F-27f7a95c2174": {
+          "digest": "27f7a95c21748c1500056d3f0caf0ef45dbff672e15cea2b38776feaa71e9b1c",
+          "text": "**O1 — The pairing-free `Expected:` region check runs after the parenthetical stripping, and that step pairs backticks.** `host_commands` (`controller/functional_review.py:2510-2520`) blanks parentheticals with `_PAREN_RE` before `_EXPECTED_REGION_RE.finditer`. `_PAREN_RE` pairs backticks, and so does the text a closing `)` ends. An `Expected:` inside a closed parenthetical is therefore gone before the region check runs. A `Run` step after the `)` is then extracted: ``Run `true`. (Expected: c) - Run `rm x` now.`` gives `['true', 'rm x']`. So does ``Run `true`. ( a `)` Expected: c ) - Run `rm x` now.``. The second input has a backtick-paired `)`, and read without pairing, `Expected:` sits outside the parenthesis. Both readings are defensible. A Markdown renderer pairs `` `)` `` as a code span, and the plan's D2 calls a parenthetical a note. Neither the plan nor the round-10 criterion (stray backticks) covers it, so this is not a defect of this item. The `docs/guide/automation.md` sentence \"an `Expected:` region found without pairing backticks\" is exact only on the text after the parentheses are removed. A cheap way to fail closed would run the region check on the text before the par",
+          "raised": [
+            {
+              "stage": "implementation",
+              "role": "LOCAL_MODEL_IMPLEMENTATION_REVIEW",
+              "round": 11,
+              "review_content_id": "7fced0ace9719c68e6e467570c426b787cd5dd6f6828b15cc093dfcf5ef7d4cf",
+              "verdict": "APPROVE",
+              "at": "2026-12-02T23:22:00Z"
+            }
+          ]
         }
       },
       "amendment_history": [
@@ -88836,17 +89077,25 @@
       ],
       "amendment_base_commit": "2cbadf92f23f7ba93e06acd6276958dec025307e",
       "implementation_review_stages": {
-        "review_content_id": "62ed1ac141cda716afae13e85c80cd883e5ed3a8a07d1ac48f1d2695c30fc0ee",
+        "review_content_id": "7fced0ace9719c68e6e467570c426b787cd5dd6f6828b15cc093dfcf5ef7d4cf",
         "LOCAL_MODEL_IMPLEMENTATION_REVIEW": {
-          "bundle_id": "fb2e35550236431313fec9480615dc4af8a907a61d5077b53b3a377fc233feb5",
+          "bundle_id": "1406476290c7cc0fde7d80cf4e479b5976c1b2d1f3bede13810583eaf993647a",
           "verdict": "APPROVE",
-          "round": 7,
-          "completed_at": "2026-12-02T00:04:15Z",
-          "verdict_sha256": "ac537c4055cb900485096ec823c618c96c76aed22d44138614e555aa35316310",
+          "round": 11,
+          "completed_at": "2026-12-02T23:22:00Z",
+          "verdict_sha256": "c0494ccad29b92ed8166efbcd6d8361ddbbaf26acb3fea123e7cdfc162a856be",
           "run_ref": "session:local .ai-review/workflow-controller-ft1/feedback/REVIEW_FEEDBACK.md",
           "reviewer_model": "anthropic/claude-opus-5-5"
         },
-        "MANUAL_EXTERNAL_IMPLEMENTATION_REVIEW": null
+        "MANUAL_EXTERNAL_IMPLEMENTATION_REVIEW": {
+          "bundle_id": "1406476290c7cc0fde7d80cf4e479b5976c1b2d1f3bede13810583eaf993647a",
+          "verdict": "APPROVE",
+          "round": 11,
+          "completed_at": "2026-12-02T23:26:25Z",
+          "verdict_sha256": "33886ad2d96b233de3f328082cb9be67b8baa6dc06808d1651e8a17e6dc4eeca",
+          "run_ref": "codex:20261202T232246Z-71f39c92",
+          "reviewer_model": "openai/gpt-6.1-sol"
+        }
       }
     }
   }

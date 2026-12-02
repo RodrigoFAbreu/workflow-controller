@@ -2444,7 +2444,7 @@ _SPAN_RE = re.compile(r"`([^`\n]+)`")
 _PAREN_RE = re.compile(r"(`[^`\n]*`)|\((?:`[^`\n]*`|[^()`])*\)")
 # An Expected sentence ends at its closing punctuation or, unpunctuated, before a line break that opens a new
 # step (a blank line, a list or number marker, a line opening ``Run```): it never hides a later declared command.
-_EXPECTED_RE = re.compile(r"(?:\*\*)?\bExpected\b(?:\*\*)?[ \t]*:(?:\*\*)?(?:`[^`\n]*`|[^`])*?"
+_EXPECTED_RE = re.compile(r"(`[^`\n]*`)|(?:\*\*)?\bExpected\b(?:\*\*)?[ \t]*:(?:\*\*)?(?:`[^`\n]*`|[^`])*?"
                           r"(?:[.!?](?=\s|$)|(?=\n[ \t]*(?:\n|[-*+][ \t]|\d+[.)][ \t]|Run[ \t]+`))|\Z)", re.MULTILINE)
 _ECHO_RC_RE = re.compile(r";[ \t]*echo[ \t]+rc=\$\?[ \t]*$")
 _SETUP_RE = re.compile(r"^[ \t]*(?:[-*][ \t]+)?(?:\*\*)?Setup(?:\*\*)?[ \t]*(?::|\.)(?:\*\*)?[ \t]*")
@@ -2512,7 +2512,8 @@ def host_commands(flow: Flow) -> list[str]:
         text = stripped
     declared = {found.start() for found in _ANY_RUN_RE.finditer(text)}  # every ``Run`` step the text states
     text = _EXPECTED_RE.sub(  # expected prose declares none; its closing punctuation still ends the sentence
-        lambda found: " " * (len(found.group(0)) - 1) + (found.group(0)[-1] if found.group(0)[-1] in ".!?" else " "),
+        lambda found: found.group(1) or (  # a code span is a command's text: never touched (``Expected:`` in it stays)
+            " " * (len(found.group(0)) - 1) + (found.group(0)[-1] if found.group(0)[-1] in ".!?" else " ")),
         text)
     commands: list[str] = []
     openers = set()

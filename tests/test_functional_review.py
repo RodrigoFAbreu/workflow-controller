@@ -1621,6 +1621,12 @@ class HostCommandsTest(unittest.TestCase):
         self.assertEqual(commands("Run `echo $(date)`, then `b` (see `$(x)` and (nested Run `c`))."),
                          ["echo $(date)", "b"])
 
+    def test_expected_inside_a_command_span_is_part_of_the_command(self) -> None:
+        command = "python3 -B -c 'print(\"Expected: \"); assert False; print(\". \")'"
+        for text in (f"Run `{command}`.", f"Run `true`, `{command}`.\nExpected: ok.", f"Run `{command}`. Expected: `x: y`."):
+            with self.subTest(text=text):
+                self.assertIn(command, fr.host_commands(fr.Flow("flow-1", "1", text)))
+
     def test_an_unpunctuated_expected_line_never_hides_a_later_run_step(self) -> None:
         def commands(text):
             return fr.host_commands(fr.Flow("flow-1", "1", text))
@@ -1769,6 +1775,13 @@ class HostRerunTest(unittest.TestCase):
         self.assertEqual(out, entries)
         self.assertEqual([c["command"][-1] for c in run.calls if c["command"][-1] != "true"], [])
         self.assertEqual([f["rerun"] for f in report["flows"]], [False, False])
+
+    def test_expected_inside_a_failing_command_keeps_the_flow_failed(self) -> None:
+        command = "python3 -B -c 'print(\"Expected: \"); assert False; print(\". \")'"
+        run = FakeRun({command: 1})
+        entries, _ = self.rerun([self.flow(f"Run `{command}`.")], [self.entry("flow-1")], run)
+        self.assertEqual((entries[0].status, entries[0].reason), ("failed", "environment"))
+        self.assertIn(command, [c["command"][-1] for c in run.calls])
 
     def test_an_unpunctuated_expected_line_does_not_omit_a_failing_command(self) -> None:
         run = FakeRun({"false": 1})

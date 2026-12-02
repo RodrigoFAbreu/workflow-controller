@@ -88112,7 +88112,7 @@
       "registry_path": "docs/ai-workflow/registry/workflow-controller-ft1-registry.json",
       "mapping_path": "docs/ai-workflow/requirements/workflow-controller-ft1-mapping.json",
       "governing_workflow_version": "2.2",
-      "phase": "AWAITING_LOCAL_IMPLEMENTATION_REVIEW",
+      "phase": "APPLYING_REVIEW_FEEDBACK",
       "plan_revision": 6,
       "implementation_revision": 7,
       "functional_review_round": null,
@@ -88260,12 +88260,12 @@
           "external": 3
         },
         "implementation": {
-          "local": 6,
-          "external": 1
+          "local": 7,
+          "external": 2
         }
       },
-      "state_revision": 57,
-      "last_transition": "2026-12-02T00:00:18Z",
+      "state_revision": 59,
+      "last_transition": "2026-12-02T00:07:25Z",
       "feedback_layout": "scoped",
       "plan_review_binding": {
         "status": "BOUND",
@@ -88558,6 +88558,34 @@
               "at": "2026-12-01T12:50:12Z"
             }
           ]
+        },
+        "F-fc8920003e98": {
+          "digest": "fc8920003e982be8ccc39079ee803339c0e061696114290fdb8dcc4af37465e1",
+          "text": "**O1: A here-document whose body is in a fenced block still gives a false host pass.** ``Run `python3 -B - <<'EOF'` with the body below:`` followed by a fenced block holding the body gives `[\"python3 -B - <<'EOF'\"]`. The fenced block is removed before extraction, as D2 says, so the sentence has no span left and the new check passes it. `/bin/sh -c \"python3 -B - <<'EOF'\"` reads an empty here-document and exits 0, so the flow would be recorded `passed` with `rerun: \"host\"` without running its code. The only here-document flow in the `docs/ACTIVE_MILESTONE.md` history (`da2cb2b` flow 7) puts its body in inline spans, and it now correctly gives `[]`. No history flow with a fenced block is rerunnable (575 distinct flows checked). The code conforms to D2. Still, `host_command_body` could return `None` for a command that holds `<<`, because a here-document's body never sits in the span. That makes the flow \"a command is not rerunnable\".",
+          "raised": [
+            {
+              "stage": "implementation",
+              "role": "LOCAL_MODEL_IMPLEMENTATION_REVIEW",
+              "round": 7,
+              "review_content_id": "62ed1ac141cda716afae13e85c80cd883e5ed3a8a07d1ac48f1d2695c30fc0ee",
+              "verdict": "APPROVE",
+              "at": "2026-12-02T00:04:15Z"
+            }
+          ]
+        },
+        "F-42cbc89dff2f": {
+          "digest": "42cbc89dff2ff5cb2ff0c43acc05bd0d40013c3888e992106532c12ced392e96",
+          "text": "**O2: A command in a sentence that does not begin with `Run` is not run, and nothing says so.** ``Run `a`. Then run `b`.`` and ``Run `a`.\\nAlso run `b`.`` each give `['a']`. D2 takes only sentences that begin with `Run`, so this conforms to D2, and no rerunnable history flow has a lowercase `run` span. The `automation.md` \"Which commands.\" bullet could add one clause saying that a step written as \"then run `x`\" in its own sentence is not taken, so checklist writers start each step with `Run`.",
+          "raised": [
+            {
+              "stage": "implementation",
+              "role": "LOCAL_MODEL_IMPLEMENTATION_REVIEW",
+              "round": 7,
+              "review_content_id": "62ed1ac141cda716afae13e85c80cd883e5ed3a8a07d1ac48f1d2695c30fc0ee",
+              "verdict": "APPROVE",
+              "at": "2026-12-02T00:04:15Z"
+            }
+          ]
         }
       },
       "amendment_history": [
@@ -88808,13 +88836,13 @@
       ],
       "amendment_base_commit": "2cbadf92f23f7ba93e06acd6276958dec025307e",
       "implementation_review_stages": {
-        "review_content_id": "7d1df4bae587dcad2bc219ae083160c3bdfa1faf7b362eaf36c4d9503c9268c0",
+        "review_content_id": "62ed1ac141cda716afae13e85c80cd883e5ed3a8a07d1ac48f1d2695c30fc0ee",
         "LOCAL_MODEL_IMPLEMENTATION_REVIEW": {
-          "bundle_id": "a3b2a5e1163a143e618121f63ed89cdc000444360c92d80d91531d7484d9be4e",
+          "bundle_id": "fb2e35550236431313fec9480615dc4af8a907a61d5077b53b3a377fc233feb5",
           "verdict": "APPROVE",
-          "round": 2,
-          "completed_at": "2026-12-01T12:50:12Z",
-          "verdict_sha256": "079db24b3ed76563822dd2a5c05294c8e61c83e48e6ee1279c1d7e5e0c29d3be",
+          "round": 7,
+          "completed_at": "2026-12-02T00:04:15Z",
+          "verdict_sha256": "ac537c4055cb900485096ec823c618c96c76aed22d44138614e555aa35316310",
           "run_ref": "session:local .ai-review/workflow-controller-ft1/feedback/REVIEW_FEEDBACK.md",
           "reviewer_model": "anthropic/claude-opus-5-5"
         },

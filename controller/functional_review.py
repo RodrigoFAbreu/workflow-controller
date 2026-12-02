@@ -2505,6 +2505,8 @@ def host_commands(flow: Flow) -> list[str]:
     (``Run `a` and then `b` ``, a span after a double-backtick): an
     incomplete extraction fails closed rather than running only some commands."""
     text = _unfenced(flow.text)
+    if any(line.count("`") % 2 or "```" in line for line in text.split("\n")):
+        return []  # an unpaired or triple backtick makes span pairing ambiguous: fail closed, never guess a command
     while True:  # a parenthetical, nested ones included, is a note and never declares a command
         stripped = _PAREN_RE.sub(lambda found: found.group(1) or " " * len(found.group(0)), text)
         if stripped == text:

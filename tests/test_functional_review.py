@@ -1644,6 +1644,16 @@ class HostCommandsTest(unittest.TestCase):
                 self.assertNotIn("rm x", commands)
                 self.assertEqual(commands, [])
 
+    def test_a_stray_backtick_between_expected_and_run_never_supplies_a_command(self) -> None:
+        for lead in ("- ", "* ", "| ", "**"):
+            text = "Run `true`. a ` b. Expected: c `" + lead + "Run `rm x` now."
+            with self.subTest(text=text):
+                self.assertEqual(fr.host_commands(fr.Flow("flow-1", "1", text)), [])
+
+    def test_the_expected_region_matches_with_an_odd_number_of_backticks(self) -> None:
+        found = [m.group(0) for m in fr._EXPECTED_REGION_RE.finditer("Run `true`. a ` b. Expected: c `- d.")]
+        self.assertEqual(found, ["Expected: c `- d."])
+
     def test_an_unpunctuated_expected_line_never_hides_a_later_run_step(self) -> None:
         def commands(text):
             return fr.host_commands(fr.Flow("flow-1", "1", text))
@@ -1810,6 +1820,13 @@ class HostRerunTest(unittest.TestCase):
     def test_two_stray_backticks_around_expected_prose_never_run_its_command(self) -> None:
         run = FakeRun({"rm x": 1})
         text = "Run `true`. a ` b. Expected: Run `rm x`. Then ` c."
+        entries, _ = self.rerun([self.flow(text)], [self.entry("flow-1")], run)
+        self.assertEqual((entries[0].status, entries[0].reason), ("failed", "environment"))
+        self.assertNotIn("rm x", [c["command"][-1] for c in run.calls])
+
+    def test_a_stray_backtick_between_expected_and_a_dash_run_never_runs_its_command(self) -> None:
+        run = FakeRun({"rm x": 1})
+        text = "Run `true`. a ` b. Expected: c `- Run `rm x` now."
         entries, _ = self.rerun([self.flow(text)], [self.entry("flow-1")], run)
         self.assertEqual((entries[0].status, entries[0].reason), ("failed", "environment"))
         self.assertNotIn("rm x", [c["command"][-1] for c in run.calls])

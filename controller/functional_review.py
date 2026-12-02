@@ -2446,8 +2446,10 @@ _PAREN_RE = re.compile(r"(`[^`\n]*`)|\((?:`[^`\n]*`|[^()`])*\)")
 # step (a blank line, a list or number marker, a line opening ``Run```): it never hides a later declared command.
 _EXPECTED_RE = re.compile(r"(`[^`\n]*`)|(?:\*\*)?\bExpected\b(?:\*\*)?[ \t]*:(?:\*\*)?(?:`[^`\n]*`|[^`])*?"
                           r"(?:[.!?](?=\s|$)|(?=\n[ \t]*(?:\n|[-*+][ \t]|\d+[.)][ \t]|Run[ \t]+`))|\Z)", re.MULTILINE)
-# The same Expected region read without any pairing of backticks: stray backticks cannot move its start.
-_EXPECTED_REGION_RE = re.compile(_EXPECTED_RE.pattern.split("|", 1)[1], re.MULTILINE)
+# The same Expected region read without any pairing of backticks: a backtick is an ordinary character in it, so
+# stray backticks can neither move its start nor stop it matching, and it ends only at a real sentence end or step.
+_EXPECTED_REGION_RE = re.compile(r"(?:\*\*)?\bExpected\b(?:\*\*)?[ \t]*:(?:\*\*)?[\s\S]*?"
+                                 r"(?:[.!?](?=\s|$)|(?=\n[ \t]*(?:\n|[-*+][ \t]|\d+[.)][ \t]|Run[ \t]+`))|\Z)", re.MULTILINE)
 _ECHO_RC_RE = re.compile(r";[ \t]*echo[ \t]+rc=\$\?[ \t]*$")
 _SETUP_RE = re.compile(r"^[ \t]*(?:[-*][ \t]+)?(?:\*\*)?Setup(?:\*\*)?[ \t]*(?::|\.)(?:\*\*)?[ \t]*")
 

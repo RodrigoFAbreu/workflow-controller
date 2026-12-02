@@ -821,40 +821,40 @@ roadmap. Nothing calls `run_tester`; the change is a `chore:` with no release.
 
 ## Functional review checklist
 
-Item `workflow-controller-ci2h` (CI2h: split the after-merge determinism check, [#317](https://github.com/RodrigoFAbreu/workflow-controller/issues/317)), implementation revision 3, plan `docs/ai-workflow/CONTROLLER_CI2H_PLAN.md` (revision 4), base commit `5a1d0ac`. Three checkpoints, all complete (CP1 the two legs and the partition in `tests/test_catalogue_determinism.py`, CP2 `MAIN_CHECK_LEGS` and the regenerated workflows, CP3 the pages), plus the self-review and review fixes. A `ci:` change; it publishes no release.
-Every flow runs offline in the tester's sandbox: no network, no real `gh`, `claude`, `codex` or `ssh` (the stand-ins refuse and log), a `PATH` of the sandbox's `bin/` and the system directories, no write inside the read-only product clone. Run from the product clone with `python3 -B` and no `PYTHONPATH=.` for the test runner; flows write only to the scratch `TMPDIR`. No flow needs a pull request or a forge call and none runs the full suite. A `namespace: none` line is expected in this sandbox and is not a failure here (no flow proves a namespace's isolation); if a flow's launcher is refused with `Operation not permitted` or `no PID namespace here`, record `failed` with `reason` `environment`, quote the message and do not retry. The real after-merge timing needs a run on `main` and is out of scope.
+Item `workflow-controller-ft1` (FT1: a functional tester's environment failure is rerun on the host and a blocked stop notifies), implementation revision 11, plan `docs/ai-workflow/CONTROLLER_FT1_PLAN.md` (revision 6), base commit `530a9d8`. Four checkpoints, all complete (CP1 the Codex-home locks and one retry, CP2 the host-rerun functions in `controller/functional_review.py`, CP3 the `functional.host_rerun` setting, the call in `job._conclude_functional` and the `lane_blocked` notice, CP4 the pages), plus the self-review and ten review rounds of fixes to the command extraction. A `feat:` change.
+Every flow runs offline in the tester's sandbox: no network, no real `gh`, `claude`, `codex` or `ssh` (the stand-ins refuse and log), a `PATH` of the sandbox's `bin/` and the system directories, no write inside the read-only product clone. Run from the product clone with `python3 -B` and no `PYTHONPATH=.` for the test runner; flows write only to the scratch `TMPDIR`. No flow needs a pull request or a forge call and none runs the full suite. A `namespace: none` line is expected in this sandbox and is not a failure here (no flow proves a namespace's isolation); if a flow's launcher is refused with `Operation not permitted` or `no PID namespace here`, record `failed` with `reason` `environment`, quote the message and do not retry. The real host rerun against a live tester run needs the Controller on the host and is out of scope.
 
 Setup: `export TMPDIR=$(mktemp -d); P=$PWD` (the product clone, read-only). No data to seed.
 
-**Flow 1: the partition and the coverage (CP1; D2).**
-Run `python3 -B tools/run_tests.py tests.test_catalogue_determinism.PartitionTest tests.test_catalogue_determinism.CatalogueCoverageTest tests.test_catalogue_determinism.PassCheckTest tests.test_catalogue_determinism.RunConcurrentlyTest tests.test_catalogue_determinism.RunBoundedTest tests.test_catalogue_determinism.IsolationGateTest; echo rc=$?`.
-Expected: `# Test run: PASS`, `rc=0`. The partition places scenarios largest first on the part with the smallest total, the two parts together equal the registered catalogue (at least 15 scenarios), `PassCheckTest` ingests both passes of a leg, and the coverage test starts no process of its own.
+**Flow 1: the host-rerun functions (CP2; D1-D6).**
+Run `python3 -B tools/run_tests.py tests.test_functional_review; echo rc=$?`.
+Expected: `# Test run: PASS`, `rc=0`. `HostCommandsTest` reads the commands of a flow (leading code spans of each `Run` sentence, indented sentences included, a `; echo rc=$?` tail dropped; an unreadable `Run` step, an unpaired or triple backtick, or `Expected` prose never supplies a command and makes the flow not rerunnable); `HostRerunTest` covers the allowlisted environment, the private clone, the shared deadline, the breach path and the evidence recorded.
 
-**Flow 2: a determinism leg (CP1).**
-Run `python3 -B tools/run_tests.py tests.test_catalogue_determinism.CatalogueDeterminismLeg0Test; echo rc=$?` (about 3 minutes locally; `Leg1Test` is its twin and may be run the same way).
-Expected: `# Test run: PASS`, `rc=0`; the leg ran (not skipped): it runs both passes of its part in two clones and the summaries compare equal.
+**Flow 2: the setting, the call in the step and the blocker notice (CP3; D7, D8).**
+Run `python3 -B tools/run_tests.py tests.test_settings tests.test_cli tests.test_trunk_preflight tests.test_notifications_wiring tests.test_protocol_job; echo rc=$?`.
+Expected: `# Test run: PASS`, `rc=0`. `functional.host_rerun` is a boolean defaulting to `true` (table generation 18); `HostRerunWiringTest` shows an environment-failed flow passing on the host rerun lets the run go on, a product failure and a failed rerun still stop it, and with the setting `false` the behaviour is today's; `flows_not_runnable` and `functional_rounds_exhausted` send `lane_blocked`.
 
-**Flow 3: the workflows (CP2; D3, D5, D7).**
-Run `python3 -B tools/ci_workflows.py --check; echo rc=$?`, then `grep -n 'main-check tests.test_catalogue_determinism' .github/workflows/ci.yml .github/workflows/build-publish.yml` and `grep -n 'MAIN_CHECK_LEGS =' tools/ci_workflows.py`.
-Expected: `rc=0` (generated files current); each workflow runs the determinism check with `--shard ${{ matrix.shard }} --of 2` and a `[0, 1]` matrix; `MAIN_CHECK_LEGS = {"determinism": 2, "mutations": 2}`; job ids and the release gate's needs are unchanged.
+**Flow 3: the Codex-home locks and the one retry (CP1; D9).**
+Run `python3 -B tools/run_tests.py tests.test_review tests.test_codex_sandbox tests.test_codex_worker_sandbox tests.test_job_codex_review tests.test_fake_codex_contract; echo rc=$?`.
+Expected: `# Test run: PASS`, `rc=0` (three `tests.test_fake_codex_contract` cases may fail here only because a `~/.codex/config.toml` on the host leaks into the fake Codex; record that as `failed` with `reason` `environment` if it happens and quote the cases). `auth.json.lock` and `.sqlite-maintenance.lock` are in `CODEX_STATE_ENTRIES` and in `tests/harness_contract/codex/state_entries.txt`; an "unexpected entry" refusal for a regular file in the job's Codex home is retried once after removing that file, and any other refusal propagates.
 
-**Flow 4: the workflow and planner tests.**
-Run `python3 -B tools/run_tests.py tests.test_ci_workflows tests.test_run_tests tests.test_test_shards tests.test_run_scenarios; echo rc=$?`.
-Expected: `# Test run: PASS`, `rc=0`. `AfterMergeChecksTest` and `RunnerLimitTest` pass: four runners for the two checks, the six-runner peak unchanged, `LEGS` equals `MAIN_CHECK_LEGS["determinism"]`, every atom of the module has a committed timing, each leg outweighs the small classes together, and the real planner puts the two legs on different shards.
+**Flow 4: the lifecycle golden and the shard placement.**
+Run `python3 -B tests/golden/generate_no_policy_lifecycle.py --check; echo rc=$?`, then `python3 -B tools/run_tests.py tests.test_functional_lifecycle tests.test_test_shards tests.test_scenarios; echo rc=$?`.
+Expected: both `rc=0`; the golden is current and `# Test run: PASS`; the host-rerun wiring cases run in `tests.test_protocol_job`, not in the scenario copies of the lifecycle module.
 
 **Flow 5: the repository guards.**
 Run `python3 -B tools/run_tests.py tests.test_package_structure tests.test_write_containment tests.test_fake_claude_contract; echo rc=$?`.
 Expected: `# Test run: PASS`, `rc=0`; `OrphanWatchdogTest` (the leftover inventory) passes.
 
-**Flow 6: the pages (CP3).**
-Read `docs/guide/ci-and-releases.md` ("Checks that run after the merge"), the determinism paragraph of `docs/guide/development.md`, `docs/items/workflow-controller-ci2h.md` and the CI2h lines of `docs/items/workflow-controller-ci2d.md` and `docs/items/workflow-controller-ci2.md`.
-Expected: the guide states the two legs, the partition rule, why the comparison stays inside a leg, the estimate (549.7 s and 543.7 s per determinism leg, 480 s per mutation leg, about 9 to 10 minutes after `validate`) as an estimate whose real figure comes from the first `main` run, and that a release target predating this item still runs the whole catalogue in one leg; the development guide says the module's timings are hand-kept; the item page records O1 and O2; `ci2d` marks its O1 resolved; `ci2` marks the slice implemented.
+**Flow 6: the pages (CP4).**
+Read the "The host rerun of environment-failed flows" section of `docs/guide/automation.md`, the `functional.host_rerun` row and the twice-the-timeout note in `docs/guide/runtime.md`, the functional-review stop and the Codex-home entry in `docs/common-problems.md`, and `docs/items/workflow-controller-ft1.md`.
+Expected: the guide states the commands read, the judge (the exit status of each command, not the `Expected` prose), the trust argument and what the isolation does not cover, a failed rerun, the stop that wins when the state changes during a rerun, the blocker notice and that the watchdog is outside the repository; the runtime row gives the default `true`; the item page records the two owner points.
 
 **Flow 7: the docs checks and the backlog.**
-Run `python3 -B tools/check_docs.py; echo rc=$?`, `python3 -B tools/run_tests.py tests.test_docs tests.test_plan_document_consistency; echo rc=$?`, `python3 -B scripts/workflow_backlog.py check; echo rc=$?` and `python3 -B scripts/workflow_backlog.py preflight-accept workflow-controller-ci2h; echo rc=$?`.
+Run `python3 -B tools/check_docs.py; echo rc=$?`, `python3 -B tools/run_tests.py tests.test_docs tests.test_plan_document_consistency; echo rc=$?`, `python3 -B scripts/workflow_backlog.py check; echo rc=$?` and `python3 -B scripts/workflow_backlog.py preflight-accept workflow-controller-ft1; echo rc=$?`.
 Expected: every `rc=0`; `# Test run: PASS`; `preflight-accept` `"ok": true`.
 
-**Known limitations / out of scope.** The estimate of 9 to 10 minutes is not a measurement: the real figure is read from the first `main` run after the merge. The 6 to 9 minute target needs more than six runners (O1, the owner's CI3 decision). The module's timings are hand-seeded and never refreshed (O2). The comparison is inside a leg, over a disjoint part, not across legs. The single local full run (self-review) had 7 timing failures under load in modules this item does not touch; CI's run on the pull request is the full verification.
+**Known limitations / out of scope.** A host pass rests on exit statuses; the `Expected` text is not machine-checked (owner point 1). `functional.host_rerun` defaults to `true`, so a checklist's commands run on the host at the implementer's trust, in a private clone with an allowlisted environment and a PID namespace that protect the checkout from an honest command, not a hostile one (owner point 2). A step can take up to twice `functional.timeout_seconds`. The watchdog is the operator's script outside this repository; only the notice is delivered here. Namespace-unsafe modules are not rerun in a namespace (`NAMESPACE_UNSAFE_MODULES`). The single local full run (self-review) had 5 failures, 2 of them this item's and since fixed; CI's run on the pull request is the full verification.
 
 ## Next action
 

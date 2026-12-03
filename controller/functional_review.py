@@ -46,6 +46,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -862,6 +863,7 @@ class Entry:
     log_path: Path
     log_digest: str
     log_content: bytes | None = None
+    rerun: str | None = None
 
 
 def _invalid(detail: str, **evidence: Any) -> ResultsInvalid:
@@ -1060,6 +1062,8 @@ def evidence_input(
     summary: dict[str, Any] = {"text": entry.summary, "checklist_blob": checklist_blob}
     if entry.reason is not None:
         summary["reason"] = entry.reason
+    if entry.rerun is not None:
+        summary["rerun"] = entry.rerun
     return {
         "flow_id": entry.flow_id,
         "status": entry.status,
@@ -2325,6 +2329,7 @@ OUTCOME_STALE = "stale"
 
 #: The setting that switches the step off and the remedy the gates name.
 SETTING_AUTOMATED = "functional.automated"
+SETTING_HOST_RERUN = "functional.host_rerun"
 MANUAL_REMEDY = (
     "test the head by hand and record one `functional_evidence` result per flow with the Workflow's protocol script; "
     f"`settings set {SETTING_AUTOMATED} false` keeps the stop for a person so this step does not run the tester again"
@@ -2347,6 +2352,29 @@ def refused_text(refused: Iterable[Mapping[str, Any]]) -> str:
     if not listed:
         return ""
     return " The patterns of the repository's .gitignore that the sandbox does not make writable: " + "; ".join(listed) + "."
+
+
+def host_rerun_text(report: Mapping[str, Any] | None) -> str:
+    """What the host rerun did, for the ``flows_not_runnable`` stop (FT1 D5): each failed command with its exit
+    status and the rerun's log path, a flow that has no rerunnable command, or the refusal, so a person can repeat
+    it; or that the rerun is off (``None``)."""
+    if report is None:
+        return f" The host rerun did not run (`{SETTING_HOST_RERUN}` is false, or the step was called without it)."
+    parts: list[str] = []
+    if report.get("unavailable"):
+        parts.append(str(report["unavailable"]))
+    for flow in report.get("flows") or ():
+        if not flow.get("rerun"):
+            parts.append(f"{flow.get('flow_id')} was not rerun ({flow.get('reason')})")
+            continue
+        if flow.get("passed"):
+            continue
+        failed = [f"`{item['command']}` {_status_text(item['status'], item['timed_out'])}"
+                  for item in flow.get("commands") or () if item["timed_out"] or item["status"] != 0]
+        parts.append(f"{flow.get('flow_id')}: {'; '.join(failed)} (log {flow.get('log')})")
+    if not parts:
+        return ""
+    return " The host rerun (`" + SETTING_HOST_RERUN + "`) did not pass: " + "; ".join(parts) + "."
 
 
 def gate_text(code: str, **facts: Any) -> str:
@@ -2387,7 +2415,8 @@ def gate_text(code: str, **facts: Any) -> str:
         return (f"the flows {flows} cannot run in the sandbox (no network, no real GitHub, no real model, no "
                 "PID-namespace launcher (`unshare`), no tool outside the sandbox PATH): their results are recorded as "
                 "failed with the reason `environment`, no "
-                f"findings were written and the applier was not started ({detail}).{refused_text(facts.get('refused') or ())} "
+                f"findings were written and the applier was not started ({detail}).{refused_text(facts.get('refused') or ())}"
+                f"{host_rerun_text(facts.get('host_rerun'))} "
                 "Run those flows by hand on the host and record one `functional_evidence` result per flow with the "
                 "Workflow's protocol script, or change the checklist so they run offline")
     if code == GATE_ROUNDS_EXHAUSTED:
@@ -2398,3 +2427,338 @@ def gate_text(code: str, **facts: Any) -> str:
                 f"evidence ({detail}). That is a requirement the checklist cannot satisfy (for example required flows "
                 "this release does not read); no tester run is repeated")
     raise ValueError(f"no stop is named {code!r}")
+
+
+# ---------------------------------------------------------------------------
+# The host rerun of a flow that failed for an environment reason (FT1, D1-D6).
+# ---------------------------------------------------------------------------
+
+HOST_RERUN = "host"
+HOST_RERUN_AREA = "host-rerun"
+HOST_SUMMARY_PREFIX = "host rerun:"
+UNSHARE_FLAGS = ("--user", "--map-current-user", "--pid", "--fork", "--kill-child", "--mount-proc")
+_COMMAND_JOINERS = (", and ", ", then ", ", ", " and ", " then ", " or ")
+_RUN_RE = re.compile(r"(?:^[ \t]*|(?<=[.!?:] )|(?<=\*\*)|(?<=\| )|(?<=- )|(?<=\* ))Run[ \t]+(?=`)", re.MULTILINE)
+_ANY_RUN_RE = re.compile(r"\bRun[ \t]+(?=`)")
+_SPAN_RE = re.compile(r"`([^`\n]+)`")
+_PAREN_RE = re.compile(r"(`[^`\n]*`)|\((?:`[^`\n]*`|[^()`])*\)")
+# An Expected sentence ends at its closing punctuation or, unpunctuated, before a line break that opens a new
+# step (a blank line, a list or number marker, a line opening ``Run```): it never hides a later declared command.
+_EXPECTED_RE = re.compile(r"(`[^`\n]*`)|(?:\*\*)?\bExpected\b(?:\*\*)?[ \t]*:(?:\*\*)?(?:`[^`\n]*`|[^`])*?"
+                          r"(?:[.!?](?=\s|$)|(?=\n[ \t]*(?:\n|[-*+][ \t]|\d+[.)][ \t]|Run[ \t]+`))|\Z)", re.MULTILINE)
+# The same Expected region read without any pairing of backticks: a backtick is an ordinary character in it, so
+# stray backticks can neither move its start nor stop it matching, and it ends only at a real sentence end or step.
+_EXPECTED_REGION_RE = re.compile(r"(?:\*\*)?\bExpected\b(?:\*\*)?[ \t]*:(?:\*\*)?[\s\S]*?"
+                                 r"(?:[.!?](?=\s|$)|(?=\n[ \t]*(?:\n|[-*+][ \t]|\d+[.)][ \t]|Run[ \t]+`))|\Z)", re.MULTILINE)
+_ECHO_RC_RE = re.compile(r";[ \t]*echo[ \t]+rc=\$\?[ \t]*$")
+_SETUP_RE = re.compile(r"^[ \t]*(?:[-*][ \t]+)?(?:\*\*)?Setup(?:\*\*)?[ \t]*(?::|\.)(?:\*\*)?[ \t]*")
+
+
+def _unfenced(text: str) -> str:
+    lines = text.split("\n")
+    mask = _fence_mask(lines)
+    return "\n".join(line for line, fenced in zip(lines, mask) if not fenced)
+
+
+_GAP = r"(?:[ \t]+(?:\n[ \t]*)?|\n[ \t]*)"  # whitespace with at most one line break counts as one space
+_JOINER_RES = tuple(re.compile(pattern) for pattern in (
+    r"," + _GAP + r"and" + _GAP, r"," + _GAP + r"then" + _GAP, r"," + _GAP,
+    _GAP + r"and" + _GAP, _GAP + r"then" + _GAP, _GAP + r"or" + _GAP))
+# The end of a sentence: closing punctuation outside a code span, or before a line break that opens a new step.
+_SENTENCE_REST_RE = re.compile(r"(?:`[^`\n]*`|[^`]|`)*?(?:[.!?](?=\s|$)|(?=\n[ \t]*(?:\n|[-*+][ \t]|\d+[.)][ \t]|Run[ \t]+`))|\Z)")
+
+
+def _leading_span_run(text: str, start: int) -> tuple[list[str], int]:
+    """``_leading_spans`` and where the last span it took ends."""
+    spans: list[str] = []
+    position = start
+    while True:
+        found = _SPAN_RE.match(text, position)
+        if found is None:
+            break
+        spans.append(found.group(1).strip())
+        position = found.end()
+        for joiner in _JOINER_RES:
+            gap = joiner.match(text, position)
+            if gap is not None and _SPAN_RE.match(text, gap.end()):
+                position = gap.end()
+                break
+        else:
+            break
+    return [span for span in spans if span], position
+
+
+def _leading_spans(text: str, start: int) -> list[str]:
+    """The inline code spans that open ``text[start:]``: the first span, then
+    each next one only when exactly a joiner (``, ``, `` and ``, ``, and ``,
+    ``, then ``, `` then ``, `` or ``) lies between it and the previous span; a
+    line break in the joiner's whitespace counts as a space. The first other
+    text ends the list."""
+    return _leading_span_run(text, start)[0]
+
+
+def host_commands(flow: Flow) -> list[str]:
+    """A flow's declared commands (D2): the leading inline code spans of each
+    sentence of its text (fenced blocks left out) that begins with ``Run``. A
+    span inside a parenthesis or after a clause is not a command; a flow with
+    none is not rerunnable (the Controller never guesses a command). A flow with
+    a ``Run`` step from which no command is read (a span wrapped across a line,
+    a double-backtick or an empty span, or one hidden in an ``Expected:``
+    sentence) is not rerunnable either, and neither is a flow whose ``Run``
+    sentence still holds a code span or a backtick after the commands taken
+    (``Run `a` and then `b` ``, a span after a double-backtick): an
+    incomplete extraction fails closed rather than running only some commands."""
+    text = _unfenced(flow.text)
+    if any(line.count("`") % 2 or "```" in line for line in text.split("\n")):
+        return []  # an unpaired or triple backtick makes span pairing ambiguous: fail closed, never guess a command
+    while True:  # a parenthetical, nested ones included, is a note and never declares a command
+        stripped = _PAREN_RE.sub(lambda found: found.group(1) or " " * len(found.group(0)), text)
+        if stripped == text:
+            break
+        text = stripped
+    for region in _EXPECTED_REGION_RE.finditer(text):  # pairing-free: expected prose never supplies a command
+        if any(_leading_span_run(text, run.end())[0] for run in _ANY_RUN_RE.finditer(text, region.start(), region.end())):
+            return []
+    declared = {found.start() for found in _ANY_RUN_RE.finditer(text)}  # every ``Run`` step the text states
+    text = _EXPECTED_RE.sub(  # expected prose declares none; its closing punctuation still ends the sentence
+        lambda found: found.group(1) or (  # a code span is a command's text: never touched (``Expected:`` in it stays)
+            " " * (len(found.group(0)) - 1) + (found.group(0)[-1] if found.group(0)[-1] in ".!?" else " ")),
+        text)
+    commands: list[str] = []
+    openers = set()
+    for opener in _RUN_RE.finditer(text):
+        spans, end = _leading_span_run(text, opener.end())
+        if spans:  # an opener counts as read only when a command was taken from it
+            openers.add(opener.start() + opener.group(0).index("Run"))
+            if "`" in _SENTENCE_REST_RE.match(text, end).group(0):  # a span of the sentence not taken as a command
+                return []
+        commands.extend(spans)
+    if not declared <= openers:  # a ``Run`` step that no opener read is never skipped: the flow is not rerunnable
+        return []
+    return commands
+
+
+def host_setup(checklist_text: str) -> tuple[str, ...]:
+    """The spans of the checklist's ``Setup`` paragraph outside every flow
+    (D2), by the same span rule: the paragraph that begins ``Setup:`` or
+    ``**Setup:**`` (``Run`` may follow the label). Empty when there is none."""
+    try:
+        flows = read_flows(checklist_text)
+    except ChecklistUnrecognised:
+        flows = []
+    lines = checklist_text.split("\n")
+    mask = _fence_mask(lines)
+    for index, line in enumerate(lines):
+        label = None if mask[index] else _SETUP_RE.match(line)
+        if label is None:
+            continue
+        paragraph = [line]
+        for follow, fenced in zip(lines[index + 1:], mask[index + 1:]):
+            if not follow.strip() or fenced:
+                break
+            paragraph.append(follow)
+        body = "\n".join(paragraph)
+        if any(line.strip() in flow.text for flow in flows):
+            continue
+        start = label.end()
+        run = re.compile(r"Run[ \t]+(?=`)").match(body, start)
+        return tuple(_leading_spans(body, run.end() if run else start))
+    return ()
+
+
+def host_command_body(command: str) -> str | None:
+    """What runs for a declared command (D4): the command without exactly one
+    trailing ``; echo rc=$?``, whose own status would hide the command's. A
+    command that still holds ``rc=$?`` elsewhere, or is empty, is not
+    rerunnable (``None``)."""
+    body = _ECHO_RC_RE.sub("", command.strip(), count=1).strip()
+    if not body or "rc=$?" in body:
+        return None
+    return body
+
+
+def host_rerun_env(home: Path, *, path: str, ownership_var: str, ownership_tag: str) -> dict[str, str]:
+    """The environment of a host-rerun command, exactly as given to ``run``.
+
+    Unlike the tester's sandbox (no network, a read-only ``/tmp``, a minimal
+    ``PATH``) it is an allowlist over the host: ``PATH`` is the host's,
+    ``HOME``, ``XDG_*`` and ``TMPDIR`` are inside the job's folder, and the
+    Controller's ownership tag rides along as a tag only, so ``run_bounded``
+    finds and kills descendants. ``SSH_AUTH_SOCK``, ``GH_TOKEN``,
+    ``GITHUB_TOKEN``, every ``GIT_*``, ``PYTHONPATH``, ``CONTROLLER_*`` and
+    every other inherited variable are absent. A scratch ``HOME`` does not hide
+    ``~/.ssh`` from OpenSSH (it reads the passwd entry): what covers a command
+    that reaches an absolute path is the trust argument, not this environment."""
+    return {
+        "PATH": path, "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8", "HOME": str(home),
+        "XDG_CONFIG_HOME": str(home / ".config"), "XDG_CACHE_HOME": str(home / ".cache"),
+        "XDG_STATE_HOME": str(home / ".local" / "state"), "TMPDIR": str(home / "tmp"),
+        ownership_var: ownership_tag,
+    }
+
+
+def host_launcher() -> list[str]:
+    """The PID-namespace launcher ``tools/run_tests.py`` uses (``unshare
+    --user --map-current-user --pid --fork --kill-child --mount-proc``), so a
+    bare ``kill(-1)`` from a command reaches only the rerun. Where the host
+    refuses it the step does not rerun: a command is never run unwrapped."""
+    return [shutil.which("unshare") or "unshare", *UNSHARE_FLAGS]
+
+
+def _snapshot_differences(before: Mapping[str, Any], after: Mapping[str, Any]) -> list[str]:
+    differing = [key for key in ("head", "status", "refs", "config", "feedback", "state_identity")
+                 if before.get(key) != after.get(key)]
+    files_before, files_after = before.get("files", {}), after.get("files", {})
+    changed = sorted(set(files_before) ^ set(files_after)
+                     | {p for p in files_before if p in files_after and files_before[p] != files_after[p]})
+    return differing + [f"file:{p}" for p in changed]
+
+
+def _status_text(status: int | None, timed_out: bool) -> str:
+    return "timeout" if timed_out else f"exit {status}"
+
+
+def _host_log(commands: Sequence[Mapping[str, Any]]) -> bytes:
+    parts = []
+    for item in commands:
+        parts.append(f"$ {item['command']}\n{item.get('output', '')}\n[{item['status_text']}]\n")
+    return "".join(parts).encode("utf-8", "backslashreplace")
+
+
+def host_rerun(
+    candidate: Candidate, flows: Sequence[Flow], entries: Sequence[Entry], *, setup: Sequence[str],
+    runtime_root: Path, job_id: str, timeout_seconds: int, run: Callable[..., Any],
+    snapshot: Callable[..., Mapping[str, Any]], ownership_var: str, ownership_tag: str,
+) -> tuple[list[Entry], dict[str, Any]]:
+    """Rerun, on the host in a private clone of the head, the flows whose entry
+    failed with the reason ``environment`` (D1-D6), and return the entries
+    (replaced where the rerun passed, otherwise unchanged and still failed
+    ``environment``) and a report: ``flows`` (per flow: commands with their
+    status, the log path, ``passed``, or why it was not rerun), ``removed``
+    (the clone) and ``breach`` (the real repository's changed facts, with no
+    entry replaced). ``run`` is ``review.run_bounded``, ``snapshot`` is
+    ``review.snapshot_repository`` and ``ownership_var`` is
+    ``anchor.OWNERSHIP_VAR``: this module imports neither. Selection is by the
+    recorded entry, never a ``defect``; the judge is the exit status of the
+    command, never of an ``echo``."""
+    by_flow = {flow.flow_id: flow for flow in flows}
+    report: dict[str, Any] = {"flows": [], "removed": None, "breach": [], "unavailable": None}
+    todo: list[tuple[Entry, list[str]]] = []
+    for entry in environment_entries(entries):
+        flow = by_flow.get(entry.flow_id)
+        bodies = [host_command_body(command) for command in (host_commands(flow) if flow else [])]
+        if not bodies or None in bodies:
+            reason = "no command" if not bodies else "a command is not rerunnable"
+            report["flows"].append({"flow_id": entry.flow_id, "rerun": False, "reason": reason, "passed": False})
+            continue
+        todo.append((entry, [body for body in bodies if body is not None]))
+    if not todo:
+        return list(entries), report
+    base = runtime_root / HOST_RERUN_AREA / job_id
+    rel = f"{HOST_RERUN_AREA}/{job_id}"
+    runtime.assert_contained(runtime_root, base)
+    clone, origin, home, logs = base / "clone", base / "origin.git", base / "home", base / "logs"
+    try:
+        root_real = runtime_root.resolve()
+        own = [str(root_real.relative_to(candidate.repo_root.resolve()))]
+    except ValueError:
+        own = []
+    replaced: dict[str, Entry] = {}
+    kept = False
+    try:
+        try:
+            before = snapshot(candidate.repo_root, exclude=own)
+            for folder in (base, home / "tmp", home / ".config", home / ".cache", home / ".local" / "state", logs):
+                folder.mkdir(parents=True, exist_ok=True)
+            clone_candidate(candidate, clone=clone, origin=origin)
+        except (ControllerError, OSError, subprocess.SubprocessError) as exc:
+            report["unavailable"] = f"no clone for the host rerun: {exc}"
+            return list(entries), report
+        env = host_rerun_env(home, path=os.environ.get("PATH") or SYSTEM_PATH, ownership_var=ownership_var,
+                             ownership_tag=ownership_tag)
+        launcher = host_launcher()
+        deadline = time.monotonic() + timeout_seconds
+        refused = _unshare_refusal(launcher, clone, env, run, deadline)
+        if refused is not None:
+            report["unavailable"] = refused
+        else:
+            for entry, bodies in todo:
+                done = _rerun_flow(entry, bodies, setup=setup, launcher=launcher, clone=clone, env=env, run=run,
+                                   deadline=deadline, logs=logs, runtime_root=runtime_root, rel=rel)
+                report["flows"].append(done["report"])
+                if done["entry"] is not None:
+                    replaced[entry.flow_id] = done["entry"]
+        after = snapshot(candidate.repo_root, exclude=own)
+        report["breach"] = _snapshot_differences(before, after)
+        if report["breach"]:
+            kept = True
+            report["kept"] = str(base)
+            return list(entries), report
+        return [replaced.get(entry.flow_id, entry) for entry in entries], report
+    finally:
+        # Every path but a reported breach removes the clone, origin and home (D3), an exception or interrupt included.
+        if not kept:
+            _remove_host_rerun(runtime_root, rel, report)
+
+
+def _remove_host_rerun(runtime_root: Path, rel: str, report: dict[str, Any]) -> None:
+    removed = True
+    for name in ("clone", "origin.git", "home"):
+        try:
+            runtime.remove_tree(runtime_root, f"{rel}/{name}")
+        except (OSError, ControllerError):
+            removed = False
+    report["removed"] = removed
+
+
+def _unshare_refusal(launcher: Sequence[str], clone: Path, env: Mapping[str, str], run: Callable[..., Any],
+                     deadline: float) -> str | None:
+    """``None`` when the host runs the namespace launcher, else the refusal."""
+    try:
+        probe = run([*launcher, "/bin/sh", "-c", "true"], cwd=clone, env=env,
+                    timeout=max(1.0, min(30.0, deadline - time.monotonic())))
+    except (OSError, subprocess.SubprocessError) as exc:
+        return f"the host refused the PID namespace launcher: {exc}"
+    if probe.timed_out or probe.exit_code != 0:
+        detail = probe.stderr.decode("utf-8", "replace").strip()[:300] if probe.stderr else ""
+        return f"the host refused the PID namespace launcher (unshare): {detail or _status_text(probe.exit_code, probe.timed_out)}"
+    return None
+
+
+def _rerun_flow(entry: Entry, bodies: Sequence[str], *, setup: Sequence[str], launcher: Sequence[str], clone: Path,
+                env: Mapping[str, str], run: Callable[..., Any], deadline: float, logs: Path, runtime_root: Path,
+                rel: str) -> dict[str, Any]:
+    commands: list[dict[str, Any]] = []
+    passed = True
+    for body in bodies:
+        script = "; ".join([*setup, body])
+        remaining = deadline - time.monotonic()
+        item: dict[str, Any] = {"command": body, "status": None, "timed_out": False, "output": ""}
+        if remaining <= 0:
+            item["timed_out"] = True
+        else:
+            try:
+                ran = run([*launcher, "/bin/sh", "-c", script], cwd=clone, env=env, timeout=remaining)
+            except (OSError, subprocess.SubprocessError) as exc:
+                item["output"] = f"could not be run: {exc}"
+            else:
+                item["status"], item["timed_out"] = ran.exit_code, bool(ran.timed_out)
+                item["output"] = (ran.stdout + ran.stderr).decode("utf-8", "backslashreplace")
+        item["status_text"] = _status_text(item["status"], item["timed_out"])
+        commands.append(item)
+        if item["timed_out"] or item["status"] != 0:
+            passed = False
+            break
+    content = _host_log(commands)
+    log_name = f"{entry.flow_id}.host.log"
+    log_path = runtime.write_bytes(runtime_root, f"{rel}/logs/{log_name}", content)
+    named = "; ".join(f"`{item['command']}` {item['status_text']}" for item in commands)
+    summary = bounded_summary(f"{HOST_SUMMARY_PREFIX} {named}")
+    shown = [{"command": item["command"], "status": item["status"], "timed_out": item["timed_out"]}
+             for item in commands]
+    flow_report = {"flow_id": entry.flow_id, "rerun": True, "passed": passed, "commands": shown,
+                   "log": str(log_path)}
+    status, reason = (STATUS_PASSED, None) if passed else (STATUS_FAILED, REASON_ENVIRONMENT)
+    return {"report": flow_report, "entry": Entry(
+        flow_id=entry.flow_id, status=status, summary=summary, reason=reason, log_path=Path(log_path),
+        log_digest=sha256_bytes(content), log_content=content, rerun=HOST_RERUN)}

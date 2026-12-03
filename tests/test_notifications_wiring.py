@@ -867,8 +867,11 @@ class ReviewWaitDeriveTest(unittest.TestCase):
         pending["pr_report"]["wait"] = {"waited": False}
         self.assertEqual(job.derive_job_event(wait_record(**pending)), [])
 
-    def test_each_tester_fault_stop_but_isolation_breach_waits_and_the_others_keep_their_events(self) -> None:
+    def test_each_tester_fault_stop_waits_or_blocks_and_the_others_keep_their_events(self) -> None:
+        """FT1 D8: ``flows_not_runnable`` and ``functional_rounds_exhausted`` are blockers nobody clears by waiting
+        (``lane_blocked``); ``isolation_breach`` keeps ``user_gate``; every other tester fault keeps ``review_wait``."""
         phase = "AWAITING_FUNCTIONAL_REVIEW"
+        blockers = (job.functional_review.GATE_FLOWS_NOT_RUNNABLE, job.functional_review.GATE_ROUNDS_EXHAUSTED)
         for code in job.functional_review.FAULT_GATES:
             with self.subTest(code=code):
                 record = wait_record(phase, protocol_gate=None, functional={"gate": code})
@@ -876,11 +879,12 @@ class ReviewWaitDeriveTest(unittest.TestCase):
                 if code == job.functional_review.GATE_ISOLATION_BREACH:
                     self.assertEqual((event.event_type, event.supersedes), ("user_gate", None))
                     continue
+                if code in blockers:
+                    self.assertEqual((event.event_type, event.supersedes), ("lane_blocked", None))
+                    self.assertEqual(event.title, "Blocked: wi-1")
+                    continue
                 self.assertEqual((event.event_type, event.supersedes), ("review_wait", "user_gate"))
                 self.assertEqual(event.title, f"Waiting: {code} (wi-1)")
-        [exhausted] = job.derive_job_event(wait_record(phase, protocol_gate=None, functional={
-            "gate": job.functional_review.GATE_ROUNDS_EXHAUSTED}))
-        self.assertEqual(exhausted.event_type, "review_wait")
         [unchanged] = job.derive_job_event(wait_record(phase, protocol_gate=None, functional={
             "gate": job.functional_review.GATE_UNCHANGED}))
         self.assertEqual(unchanged.event_type, "lane_blocked")
@@ -890,8 +894,11 @@ class ReviewWaitDeriveTest(unittest.TestCase):
     def test_titles_are_the_exact_text_and_never_hold_the_identity(self) -> None:
         for record, title in ((wait_record(), "Waiting for the external review: wi-1"),
                               (wait_record("AWAITING_FUNCTIONAL_REVIEW", protocol_gate=None,
+                                           functional={"gate": "results_invalid"}),
+                               "Waiting: results_invalid (wi-1)"),
+                              (wait_record("AWAITING_FUNCTIONAL_REVIEW", protocol_gate=None,
                                            functional={"gate": "flows_not_runnable"}),
-                               "Waiting: flows_not_runnable (wi-1)")):
+                               "Blocked: wi-1")):
             [event] = job.derive_job_event(record)
             self.assertEqual(event.title, title)
             self.assertNotIn(event.ident, event.title)
@@ -990,7 +997,8 @@ class OrchestratorStopDeriveTest(unittest.TestCase):
         self.assertEqual(self.kinds(plain), [("review_wait", "user_gate")])
 
     def test_a_tester_record_with_a_code_is_still_routed_by_its_functional_block(self) -> None:
-        for gate_code, expected in (("functional_tester_unavailable", "review_wait"), ("flows_not_runnable", "review_wait"),
+        for gate_code, expected in (("functional_tester_unavailable", "review_wait"), ("results_invalid", "review_wait"),
+                                    ("flows_not_runnable", "lane_blocked"), ("functional_rounds_exhausted", "lane_blocked"),
                                     ("isolation_breach", "user_gate"), ("functional_unchanged", "lane_blocked")):
             with self.subTest(gate_code):
                 record = wait_record("AWAITING_FUNCTIONAL_REVIEW", functional={"gate": gate_code}, protocol_gate={
@@ -1194,10 +1202,10 @@ class ChecksWaitUpgradeTest(unittest.TestCase):
 
 
 class TesterStopSupersededNoticeTest(SupersededNoticeTest):
-    """The same checks for a tester fault stop (rule 3, ``flows_not_runnable``)."""
+    """The same checks for a tester fault stop (rule 3, ``results_invalid``: ``flows_not_runnable`` is a blocker since FT1)."""
 
     RECORD = staticmethod(lambda: wait_record("AWAITING_FUNCTIONAL_REVIEW", protocol_gate=None,
-                                              functional={"gate": "flows_not_runnable"}))
+                                              functional={"gate": "results_invalid"}))
 
 
 class RecoveryTest(_StepCase):

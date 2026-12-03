@@ -27,7 +27,7 @@ on further drift.
 | `rollout_excerpt.jsonl` | a real rollout's event shapes and a failing `task_complete` (`codex_error_info`): the source of limit classification and usage readings | `60779143bedf8051d9c985d7e10a9c3cd6ed935f08fc7e4fac1e6d81b8019f88` |
 | `stderr_shapes.txt` | stdout is the final message only; stderr is the whole transcript (never read for classification) | `a206acba62218e49a80738cb3b5bfa0c37496bf086e466538ac4e8c2e115a063` |
 | `compose.txt` | the composing command (`app-server` JSON-RPC `config/read` with layers), the `ConfigLayerSource` types and a composed sample | `30b2c74fc962b18cbe19ef283ceebc0be45f07d3f620ee30ca47b1ba81432eb0` |
-| `state_entries.txt` | the entries Codex writes into a minimal home, per invocation kind | `74f13b2aa51bbe93d0b6d3377fd78404b58c01c4b0a9ad5e6cd3348535503647` |
+| `state_entries.txt` | the entries Codex writes into a minimal home, per invocation kind; the 2026-10-15 measurement plus one later addition (FT1, 2026-12-01): the lock files `auth.json.lock` and `.sqlite-maintenance.lock`, seen in a home the Controller's own `check_home` refused | `b7973b96563a779e2affc74500982db912f19f87d121fa8002a3724353580db3` |
 | `env.txt` | the exact environment the installed Codex needs (the symlink's directory holds `node`) | `1bb441add406d50c57237393823a162c3c65373d28ace2801956b086ff6ae296` |
 | `flags.txt` | which invocation kind accepts which flag; unknown `--disable` and `-c` names fail closed | `0da03da748d8781b244ab2ad2e9b40c2c60b896a531d95f20968eef4d9b2e017` |
 | `sandbox_probe.txt` | the sandbox probe (P1-P4, C1-C2, T6-T7): what a reviewer can and cannot reach, the code-mode host, project trust, sub-agents | `cd0ba3546d15212856a9fd84eabbee5e56410d20d43ae20cb51c4a15da0135cc` |

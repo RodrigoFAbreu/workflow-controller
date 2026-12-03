@@ -157,6 +157,10 @@ class CheckHomeTest(Fixture):
         built = self.build()
         home = self.layout.codex_home
         cs.check_home(self.layout, built.config_text)
+        for lock in ("auth.json.lock", ".sqlite-maintenance.lock"):  # FT1 D9: Codex's own lock files are state
+            (home / lock).write_text("")
+            cs.check_home(self.layout, built.config_text)
+            (home / lock).unlink()
         (home / "sessions" / "x.sqlite").write_text("")  # a state database is allowed
         cs.check_home(self.layout, built.config_text)
         for name in ("hooks.json", "skills/x", "mystery", "managed_config.toml"):

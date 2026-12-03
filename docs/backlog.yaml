@@ -620,7 +620,7 @@ items:
     detail: docs/items/workflow-controller-ci2h.md
   - id: workflow-controller-ft1
     title: "Functional tester environment failures stop the lane: record host-run evidence"
-    status: next
+    status: done
     order: 106
     depends_on: []
     detail: docs/items/workflow-controller-ft1.md

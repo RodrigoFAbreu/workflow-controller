@@ -1575,6 +1575,7 @@ def _functional_options(effective: settings.EffectiveSettings) -> dict:
     return {
         "automated": effective["functional.automated"],
         "timeout_seconds": effective["functional.timeout_seconds"],
+        "host_rerun": effective["functional.host_rerun"],
         "operator_home": str(_claude_home()),
         "binary": review.CLAUDE.default_binary,
         "harnesses": {

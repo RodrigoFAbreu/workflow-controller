@@ -101,6 +101,11 @@ rows (``functional.automated``, ``functional.timeout_seconds``; table generation
 13) appear in each launched job's ``controller_settings`` ``values`` and
 ``sources``. Nothing else moved.
 
+And once by ``workflow-controller-ft1`` CP3, whose one row
+(``functional.host_rerun``; table generation 18) appears in each launched job's
+``controller_settings`` ``values`` and ``sources``. The settings row moved the
+golden and nothing else did.
+
 **Scenarios** (:data:`SCENARIOS`), each over its own temporary target, run
 through the real ``cli.main`` with the pinned test identity, the offline
 stub Workflow Manager and ``tests/fake_claude.py``:

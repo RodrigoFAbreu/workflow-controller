@@ -208,6 +208,9 @@ TABLE: tuple[Setting, ...] = (
     # workflow-controller-harness-models D4: models the operator adds to a
     # harness's declared list; never an effort.
     Setting(HARNESS_MODELS_KEY, TYPE_HARNESS_MODELS, {}, None, None, None, 16),
+    # workflow-controller-ft1 D7: rerun a flow that failed for an environment
+    # reason on the host, in a private clone; false keeps the stop as it was.
+    Setting("functional.host_rerun", TYPE_BOOL, True, None, None, None, 18),
     Setting(ROUTING_KEY, TYPE_ROUTING, {"default": {}, "roles": {}}, None, None,
             "--routing-config, --model, --effort, --role-model, --role-effort, --role-harness", 1),
 )
@@ -231,8 +234,9 @@ TABLE: tuple[Setting, ...] = (
 #: ``reviewer.brief`` (workflow-controller-reviewer-brief D1). 15: the routing
 #: field ``harness`` (workflow-controller-routing-harness D6). 16: the row
 #: ``harness.models`` (workflow-controller-harness-models D4). 17: the routing
-#: role key ``fallback`` (workflow-controller-fallback-chain D8).
-TABLE_GENERATION = 17
+#: role key ``fallback`` (workflow-controller-fallback-chain D8). 18: the row
+#: ``functional.host_rerun`` (workflow-controller-ft1 D7).
+TABLE_GENERATION = 18
 
 
 def _table() -> dict[str, Setting]:

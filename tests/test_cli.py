@@ -3261,7 +3261,7 @@ class SettingsWiringTest(_StepFixture, unittest.TestCase):
         """codex-tester-routing D3: ``harnesses`` holds the Claude and the Codex home and binary, the top-level
         keys keep the Claude ones, and no setting, option or exit code is added."""
         options = cli._functional_options(cli._effective(self._args(None, max_steps=1)))
-        self.assertEqual(set(options), {"automated", "timeout_seconds", "operator_home", "binary", "harnesses"})
+        self.assertEqual(set(options), {"automated", "timeout_seconds", "host_rerun", "operator_home", "binary", "harnesses"})
         self.assertEqual(set(options["harnesses"]), {"claude-code", "codex"})
         claude, codex = options["harnesses"]["claude-code"], options["harnesses"]["codex"]
         self.assertEqual((claude["operator_home"], claude["binary"]), (options["operator_home"], options["binary"]))

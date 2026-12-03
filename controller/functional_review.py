@@ -2493,6 +2493,7 @@ NO_SETUP_REASON = "the `host-setup` block is not well formed"
 # A fence line at any indentation, also after list markers or blockquote ``>`` (``- ```host-setup``): the
 # reader never opens a block there, so one that names a kind is a near miss, never silently dropped (D1).
 _LOOSE_FENCE_RE = re.compile(r"^[ \t]*(?:(?:>|[-*+][ \t]|\d{1,9}[.)][ \t])[ \t]*)*(`{3,}|~{3,})(.*)$")
+_FENCE_ONLY_RE = re.compile(r"^(?:`{3,}|~{3,})$")  # a closing-fence lookalike the reader did not take as a closer
 _FIRST_WORD_EXIT_RE = re.compile(r"(?:exit|return)(?![\w./-])")
 _LINE_ENDINGS = ("&&", "||", "|", "&", "\\")
 
@@ -2519,7 +2520,10 @@ def _host_blocks(lines: Sequence[str], kind: str) -> _HostBlocks:
     least that length with no info string. A fence that names ``kind`` in any
     other way at the top level (a tilde, another case or extra text, any
     indentation, after a list marker or a blockquote ``>``) is a near miss and is never read as a block; a fence inside
-    another fence's body is an example and is neither."""
+    another fence's body is an example and is neither, unless the outer fence
+    is a backtick fence no longer than the inner opening (the writer forgot to
+    close it: a near miss). Any fence still open at the end of ``lines``, of any
+    info string, makes the scan unclosed."""
     blocks: list[tuple[str, ...]] = []
     near = False
     fence: tuple[str, int] | None = None
@@ -2547,21 +2551,27 @@ def _host_blocks(lines: Sequence[str], kind: str) -> _HostBlocks:
             continue
         if body is not None:
             body.append(line)
-    return _HostBlocks(tuple(blocks), body is not None, near)
+        elif (match and fence[0] == "`" and match.group(1)[0] == "`" and len(match.group(1)) >= fence[1]
+              and match.group(2).strip() == kind):
+            # A block of ``kind`` opened inside an outer backtick fence that its own closer would also close
+            # (the outer one is not longer): the writer forgot to close the outer fence, so it is no example.
+            near = True
+    return _HostBlocks(tuple(blocks), fence is not None, near)
 
 
 def _command_lines(body: Sequence[str]) -> tuple[str, ...] | None:
     """The command lines of a block body (D2): blank and ``#`` lines are
     skipped, every other line is one command as written. ``None`` when a line is
     not well formed: it ends in a backslash, ``&&``, ``||``, ``|`` or ``&``,
-    contains ``#`` or ``<<``, or begins with ``exit`` or ``return`` (each can
+    contains ``#`` or ``<<``, is only fence characters, or begins with ``exit`` or ``return`` (each can
     swallow or skip what the script runs after it)."""
     lines: list[str] = []
     for raw in body:
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
-        if "#" in line or "<<" in line or line.endswith(_LINE_ENDINGS) or _FIRST_WORD_EXIT_RE.match(line):
+        if ("#" in line or "<<" in line or line.endswith(_LINE_ENDINGS) or _FIRST_WORD_EXIT_RE.match(line)
+                or _FENCE_ONLY_RE.match(line)):
             return None
         lines.append(line)
     return tuple(lines)

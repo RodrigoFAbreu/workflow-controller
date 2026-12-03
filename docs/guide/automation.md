@@ -594,7 +594,9 @@ never rerun, so a product failure still ends in findings.
     flow (a tilde fence, `Host-Rerun`, `host-rerun extra`, an indentation of four or more spaces, or a fence
     opened after a list marker or a blockquote `>` on the same line, such as `` - ```host-rerun ``, each
     declaring commands the reader would otherwise drop). A fence shown inside a longer outer fence is an
-    example, not a block. A table row cannot hold a block, so a flow that needs one is written as a paragraph, a
+    example, not a block, but a block opened inside a backtick fence that is no longer (a fence the writer
+    forgot to close), or any fence still open at the end of the flow or section, makes the flow not rerunnable
+    (or the setup malformed); so does a body line made only of fence characters. A table row cannot hold a block, so a flow that needs one is written as a paragraph, a
     heading or a numbered item, and a two-digit or nested numbered item whose fence would indent four spaces is
     refused. A malformed `host-setup` (two blocks, an unclosed one, a refused line or a near-miss fence) makes
     **every** flow not rerunnable, because the setup runs before each command.

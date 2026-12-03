@@ -1632,6 +1632,14 @@ PROSE_FLOWS = (
 )
 
 
+UNCLOSED_FOREIGN = {
+    "same-length backtick outer": block("true") + "\n\n```text\nnote\n\n" + block("false"),
+    "tilde outer left open": block("true") + "\n\n~~~text\nnote\n\n" + block("false"),
+    "tilde outer left open, only block": "~~~text\nnote\n\n" + block("false"),
+    "shorter backtick outer": block("true") + "\n\n````text\nnote\n\n" + block("false", fence="`````"),
+}
+
+
 class HostCommandsTest(unittest.TestCase):
     def commands(self, text: str) -> list[str]:
         return fr.host_commands(fr.Flow("flow-1", "1", text))
@@ -1685,6 +1693,13 @@ class HostCommandsTest(unittest.TestCase):
             for order in (block("good") + "\n\n" + miss, miss + "\n\n" + block("good")):
                 with self.subTest(name=name, order=order[:12]):
                     self.assertEqual(self.commands(order), [])
+
+    def test_a_foreign_fence_left_open_hides_no_block(self) -> None:
+        for name, text in UNCLOSED_FOREIGN.items():
+            with self.subTest(name):
+                self.assertEqual(self.commands(text), [])
+        self.assertEqual(self.commands(block("a") + "\n\n" + block("```", "b", fence="````", kind="text")), ["a"])
+        self.assertEqual(self.commands(block("a", "```")), [])
 
     def test_a_block_shown_inside_a_longer_outer_fence_is_an_example_not_a_near_miss(self) -> None:
         example = block(block("example", kind="host-rerun", fence="~~~"), fence="````", kind="text")
@@ -1771,6 +1786,12 @@ class HostSetupTest(unittest.TestCase):
             with self.subTest(name):
                 self.assertIsNone(fr.host_setup(checklist(setup + "\n\n**A. one.** x\n\n" + block("cmd"))))
         self.assertIsNone(fr.host_setup(checklist("**A. one.** x\n\n" + block("cmd") + "\n\n```host-setup\na")))
+
+    def test_a_foreign_fence_left_open_hides_no_setup(self) -> None:
+        for outer in ("```text\nnote\n\n", "~~~text\nnote\n\n"):
+            with self.subTest(outer=outer):
+                text = outer + block("export STRICT=1", kind="host-setup") + "\n\n**A. one.** x\n\n" + block("cmd")
+                self.assertIsNone(fr.host_setup(checklist(text)))
 
     def test_a_near_miss_setup_fence_is_none_beside_a_good_flow_block(self) -> None:
         for name, miss in {"tilde": block("a", kind="host-setup", fence="~~~"),
@@ -1971,6 +1992,15 @@ class HostRerunTest(unittest.TestCase):
                 out, _ = self.rerun([self.flow(block("good") + "\n\n" + miss)], [self.entry("flow-1")], run)
                 self.assertEqual(out[0].status, "failed")
                 self.assertEqual(run.calls, [])
+
+    def test_a_foreign_fence_left_open_runs_nothing_and_a_fence_only_line_is_not_a_command(self) -> None:
+        for name, text in {**UNCLOSED_FOREIGN, "fence-only line": block("true", "```", fence="````")}.items():
+            with self.subTest(name):
+                run = FakeRun()
+                out, report = self.rerun([self.flow(text)], [self.entry("flow-1")], run)
+                self.assertEqual(out[0].status, "failed")
+                self.assertEqual(run.calls, [])
+                self.assertEqual(report["flows"][0]["reason"], fr.NO_BLOCK_REASON)
 
     def test_a_near_miss_in_one_flow_does_not_stop_the_other(self) -> None:
         run = FakeRun()

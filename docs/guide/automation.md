@@ -560,9 +560,50 @@ Controller wrote it for a flow left out or timed out) and `functional.host_rerun
 Controller reruns that flow itself, outside the tester's sandbox, before it records anything. A `defect` entry is
 never rerun, so a product failure still ends in findings.
 
-- **Which commands.** The flow's `Run` sentences: the inline code spans that open each sentence, joined only by
-  a comma, `and`, `, and`, `then`, `, then` or `or` (each with one space on either side; a line break between two joined spans counts as that space), with the checklist's `Setup:` paragraph spans run first, in the same
-  shell, before each command. A `Run` sentence may be indented; text inside an `Expected:` sentence or a parenthesis never supplies a command, while the text of a command span is never changed, so an `Expected:` inside a span stays part of its command (a flow with a `Run` step the Controller cannot read as a command, including one hidden in an `Expected:` sentence, is not rerunnable, so it never runs only some of its commands; the same holds for a `Run` sentence that still holds a code span after the commands taken, such as ``Run `a` and then `b` ``, and for a flow whose text outside fenced blocks has an unpaired backtick or three backticks in a row, because span pairing is then ambiguous; and for a flow in which a `Run` step with a command lies inside an `Expected:` region found without pairing backticks, so an even count of stray backticks cannot move that region's start). A flow with no such command is not rerunnable and its tester entry stands.
+- **Which commands.** Only those the checklist writer declares in a fenced block; prose never supplies one. A
+  flow's commands are the lines of its **`host-rerun` block**, and the checklist's shared preparation is one
+  **`host-setup` block**:
+
+  ````markdown
+  ```host-setup
+  export FIXTURE=small
+  ```
+
+  **Flow 1: the lifecycle runs.**
+  Run the scenario. Expected: `# Test run: PASS`.
+
+  ```host-rerun
+  python3 tools/run_tests.py tests.test_scenarios
+  ```
+  ````
+
+  A block opens with up to three spaces, a run of three or more backticks and the info string `host-rerun` (or
+  `host-setup`) and nothing else, and closes with a backtick fence at least as long. It is read inside its own
+  flow only (before or after the `Expected` text), so a block in flow 1 never supplies flow 2. The
+  `host-setup` block is read from the checklist's section (or from the linked file when the section is only a
+  link), wherever it stands there; one in the rest of `docs/ACTIVE_MILESTONE.md` is never read. Its lines run
+  first, in the same shell, before each command.
+  - **Line rules.** One command per non-blank line, run as written and in order; a line that begins with `#`
+    (after leading whitespace) is a comment and is skipped. A command line is refused when it ends in a
+    backslash, contains `#` anywhere (a trailing comment, and also a `#` inside a quoted argument, `$#`,
+    `${#var}` or a URL fragment such as `https://host/page#top`: this fails closed, so write that argument
+    another way), contains `<<` (a heredoc or here-string), ends in `&&`, `||`, `|` or `&`, or has `exit` or
+    `return` as its first word. The same rules apply to the `host-setup` lines.
+  - **Not rerunnable.** A flow runs nothing, not even the lines before the fault, when it has no `host-rerun`
+    block, more than one, an unclosed one, an empty one, a refused line, or a **near-miss fence** anywhere in the
+    flow (a tilde fence, `Host-Rerun`, `host-rerun extra`, or an indentation of four or more spaces, each
+    declaring commands the reader would otherwise drop). A fence shown inside a longer outer fence is an
+    example, not a block. A table row cannot hold a block, so a flow that needs one is written as a paragraph, a
+    heading or a numbered item, and a two-digit or nested numbered item whose fence would indent four spaces is
+    refused. A malformed `host-setup` (two blocks, an unclosed one, a refused line or a near-miss fence) makes
+    **every** flow not rerunnable, because the setup runs before each command.
+  - **What a pass needs.** The script ends with a per-run sentinel line carrying a random token and the
+    command's status; a flow passes only when that line is present and reports `0` and the process exits `0`, so
+    a setup line such as `exec true` or `trap 'exit 0' EXIT` that would skip the command cannot produce a pass.
+  - **A checklist without blocks.** The Controller tells the checklist writer the convention in its
+    `functional.prepare` instructions. A checklist written without that note (a manual
+    `/prepare-functional-review`, or one written before FT2) has no blocks, so its environment-failed flows are
+    not rerun and the step stops at `flows_not_runnable` for a person; the stop text names the remedy.
 - **What it judges on.** The exit status of the command, never of a trailing `; echo rc=$?` (exactly one such
   suffix is removed; a command with `rc=$?` anywhere else is not rerunnable). The checklist's `Expected` text is
   prose and is not checked: a host pass rests on exit statuses alone, which is weaker than the tester reading the
@@ -599,7 +640,7 @@ never rerun, so a product failure still ends in findings.
   names the flows rerun, each command and status, and whether the rerun was on.
 
 The stops, each with its remedy in the message: `flows_not_runnable` (the `environment_limited`
-case, now after the host rerun failed, was off or found no command: run those flows by hand on the host and record them with `record-external-result --kind functional_evidence`
+case, now after the host rerun failed, was off or found no well-formed `host-rerun` block in the flow: run those flows by hand on the host and record them with `record-external-result --kind functional_evidence`
 (a flow that needs the PID-namespace launcher is one of them), or change the checklist so they run offline),
 `checklist_unrecognised`, `functional_tester_unavailable` (no `claude` binary, the role refused, `bwrap` or `socat`
 missing, no seccomp filter or a `claude` build not yet verified (run `workflow-controller verify-claude`): these host causes are found before

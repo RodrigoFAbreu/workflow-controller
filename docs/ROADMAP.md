@@ -110,7 +110,7 @@
 | 104 | [CI: shard affinity for tests that share a snapshot (#317)](items/workflow-controller-ci2g.md) `workflow-controller-ci2g` | Done | - | workflow-controller-ci2c |
 | 105 | [CI: split the after-merge determinism check (#317)](items/workflow-controller-ci2h.md) `workflow-controller-ci2h` | Done | - | workflow-controller-ci2d |
 | 106 | [Functional tester environment failures stop the lane: record host-run evidence](items/workflow-controller-ft1.md) `workflow-controller-ft1` | Done | - | - |
-| 107 | [Host rerun reads commands only from an explicit command block](items/workflow-controller-ft2.md) `workflow-controller-ft2` | Next | - | workflow-controller-ft1 |
+| 107 | [Host rerun reads commands only from an explicit command block](items/workflow-controller-ft2.md) `workflow-controller-ft2` | Done | - | workflow-controller-ft1 |
 | 108 | [Owner-requested backlog and docs changes run through the Controller](items/workflow-controller-bl1.md) `workflow-controller-bl1` | Next | - | - |
 | 109 | [A short form for a disabled release: release {enabled: false}](items/workflow-controller-rf1.md) `workflow-controller-rf1` | Next | - | - |
 | 110 | [Measure the CI and test speed, then decide on the Rust migration (research and pause point)](items/workflow-controller-rs1.md) `workflow-controller-rs1` | Next | - | - |

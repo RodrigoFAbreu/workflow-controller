@@ -1,0 +1,66 @@
+{
+ "schema_version": 1,
+ "work_item_id": "workflow-controller-ft2",
+ "dispositions": {
+  "F-1c9177b00a89": {
+   "disposition": "follow-up",
+   "link": "https://github.com/RodrigoFAbreu/workflow-controller/issues/398"
+  },
+  "F-1c9eb1e6eeac": {
+   "disposition": "fixed",
+   "note": "docs/guide/automation.md (Not rerunnable bullet) says a two-digit or nested numbered item whose fence would indent four spaces is refused and a table row cannot hold a block; the opening rule states up to three spaces."
+  },
+  "F-2a8debda2902": {
+   "disposition": "follow-up",
+   "link": "https://github.com/RodrigoFAbreu/workflow-controller/issues/398"
+  },
+  "F-6dadfb7a1f6f": {
+   "disposition": "follow-up",
+   "link": "https://github.com/RodrigoFAbreu/workflow-controller/issues/399"
+  },
+  "F-97e5d4735363": {
+   "disposition": "fixed",
+   "note": "docs/guide/automation.md (Line rules) says a line beginning with # after leading whitespace is a comment; _command_lines strips each line before the test."
+  },
+  "F-9de4289c4c4c": {
+   "disposition": "dropped",
+   "reason": "Plan-stage wording finding. Plan revision 3 is the approved historical record and is not edited afterwards; the guide (docs/guide/automation.md, What a pass needs) describes the three-condition judge, so CP3's pages do not describe the old rule."
+  },
+  "F-9ee754949531": {
+   "disposition": "follow-up",
+   "link": "https://github.com/RodrigoFAbreu/workflow-controller/issues/398"
+  },
+  "F-af4f82132d90": {
+   "disposition": "fixed",
+   "note": "Commit 37da440: _command_lines refuses a body line made only of fence characters (_FENCE_ONLY_RE), so the flow is not rerunnable with the remedy text; documented in docs/guide/automation.md."
+  },
+  "F-b0d2b7cb33c6": {
+   "disposition": "fixed",
+   "note": "docs/guide/automation.md (Line rules) gives $#, ${#var} and a URL fragment as examples of a refused # and says to write the argument another way."
+  },
+  "F-b8e0c034f0b4": {
+   "disposition": "fixed",
+   "note": "controller/functional_review.py candidate_setup docstring states it raises ChecklistUnrecognised like candidate_flows; tests.test_functional_review has test_candidate_setup_raises_like_candidate_flows_when_the_checklist_cannot_be_read."
+  },
+  "F-d47d18a8d457": {
+   "disposition": "fixed",
+   "note": "_read_sentinel returns stdout without the sentinel line, so the item output and <flow>.host.log do not carry it; verified in controller/functional_review.py."
+  },
+  "F-dcfe72fd36e5": {
+   "disposition": "follow-up",
+   "link": "https://github.com/RodrigoFAbreu/workflow-controller/issues/399"
+  },
+  "F-f27368be86b9": {
+   "disposition": "follow-up",
+   "link": "https://github.com/RodrigoFAbreu/workflow-controller/issues/399"
+  },
+  "F-f507f63917ff": {
+   "disposition": "follow-up",
+   "link": "https://github.com/RodrigoFAbreu/workflow-controller/issues/398"
+  },
+  "F-f93cfe76d8ca": {
+   "disposition": "dropped",
+   "reason": "Plan-stage wording finding. Plan revision 3 is the approved historical record and is not edited afterwards; the outcome is right and CP1 tests the EXIT-trap-over-failing-command case; only the plan's parenthetical placement was off, and the guide words it correctly."
+  }
+ }
+}

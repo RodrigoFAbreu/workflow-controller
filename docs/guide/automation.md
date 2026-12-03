@@ -603,6 +603,8 @@ never rerun, so a product failure still ends in findings.
   - **What a pass needs.** The script ends with a per-run sentinel line carrying a random token and the
     command's status; a flow passes only when that line is present and reports `0` and the process exits `0`, so
     a setup line such as `exec true` or `trap 'exit 0' EXIT` that would skip the command cannot produce a pass.
+    The line must appear exactly once; ordinary output after it (an `EXIT` trap's cleanup message) is kept in
+    the log and does not fail a passing command.
   - **A checklist without blocks.** The Controller tells the checklist writer the convention in its
     `functional.prepare` instructions. A checklist written without that note (a manual
     `/prepare-functional-review`, or one written before FT2) has no blocks, so its environment-failed flows are

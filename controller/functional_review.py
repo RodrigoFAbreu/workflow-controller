@@ -2776,11 +2776,13 @@ def host_script(setup: Sequence[str], body: str, nonce: str) -> str:
 
 def _read_sentinel(stdout: str, nonce: str) -> tuple[str, int | None]:
     """``stdout`` without the sentinel line, and the status it reports, or
-    ``None`` when the output does not end with this run's sentinel."""
-    found = re.search(rf"\n{re.escape(nonce)}:(\d+)\n\Z", stdout)
-    if found is None:
+    ``None`` unless this run's sentinel appears exactly once. Ordinary output
+    after it (an ``EXIT`` trap's cleanup message) is kept, not a failure; a
+    second sentinel line is ambiguous and so is no sentinel."""
+    found = list(re.finditer(rf"\n{re.escape(nonce)}:(\d+)(?=\n)", stdout))
+    if len(found) != 1:
         return stdout, None
-    return stdout[:found.start()], int(found.group(1))
+    return stdout[:found[0].start()] + stdout[found[0].end() + 1:], int(found[0].group(1))
 
 
 def _rerun_flow(entry: Entry, bodies: Sequence[str], *, setup: Sequence[str], launcher: Sequence[str], clone: Path,

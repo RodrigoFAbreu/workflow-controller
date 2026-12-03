@@ -2060,7 +2060,7 @@ class HostRerunTest(unittest.TestCase):
             self.assertEqual((out[0].status, out[0].reason), ("failed", "environment"))
             self.assertIn("no passing sentinel", out[0].summary)
 
-    def test_a_sentinel_that_reports_a_failure_or_is_not_last_is_a_failure(self) -> None:
+    def test_a_sentinel_that_reports_a_failure_or_is_repeated_is_a_failure(self) -> None:
         class Odd(FakeRun):
             def __init__(self, tail):
                 super().__init__()
@@ -2072,7 +2072,7 @@ class HostRerunTest(unittest.TestCase):
                     nonce = SENTINEL_RE.search(command[-1]).group(1)
                     result.stdout = self.tail.replace(b"NONCE", nonce.encode())
                 return result
-        for tail in (b"\nNONCE:1\n", b"\nNONCE:0\nmore\n"):
+        for tail in (b"\nNONCE:1\n", b"\nNONCE:0\nNONCE:0\n", b"\nNONCE:0\n\nNONCE:0\n"):
             with self.subTest(tail=tail):
                 out, _ = self.rerun([self.flow(block("a"))], [self.entry("flow-1")], Odd(tail))
                 self.assertEqual(out[0].status, "failed")
@@ -2087,6 +2087,8 @@ class HostRerunTest(unittest.TestCase):
             "an exec command": ((), "exec true", "failed"),
             "a killed shell": ((), "kill $$", "failed"),
             "a guessed sentinel": ((), "printf '\\nfeedface:0\\n'; false", "failed"),
+            "an exit trap's cleanup output after a passing command": (("trap 'echo cleanup complete' EXIT",), "true", "passed"),
+            "an exit trap's cleanup output over a failing command": (("trap 'echo cleanup complete' EXIT",), "false", "failed"),
         }
         for name, (setup, body, status) in cases.items():
             with self.subTest(name):

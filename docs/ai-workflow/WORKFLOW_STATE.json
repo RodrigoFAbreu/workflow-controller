@@ -89354,7 +89354,7 @@
       "registry_path": "docs/ai-workflow/registry/workflow-controller-ft2-registry.json",
       "mapping_path": "docs/ai-workflow/requirements/workflow-controller-ft2-mapping.json",
       "governing_workflow_version": "2.2",
-      "phase": "AWAITING_LOCAL_IMPLEMENTATION_REVIEW",
+      "phase": "APPLYING_REVIEW_FEEDBACK",
       "plan_revision": 3,
       "implementation_revision": 1,
       "functional_review_round": null,
@@ -89498,12 +89498,12 @@
           "external": 1
         },
         "implementation": {
-          "local": 0,
+          "local": 1,
           "external": 0
         }
       },
-      "state_revision": 19,
-      "last_transition": "2026-12-03T03:24:42Z",
+      "state_revision": 20,
+      "last_transition": "2026-12-03T03:29:55Z",
       "feedback_layout": "scoped",
       "plan_review_binding": {
         "status": "BOUND",
@@ -89637,6 +89637,34 @@
               "review_content_id": "5ef696e975d142fccb454710aa81269a45c8948b93c430d37bd4cf5c78ac7860",
               "verdict": "APPROVE",
               "at": "2026-12-03T02:54:28Z"
+            }
+          ]
+        },
+        "F-af4f82132d90": {
+          "digest": "af4f82132d90b43dbaafe008c5c913dc08c01c95f94d4b1f6837465fad632b55",
+          "text": "**O1.** A `host-rerun` body line indented four spaces that holds only ```` ``` ```` or `~~~` is not a closing fence (CommonMark allows at most three spaces), so it is read as a command line. It then fails at run time (``` ``` ``` is a shell syntax error, `~~~` is not found), which is fail-closed but confusing. `_command_lines` could refuse a line made only of fence characters, so the flow is reported as having no well-formed block, with the remedy text, instead of failing as a command.",
+          "raised": [
+            {
+              "stage": "implementation",
+              "role": "LOCAL_MODEL_IMPLEMENTATION_REVIEW",
+              "round": 1,
+              "review_content_id": "b6a571221b360e44088acaeea5a405e2038c3ab77085e67ee377ae1cc2cd6ff2",
+              "verdict": "REVISE",
+              "at": "2026-12-03T03:29:55Z"
+            }
+          ]
+        },
+        "F-9ee754949531": {
+          "digest": "9ee75494953108ccde5b642a72c25e88671afee5e3feee8077d13ca20a898f2e",
+          "text": "**O2.** The external plan reviewer's O1 (setup `: \"` with command `false\"`, and the backtick form setup `` : ` `` with command `` false` ``) is still open, as the summary states. I checked a broad set of single malformed lines (`: \"`, `: '`, `: $(`, `while false`, `{`, `f() {`, `: ${x:=`, `set -n`, `exec 1>&2`, `trap \"exit 0\" EXIT`) through `host_script` and a real `/bin/sh`. None of them passes alone, so the sentinel holds for every single-line case. Only the matched pair composes into a false pass. Running `sh -n` on each line would close it, if triage wants that.",
+          "raised": [
+            {
+              "stage": "implementation",
+              "role": "LOCAL_MODEL_IMPLEMENTATION_REVIEW",
+              "round": 1,
+              "review_content_id": "b6a571221b360e44088acaeea5a405e2038c3ab77085e67ee377ae1cc2cd6ff2",
+              "verdict": "REVISE",
+              "at": "2026-12-03T03:29:55Z"
             }
           ]
         }

@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "work_item_id": "workflow-controller-ft2",
+  "requirements": {
+    "R1": {
+      "description": "The host rerun's commands come only from a well-formed host-rerun block of the flow and its setup only from one host-setup block of the checklist's section; a command named only in prose, in any shape, never runs on the host",
+      "checkpoint_ids": [
+        "CP1"
+      ]
+    },
+    "R2": {
+      "description": "A flow without a well-formed block, and every flow when the setup is malformed, fails closed at flows_not_runnable with a stop text that names the remedy; a flow with a well-formed block still reruns as in FT1",
+      "checkpoint_ids": [
+        "CP1",
+        "CP2"
+      ]
+    },
+    "R3": {
+      "description": "The prose reader (_EXPECTED_REGION_RE and every name that supports only it) is removed, and the FT1 review rounds 6 to 10 inputs are tests that assert nothing runs",
+      "checkpoint_ids": [
+        "CP1"
+      ]
+    },
+    "R4": {
+      "description": "The Controller tells the checklist writer the convention, and the pages and the item record describe it, the stop and the manual-checklist consequence",
+      "checkpoint_ids": [
+        "CP2",
+        "CP3"
+      ]
+    }
+  }
+}

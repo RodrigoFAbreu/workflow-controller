@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "active_work_item_id": null,
+  "active_work_item_id": "workflow-controller-ft2",
   "work_items": {
     "workflow-controller-generation-1": {
       "work_item_type": "product",
@@ -89343,6 +89343,290 @@
         },
         "evaluated_at": "2026-12-03T00:19:14Z",
         "workflow_release": "2.29.3"
+      }
+    },
+    "workflow-controller-ft2": {
+      "work_item_type": "product",
+      "work_item_kind": "product",
+      "work_item_id": "workflow-controller-ft2",
+      "parent_work_item_id": null,
+      "plan_path": "docs/ai-workflow/CONTROLLER_FT2_PLAN.md",
+      "registry_path": "docs/ai-workflow/registry/workflow-controller-ft2-registry.json",
+      "mapping_path": "docs/ai-workflow/requirements/workflow-controller-ft2-mapping.json",
+      "governing_workflow_version": "2.2",
+      "phase": "IMPLEMENTING",
+      "plan_revision": 3,
+      "implementation_revision": null,
+      "functional_review_round": null,
+      "base_commit": "2c30c56e77fd12be687b0c51234b64f0baacc357",
+      "reviewed_implementation_head": null,
+      "current_checkpoint_id": null,
+      "last_completed_checkpoint_id": null,
+      "checkpoints": {},
+      "current_bundle_id": "16df9ef57cac19be7597e75f2d458a52c5e1bc15ec7ab1e44168fd0b1257bc93",
+      "plan_approval": {
+        "status": "CURRENT",
+        "basis": "POLICY_SATISFIED",
+        "reviewed_bundle_id": "16df9ef57cac19be7597e75f2d458a52c5e1bc15ec7ab1e44168fd0b1257bc93",
+        "approved_review_content_id": "5ef696e975d142fccb454710aa81269a45c8948b93c430d37bd4cf5c78ac7860",
+        "review_content_manifest": [
+          {
+            "path": "docs/ai-workflow/CONTROLLER_FT2_PLAN.md",
+            "exists": true,
+            "mode": "100644",
+            "blob": "038b3f92bf17bddf545a4567a4d40fa01390e5e0"
+          },
+          {
+            "path": "docs/ai-workflow/registry/workflow-controller-ft2-registry.json",
+            "exists": true,
+            "mode": "100644",
+            "blob": "153c37934fbfe10ec12481b9073ed613da9a0b98"
+          },
+          {
+            "path": "docs/ai-workflow/requirements/workflow-controller-ft2-mapping.json",
+            "exists": true,
+            "mode": "100644",
+            "blob": "daedf4db51474262940b45c0d849de45551aff79"
+          }
+        ],
+        "reviewed_content_commit": null,
+        "legacy_evidence": null,
+        "user_confirmation": "policy:bae758b4f4ce132042f656ca8ff42d47634c2abae3b005efbb3aa2c9513e56a3",
+        "waived_guarantees": [],
+        "recorded_at": "2026-12-03T02:57:21Z",
+        "policy_evidence": {
+          "policy_digest": "bae758b4f4ce132042f656ca8ff42d47634c2abae3b005efbb3aa2c9513e56a3",
+          "policy_source": "default",
+          "file_digest": null,
+          "adopted_digest": null,
+          "adopted_at": null,
+          "requirements": [
+            {
+              "id": "gate_reachable",
+              "met": true,
+              "detail": "the approval gate is reachable"
+            },
+            {
+              "id": "verdict_approve_bound",
+              "met": true,
+              "detail": "the latest verdict is APPROVE and names the current bundle"
+            },
+            {
+              "id": "distinct_reviewer_models",
+              "met": true,
+              "detail": "families 'anthropic' and 'openai' differ"
+            },
+            {
+              "id": "review_evidence_audited",
+              "met": true,
+              "detail": "both stages carry the audit keys"
+            }
+          ],
+          "inputs": {
+            "review_content_id": "5ef696e975d142fccb454710aa81269a45c8948b93c430d37bd4cf5c78ac7860",
+            "ledger": {
+              "local": {
+                "bundle_id": "16df9ef57cac19be7597e75f2d458a52c5e1bc15ec7ab1e44168fd0b1257bc93",
+                "verdict": "APPROVE",
+                "round": 3,
+                "verdict_sha256": "41c0c9d3e5686f9b0245818556b75e0bf7e6ff3f262fb9ba63215bc4afda4f4d",
+                "ledger_entry_sha256": "5414a40cf88a077ee9c172dd523fe321d1c2ccaa66f7c40c9e8219e8e411becc",
+                "run_ref": "session:local .ai-review/workflow-controller-ft2/feedback/REVIEW_FEEDBACK.md",
+                "reviewer_model": "anthropic/claude-opus-5-5"
+              },
+              "manual": {
+                "bundle_id": "16df9ef57cac19be7597e75f2d458a52c5e1bc15ec7ab1e44168fd0b1257bc93",
+                "verdict": "APPROVE",
+                "round": 3,
+                "verdict_sha256": "b286272073c2d17cd92ea334b8b85bd9b82b70b5837f6bc9064c2be5df8fc9ba",
+                "ledger_entry_sha256": "cfe7fe6b454f7006536cffeaab4cf9e641f2a153e674fec0c1b174a31f16d8d5",
+                "run_ref": "codex:20261203T025027Z-a543fffa",
+                "reviewer_model": "openai/gpt-6.1-sol"
+              }
+            },
+            "gate_status_digest": "208019226c6b1f204dc9cf40421b18bfb7dcdd87f3fee052ed0d7e6aa156165f"
+          },
+          "floor_digest": null,
+          "trust": {
+            "review_verdicts": "orchestrator"
+          },
+          "evaluated_at": "2026-12-03T02:57:21Z",
+          "workflow_release": "2.29.3"
+        }
+      },
+      "technical_approval": null,
+      "technical_review_block_pins": [],
+      "plan_review_stages": {
+        "review_content_id": "5ef696e975d142fccb454710aa81269a45c8948b93c430d37bd4cf5c78ac7860",
+        "LOCAL_MODEL_PLAN_REVIEW": {
+          "bundle_id": "16df9ef57cac19be7597e75f2d458a52c5e1bc15ec7ab1e44168fd0b1257bc93",
+          "verdict": "APPROVE",
+          "round": 3,
+          "completed_at": "2026-12-03T02:50:02Z",
+          "verdict_sha256": "41c0c9d3e5686f9b0245818556b75e0bf7e6ff3f262fb9ba63215bc4afda4f4d",
+          "run_ref": "session:local .ai-review/workflow-controller-ft2/feedback/REVIEW_FEEDBACK.md",
+          "reviewer_model": "anthropic/claude-opus-5-5"
+        },
+        "MANUAL_EXTERNAL_PLAN_REVIEW": {
+          "bundle_id": "16df9ef57cac19be7597e75f2d458a52c5e1bc15ec7ab1e44168fd0b1257bc93",
+          "verdict": "APPROVE",
+          "round": 3,
+          "completed_at": "2026-12-03T02:54:28Z",
+          "verdict_sha256": "b286272073c2d17cd92ea334b8b85bd9b82b70b5837f6bc9064c2be5df8fc9ba",
+          "run_ref": "codex:20261203T025027Z-a543fffa",
+          "reviewer_model": "openai/gpt-6.1-sol"
+        }
+      },
+      "functional_acceptance_status": null,
+      "blocking_decisions": [],
+      "review_round_counts": {
+        "plan": {
+          "local": 3,
+          "external": 1
+        },
+        "implementation": {
+          "local": 0,
+          "external": 0
+        }
+      },
+      "state_revision": 12,
+      "last_transition": "2026-12-03T02:57:21Z",
+      "feedback_layout": "scoped",
+      "plan_review_binding": {
+        "status": "BOUND",
+        "at": "2026-12-03T02:47:48Z",
+        "consumed": {
+          "review_content_id": "b2e608776d51542abbd18289b2fb026994193909d1857d8d3387c00ecc42ea17",
+          "plan_revision": 2,
+          "legacy": false
+        },
+        "published": {
+          "review_content_id": "5ef696e975d142fccb454710aa81269a45c8948b93c430d37bd4cf5c78ac7860",
+          "plan_revision": 3
+        },
+        "bound": {
+          "review_content_id": "5ef696e975d142fccb454710aa81269a45c8948b93c430d37bd4cf5c78ac7860",
+          "bundle_id": "16df9ef57cac19be7597e75f2d458a52c5e1bc15ec7ab1e44168fd0b1257bc93",
+          "plan_revision": 3
+        }
+      },
+      "consumed_plan_review_content_ids": [
+        "46b448bfe964b4b6f775ad64d28c94fd43c54000b4a27d248f59a3ab7f63c776",
+        "b2e608776d51542abbd18289b2fb026994193909d1857d8d3387c00ecc42ea17"
+      ],
+      "optional_findings": {
+        "F-1c9eb1e6eeac": {
+          "digest": "1c9eb1e6eeacbbf63bdaa4d043723399e97a0ae298f95904da5b8529d70a0efd",
+          "text": "**O1.** A numbered flow with a two-digit label (`10.`), or a nested list item, conventionally indents its content four spaces. D1 then rejects the fence, which fails closed but is easy to trip over. The D7 note and the automation guide could tell the writer to put the fence at three spaces of indentation or less. The `flows_not_runnable` reason could also say \"a `host-rerun` fence is indented four or more spaces\" when the reader sees one.",
+          "raised": [
+            {
+              "stage": "plan",
+              "role": "LOCAL_MODEL_PLAN_REVIEW",
+              "round": 1,
+              "review_content_id": "46b448bfe964b4b6f775ad64d28c94fd43c54000b4a27d248f59a3ab7f63c776",
+              "verdict": "REVISE",
+              "at": "2026-12-03T02:42:25Z"
+            }
+          ]
+        },
+        "F-97e5d4735363": {
+          "digest": "97e5d473536354e052caa8fdccd56e568dc211c09435d269014e02afa48e54c5",
+          "text": "**O2.** D2's \"does not begin with `#`\" should say whether leading whitespace is stripped first. An indented `   # note` inside a list item's block is otherwise a command. It is harmless alone, but under I1's composition it is the same hazard in `host-setup`.",
+          "raised": [
+            {
+              "stage": "plan",
+              "role": "LOCAL_MODEL_PLAN_REVIEW",
+              "round": 1,
+              "review_content_id": "46b448bfe964b4b6f775ad64d28c94fd43c54000b4a27d248f59a3ab7f63c776",
+              "verdict": "REVISE",
+              "at": "2026-12-03T02:42:25Z"
+            }
+          ]
+        },
+        "F-b8e0c034f0b4": {
+          "digest": "b8e0c034f0b4bd103d18d405a79fea20c6cb1d5eb66e1497f8ee5d675e5f5791",
+          "text": "**O1.** D4 does not say what `candidate_setup` does when the checklist cannot be read or has no `Functional review checklist` section, where `candidate_flows` raises `ChecklistUnrecognised`. The step only reaches the call after the flows were read, so this cannot happen in `_conclude_functional`. A single sentence would still fix the contract: for example, it raises as `candidate_flows` does, or it returns `None`. One unit test would pin it.",
+          "raised": [
+            {
+              "stage": "plan",
+              "role": "LOCAL_MODEL_PLAN_REVIEW",
+              "round": 2,
+              "review_content_id": "b2e608776d51542abbd18289b2fb026994193909d1857d8d3387c00ecc42ea17",
+              "verdict": "REVISE",
+              "at": "2026-12-03T02:46:05Z"
+            }
+          ]
+        },
+        "F-b0d2b7cb33c6": {
+          "digest": "b0d2b7cb33c65d9b3671ff454d3a8ec02098beb9b74332f6a3d770b91ff26cef",
+          "text": "**O2.** D2 refuses every `#`, which also refuses `$#`, `${#var}` and a URL fragment in an argument. That fails closed and is fine, but the automation guide's line rules (CP3) should give one such example, so a writer whose block is refused can see why.",
+          "raised": [
+            {
+              "stage": "plan",
+              "role": "LOCAL_MODEL_PLAN_REVIEW",
+              "round": 2,
+              "review_content_id": "b2e608776d51542abbd18289b2fb026994193909d1857d8d3387c00ecc42ea17",
+              "verdict": "REVISE",
+              "at": "2026-12-03T02:46:05Z"
+            }
+          ]
+        },
+        "F-9de4289c4c4c": {
+          "digest": "9de4289c4c4caa1d680dbf6f14d860017a3f1969f873c35d0d445adc52ccae7b",
+          "text": "**O1.** D6 still says \"the judge (exit status)\" is FT1's and unchanged. D2 now makes the judge three conditions: the sentinel line is present, it reports `0`, and the process exits 0. D6 should point to D2 rather than call the judge unchanged, so CP3's pages do not describe the old rule.",
+          "raised": [
+            {
+              "stage": "plan",
+              "role": "LOCAL_MODEL_PLAN_REVIEW",
+              "round": 3,
+              "review_content_id": "5ef696e975d142fccb454710aa81269a45c8948b93c430d37bd4cf5c78ac7860",
+              "verdict": "APPROVE",
+              "at": "2026-12-03T02:50:02Z"
+            }
+          ]
+        },
+        "F-f93cfe76d8ca": {
+          "digest": "f93cfe76d8ca5c8ddca8e90dac3c0c0c1806c332d57af291ebb40fa44df52db7",
+          "text": "**O2.** D2's parenthetical puts \"an `EXIT` trap that exits 0 over a failing command\" under \"a missing sentinel\". Checked with a real `sh`: `trap 'exit 0' EXIT; false; __ft2=$?; printf ...; exit \"$__ft2\"` exits 0 and prints the sentinel with `1`. So the \"reports `0`\" condition catches it, not a missing line. The outcome is right and CP1 tests it. Only the wording needs to change.",
+          "raised": [
+            {
+              "stage": "plan",
+              "role": "LOCAL_MODEL_PLAN_REVIEW",
+              "round": 3,
+              "review_content_id": "5ef696e975d142fccb454710aa81269a45c8948b93c430d37bd4cf5c78ac7860",
+              "verdict": "APPROVE",
+              "at": "2026-12-03T02:50:02Z"
+            }
+          ]
+        },
+        "F-d47d18a8d457": {
+          "digest": "d47d18a8d45790ba0299c9e326c774443a5f45806e6ff69add98f5d95cde928b",
+          "text": "**O3.** The plan does not say whether the sentinel line stays in each command's `output` and in the `<flow>.host.log` evidence. Leaving it in is harmless, because the nonce belongs to a finished run. A sentence that settles it (strip the line, or keep it as the record of the judge) would stop the tests and the pages from guessing.",
+          "raised": [
+            {
+              "stage": "plan",
+              "role": "LOCAL_MODEL_PLAN_REVIEW",
+              "round": 3,
+              "review_content_id": "5ef696e975d142fccb454710aa81269a45c8948b93c430d37bd4cf5c78ac7860",
+              "verdict": "APPROVE",
+              "at": "2026-12-03T02:50:02Z"
+            }
+          ]
+        },
+        "F-f507f63917ff": {
+          "digest": "f507f63917ff628db32b3e3ca54bf3d1f5a5a19fecf79e1821b4910dec434462",
+          "text": "**O1 — Validate each line’s shell syntax independently.** D2’s listed checks accept setup `: \"` and command `false\"`. Their composition becomes `: \"; false\"; <sentinel>`, which skips `false` yet prints the genuine nonce with status 0. Confirmed with `/bin/sh`. Both fragments independently fail shell syntax validation. This requires matching malformed setup and command lines, so it is Optional under the operator’s severity bar. Requiring each line to parse independently would close this edge.",
+          "raised": [
+            {
+              "stage": "plan",
+              "role": "MANUAL_EXTERNAL_PLAN_REVIEW",
+              "round": 3,
+              "review_content_id": "5ef696e975d142fccb454710aa81269a45c8948b93c430d37bd4cf5c78ac7860",
+              "verdict": "APPROVE",
+              "at": "2026-12-03T02:54:28Z"
+            }
+          ]
+        }
       }
     }
   }

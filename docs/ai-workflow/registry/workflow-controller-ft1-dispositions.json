@@ -1,0 +1,94 @@
+{
+ "schema_version": 1,
+ "work_item_id": "workflow-controller-ft1",
+ "dispositions": {
+  "F-27f7a95c2174": {
+   "disposition": "follow-up",
+   "link": "https://github.com/RodrigoFAbreu/workflow-controller/issues/395"
+  },
+  "F-2a294e9b7363": {
+   "disposition": "dropped",
+   "reason": "Plan-stage finding. Plan revision 6 is the approved historical record and is not edited afterwards; the point is covered by the item's guide pages (docs/guide/automation.md host-rerun section and docs/guide/runtime.md) and the implementation as reviewed through eleven rounds."
+  },
+  "F-2accf64b0319": {
+   "disposition": "fixed",
+   "note": "docs/guide/automation.md (Cleanup bullet) now says nothing sweeps host-rerun/<job id>/ and the operator removes it after looking."
+  },
+  "F-2d9ee1976c22": {
+   "disposition": "fixed",
+   "note": "docs/guide/automation.md documents that namespace-unsafe modules are not rerun in a namespace and can stay blocked."
+  },
+  "F-36252ca2a80a": {
+   "disposition": "dropped",
+   "reason": "Plan-stage finding. Plan revision 6 is the approved historical record and is not edited afterwards; the point is covered by the item's guide pages (docs/guide/automation.md host-rerun section and docs/guide/runtime.md) and the implementation as reviewed through eleven rounds."
+  },
+  "F-42cbc89dff2f": {
+   "disposition": "follow-up",
+   "link": "https://github.com/RodrigoFAbreu/workflow-controller/issues/395"
+  },
+  "F-44c2a11437a4": {
+   "disposition": "fixed",
+   "note": "tests/golden/generate_no_policy_lifecycle.py docstring gained the FT1 paragraph (settings row functional.host_rerun, generation 18, nothing else moved)."
+  },
+  "F-4f2026ce4b91": {
+   "disposition": "dropped",
+   "reason": "Plan-stage finding. Plan revision 6 is the approved historical record and is not edited afterwards; the point is covered by the item's guide pages (docs/guide/automation.md host-rerun section and docs/guide/runtime.md) and the implementation as reviewed through eleven rounds."
+  },
+  "F-5687090d20ae": {
+   "disposition": "dropped",
+   "reason": "Wording nit in the Cleanup bullet; the same bullet states that nothing sweeps the folder and the operator removes it, so a reader is not misled about retention."
+  },
+  "F-783b08881fc4": {
+   "disposition": "dropped",
+   "reason": "By design: host_rerun_env is an allowlist that drops every inherited variable, so there is no inherited ownership tag to append to; the job tag alone is set so run_bounded finds descendants (documented in its docstring)."
+  },
+  "F-788bb2b8ed28": {
+   "disposition": "dropped",
+   "reason": "Plan-stage nit about a fixture README sentence ('digests are unchanged'); the table row for state_entries.txt records the FT1 addition and its new digest, which is the authoritative record. Left as is."
+  },
+  "F-88b5ebedb512": {
+   "disposition": "dropped",
+   "reason": "Plan-stage finding. Plan revision 6 is the approved historical record and is not edited afterwards; the point is covered by the item's guide pages (docs/guide/automation.md host-rerun section and docs/guide/runtime.md) and the implementation as reviewed through eleven rounds."
+  },
+  "F-9607e4c9fcf4": {
+   "disposition": "fixed",
+   "note": "docs/guide/automation.md documents that NAMESPACE_UNSAFE_MODULES (for example tests.test_catalogue_determinism) are not rerun in a namespace."
+  },
+  "F-a5c4aaf3421f": {
+   "disposition": "dropped",
+   "reason": "Test-strength nit; test_the_clone_is_removed_on_every_path_except_a_breach asserts the clone is removed on normal and refused paths and kept with report['kept'] on a breach. The report dict is shared, so the caller sees 'removed'."
+  },
+  "F-a643b95d8335": {
+   "disposition": "fixed",
+   "note": "docs/guide/runtime.md states a step can take up to twice functional.timeout_seconds (tester deadline then the rerun's shared deadline)."
+  },
+  "F-ad70107dfd51": {
+   "disposition": "dropped",
+   "reason": "Plan-stage finding. Plan revision 6 is the approved historical record and is not edited afterwards; the point is covered by the item's guide pages (docs/guide/automation.md host-rerun section and docs/guide/runtime.md) and the implementation as reviewed through eleven rounds."
+  },
+  "F-b15d69b07d66": {
+   "disposition": "dropped",
+   "reason": "Plan-stage finding. Plan revision 6 is the approved historical record and is not edited afterwards; the point is covered by the item's guide pages (docs/guide/automation.md host-rerun section and docs/guide/runtime.md) and the implementation as reviewed through eleven rounds."
+  },
+  "F-c54ed9d2608f": {
+   "disposition": "dropped",
+   "reason": "Plan-stage finding. Plan revision 6 is the approved historical record and is not edited afterwards; the point is covered by the item's guide pages (docs/guide/automation.md host-rerun section and docs/guide/runtime.md) and the implementation as reviewed through eleven rounds."
+  },
+  "F-cce403c7e421": {
+   "disposition": "dropped",
+   "reason": "Plan-stage finding. Plan revision 6 is the approved historical record and is not edited afterwards; the point is covered by the item's guide pages (docs/guide/automation.md host-rerun section and docs/guide/runtime.md) and the implementation as reviewed through eleven rounds."
+  },
+  "F-f558b54c99f3": {
+   "disposition": "dropped",
+   "reason": "Plan-stage finding. Plan revision 6 is the approved historical record and is not edited afterwards; the point is covered by the item's guide pages (docs/guide/automation.md host-rerun section and docs/guide/runtime.md) and the implementation as reviewed through eleven rounds."
+  },
+  "F-fc8920003e98": {
+   "disposition": "follow-up",
+   "link": "https://github.com/RodrigoFAbreu/workflow-controller/issues/395"
+  },
+  "F-fdea791dce1b": {
+   "disposition": "dropped",
+   "reason": "Plan-stage finding. Plan revision 6 is the approved historical record and is not edited afterwards; the point is covered by the item's guide pages (docs/guide/automation.md host-rerun section and docs/guide/runtime.md) and the implementation as reviewed through eleven rounds."
+  }
+ }
+}

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "active_work_item_id": "workflow-controller-ft1",
+  "active_work_item_id": null,
   "work_items": {
     "workflow-controller-generation-1": {
       "work_item_type": "product",
@@ -88112,7 +88112,7 @@
       "registry_path": "docs/ai-workflow/registry/workflow-controller-ft1-registry.json",
       "mapping_path": "docs/ai-workflow/requirements/workflow-controller-ft1-mapping.json",
       "governing_workflow_version": "2.2",
-      "phase": "AWAITING_FUNCTIONAL_REVIEW",
+      "phase": "MILESTONE_COMPLETE",
       "plan_revision": 6,
       "implementation_revision": 11,
       "functional_review_round": null,
@@ -88491,8 +88491,8 @@
           "external": 3
         }
       },
-      "state_revision": 69,
-      "last_transition": "2026-12-02T23:28:09Z",
+      "state_revision": 70,
+      "last_transition": "2026-12-03T00:19:14Z",
       "feedback_layout": "scoped",
       "plan_review_binding": {
         "status": "BOUND",
@@ -89096,6 +89096,253 @@
           "run_ref": "codex:20261202T232246Z-71f39c92",
           "reviewer_model": "openai/gpt-6.1-sol"
         }
+      },
+      "gate_evidence": {
+        "functional": {
+          "flow-1": {
+            "flow_id": "flow-1",
+            "status": "passed",
+            "head": "7fcef5c358b88a44def59df27be5542926e214a8",
+            "ran_at": "2026-12-02T23:35:35Z",
+            "summary": {
+              "checklist_blob": "e17da3a0c1c4daf8dd062cb75e437b465ccb9e22",
+              "text": "tests.test_functional_review: # Test run: PASS, rc=0 (191 tests). Note: namespace: none (unshare refused), the run did not need isolation evidence."
+            },
+            "log_digest": "ee2a127344345013512fcc1cf23c45983aa98bc5a9c9c5d8b90e27454012e6ae",
+            "run_ref": "controller:20261202T232958Z-56862a85",
+            "reporter": "workflow-controller 1.32.0",
+            "identity": "7fced0ace9719c68e6e467570c426b787cd5dd6f6828b15cc093dfcf5ef7d4cf",
+            "recorded_at": "2026-12-02T23:35:35Z"
+          },
+          "flow-2": {
+            "flow_id": "flow-2",
+            "status": "passed",
+            "head": "7fcef5c358b88a44def59df27be5542926e214a8",
+            "ran_at": "2026-12-02T23:51:20Z",
+            "summary": {
+              "checklist_blob": "e17da3a0c1c4daf8dd062cb75e437b465ccb9e22",
+              "text": "host rerun (manual): python3 -B tools/run_tests.py tests.test_settings tests.test_cli tests.test_trunk_preflight tests.test_notifications_wiring tests.test_protocol_job on the host checkout: # Test run: PASS, rc=0 (512 tests)."
+            },
+            "log_digest": "ddcc24f99c02dc4143dc28b9119a6bc169540db7468d0fe5a1648e13aaab799a",
+            "run_ref": "manual:host-rerun-2026-12-02",
+            "reporter": "manual host rerun (orchestrating session)",
+            "identity": "7fced0ace9719c68e6e467570c426b787cd5dd6f6828b15cc093dfcf5ef7d4cf",
+            "recorded_at": "2026-12-02T23:51:20Z"
+          },
+          "flow-3": {
+            "flow_id": "flow-3",
+            "status": "passed",
+            "head": "7fcef5c358b88a44def59df27be5542926e214a8",
+            "ran_at": "2026-12-02T23:51:20Z",
+            "summary": {
+              "checklist_blob": "e17da3a0c1c4daf8dd062cb75e437b465ccb9e22",
+              "text": "host rerun (manual): python3 -B tools/run_tests.py (flow 3 modules) in a host git clone of the head outside the home tree: # Test run: PASS, rc=0 (371 tests). Run in the real checkout under /home/rodrigo the 3 allowed tests.test_fake_codex_contract cases fail only because /home/rodrigo/.codex/config.toml is an ancestor project layer of the fake Codex; the clean clone has none."
+            },
+            "log_digest": "c9336242f270364951638ef56347daabcaa55afeca99f50292a834c92c6fafbf",
+            "run_ref": "manual:host-rerun-2026-12-02",
+            "reporter": "manual host rerun (orchestrating session)",
+            "identity": "7fced0ace9719c68e6e467570c426b787cd5dd6f6828b15cc093dfcf5ef7d4cf",
+            "recorded_at": "2026-12-02T23:51:20Z"
+          },
+          "flow-4": {
+            "flow_id": "flow-4",
+            "status": "passed",
+            "head": "7fcef5c358b88a44def59df27be5542926e214a8",
+            "ran_at": "2026-12-02T23:51:20Z",
+            "summary": {
+              "checklist_blob": "e17da3a0c1c4daf8dd062cb75e437b465ccb9e22",
+              "text": "host rerun (manual): golden generate_no_policy_lifecycle.py --check rc=0; python3 -B tools/run_tests.py tests.test_functional_lifecycle tests.test_test_shards tests.test_scenarios on the host: # Test run: PASS, rc=0."
+            },
+            "log_digest": "82b65109e1e50d4a5e8464514db8e8a50517d8725abe46b866c95f3cbe8c8e63",
+            "run_ref": "manual:host-rerun-2026-12-02",
+            "reporter": "manual host rerun (orchestrating session)",
+            "identity": "7fced0ace9719c68e6e467570c426b787cd5dd6f6828b15cc093dfcf5ef7d4cf",
+            "recorded_at": "2026-12-02T23:51:20Z"
+          },
+          "flow-5": {
+            "flow_id": "flow-5",
+            "status": "passed",
+            "head": "7fcef5c358b88a44def59df27be5542926e214a8",
+            "ran_at": "2026-12-02T23:35:36Z",
+            "summary": {
+              "checklist_blob": "e17da3a0c1c4daf8dd062cb75e437b465ccb9e22",
+              "text": "tests.test_package_structure, test_write_containment, test_fake_claude_contract: # Test run: PASS, rc=0 (267 tests); OrphanWatchdogTest passed."
+            },
+            "log_digest": "94949815813d6984a45fd9ea74df91d6a3bae7f5faafa20b97c114b261447a24",
+            "run_ref": "controller:20261202T232958Z-56862a85",
+            "reporter": "workflow-controller 1.32.0",
+            "identity": "7fced0ace9719c68e6e467570c426b787cd5dd6f6828b15cc093dfcf5ef7d4cf",
+            "recorded_at": "2026-12-02T23:35:36Z"
+          },
+          "flow-6": {
+            "flow_id": "flow-6",
+            "status": "passed",
+            "head": "7fcef5c358b88a44def59df27be5542926e214a8",
+            "ran_at": "2026-12-02T23:35:37Z",
+            "summary": {
+              "checklist_blob": "e17da3a0c1c4daf8dd062cb75e437b465ccb9e22",
+              "text": "Read the docs: automation.md section states commands read, exit-status judge (not Expected), trust, isolation limits, failed rerun, placement/stale-state handling, lane_blocked notice; runtime.md row default true plus twice-timeout note and generation 18; common-problems has the stop and auth.json.lock/.sqlite-maintenance.lock entry; ft1 item page records the two owner points and the watchdog outside the repo."
+            },
+            "log_digest": "3e7fe74d17759588c1d1fc1fbc5c96b6a637384cf76b037e0976f0d8bc1750f2",
+            "run_ref": "controller:20261202T232958Z-56862a85",
+            "reporter": "workflow-controller 1.32.0",
+            "identity": "7fced0ace9719c68e6e467570c426b787cd5dd6f6828b15cc093dfcf5ef7d4cf",
+            "recorded_at": "2026-12-02T23:35:37Z"
+          },
+          "flow-7": {
+            "flow_id": "flow-7",
+            "status": "passed",
+            "head": "7fcef5c358b88a44def59df27be5542926e214a8",
+            "ran_at": "2026-12-02T23:35:37Z",
+            "summary": {
+              "checklist_blob": "e17da3a0c1c4daf8dd062cb75e437b465ccb9e22",
+              "text": "check_docs rc=0; test_docs + test_plan_document_consistency PASS rc=0; backlog check rc=0; preflight-accept ok:true rc=0."
+            },
+            "log_digest": "6e1d2ce4984ca44751e9e6a8626b3674c228be463dd6fda07f2e16afcda20565",
+            "run_ref": "controller:20261202T232958Z-56862a85",
+            "reporter": "workflow-controller 1.32.0",
+            "identity": "7fced0ace9719c68e6e467570c426b787cd5dd6f6828b15cc093dfcf5ef7d4cf",
+            "recorded_at": "2026-12-02T23:35:37Z"
+          }
+        },
+        "pr": {
+          "pr": {
+            "number": 394,
+            "url": "https://github.com/RodrigoFAbreu/workflow-controller/pull/394"
+          },
+          "state": "open",
+          "head": "7fcef5c358b88a44def59df27be5542926e214a8",
+          "review_decision": null,
+          "reviewed_head": null,
+          "checks": {
+            "state": "success",
+            "failing": []
+          },
+          "review_id": null,
+          "findings": null,
+          "identity_at_head": "7fced0ace9719c68e6e467570c426b787cd5dd6f6828b15cc093dfcf5ef7d4cf",
+          "observed_at": "2026-12-03T00:19:14Z",
+          "ingest_seq": 2,
+          "repository": "RodrigoFAbreu/workflow-controller",
+          "queried_commit": "6aea39c19afcb5c48baf66eae117e2e0c1d0b33f",
+          "provenance": {
+            "source": "workflow_gh",
+            "fetched_by": {
+              "name": "workflow-gh",
+              "version": "pr-list-v1"
+            },
+            "fetched_at": "2026-12-03T00:19:14Z",
+            "raw_sha256": "b1195590ac4e68e3d25374c79a26363086086e3fe4e3e3ef7b1bc2b8291102ae",
+            "run_ref": null,
+            "gh_path": "/usr/bin/gh",
+            "gh_sha256": "978350509c2883379c95475668f0173a838512fa57d52a0dde4a0579be7c1cbb"
+          },
+          "fact_id": "d977458b60a01126ac9ada058ac9c34dce625842c3d37223310e7d8f83e73a72"
+        },
+        "pr_reported": null,
+        "pr_keys": {
+          "reopened_for": [],
+          "applied": [],
+          "ingest_seq": 2
+        }
+      },
+      "acceptance_satisfaction": {
+        "policy_digest": "bae758b4f4ce132042f656ca8ff42d47634c2abae3b005efbb3aa2c9513e56a3",
+        "policy_source": "default",
+        "file_digest": null,
+        "adopted_digest": null,
+        "floor_digest": null,
+        "requirements": [
+          {
+            "id": "checkpoints_complete",
+            "met": true,
+            "detail": "every checkpoint of the item's own registry is COMPLETE"
+          },
+          {
+            "id": "technical_approval_current",
+            "met": true,
+            "detail": "the technical approval is CURRENT for the content now"
+          },
+          {
+            "id": "functional_flows_passed",
+            "met": true,
+            "detail": "flows ['flow-1', 'flow-2', 'flow-3', 'flow-4', 'flow-5', 'flow-6', 'flow-7'] passed at the approved content"
+          },
+          {
+            "id": "pr_fact_current",
+            "met": true,
+            "detail": "workflow_gh fact for PR #394 at 7fcef5c358b88a44def59df27be5542926e214a8 is current"
+          },
+          {
+            "id": "no_standing_pr_objection",
+            "met": true,
+            "detail": "no CHANGES_REQUESTED decision and no failed check"
+          },
+          {
+            "id": "ci_green",
+            "met": true,
+            "detail": "checks are 'success'"
+          }
+        ],
+        "inputs": {
+          "anchor_commit": "6aea39c19afcb5c48baf66eae117e2e0c1d0b33f",
+          "anchor_identity": "7fced0ace9719c68e6e467570c426b787cd5dd6f6828b15cc093dfcf5ef7d4cf",
+          "technical_approval": {
+            "basis": "POLICY_SATISFIED",
+            "approved_review_content_id": "7fced0ace9719c68e6e467570c426b787cd5dd6f6828b15cc093dfcf5ef7d4cf",
+            "recorded_at": "2026-12-02T23:28:09Z"
+          },
+          "functional": {
+            "flow-1": {
+              "evidence_id": "895bd88a7b90de54a25097a7f258920919dee708e06cf99fe81aa9451a8071c0",
+              "log_digest": "ee2a127344345013512fcc1cf23c45983aa98bc5a9c9c5d8b90e27454012e6ae",
+              "run_ref": "controller:20261202T232958Z-56862a85"
+            },
+            "flow-2": {
+              "evidence_id": "e2e6e16445a1bd9b924140096932523d718a010eba1fb9dd359d2e9bf294be33",
+              "log_digest": "ddcc24f99c02dc4143dc28b9119a6bc169540db7468d0fe5a1648e13aaab799a",
+              "run_ref": "manual:host-rerun-2026-12-02"
+            },
+            "flow-3": {
+              "evidence_id": "69c737b6b58310e1d02e424c1dbbc8432245dd73c602eecefc4256f12aa843d6",
+              "log_digest": "c9336242f270364951638ef56347daabcaa55afeca99f50292a834c92c6fafbf",
+              "run_ref": "manual:host-rerun-2026-12-02"
+            },
+            "flow-4": {
+              "evidence_id": "f0dda3b5d905598953dcaf9f26993cd329a0e43aa4a121fac60452b425ba6e0e",
+              "log_digest": "82b65109e1e50d4a5e8464514db8e8a50517d8725abe46b866c95f3cbe8c8e63",
+              "run_ref": "manual:host-rerun-2026-12-02"
+            },
+            "flow-5": {
+              "evidence_id": "823fa106836417e2cb4da1ed028ac482132281943a7f2af6631d3b1048891f82",
+              "log_digest": "94949815813d6984a45fd9ea74df91d6a3bae7f5faafa20b97c114b261447a24",
+              "run_ref": "controller:20261202T232958Z-56862a85"
+            },
+            "flow-6": {
+              "evidence_id": "4f401b84f7f66b2cb9a21f4383130f7b7340f28c53cec954043b77398138925e",
+              "log_digest": "3e7fe74d17759588c1d1fc1fbc5c96b6a637384cf76b037e0976f0d8bc1750f2",
+              "run_ref": "controller:20261202T232958Z-56862a85"
+            },
+            "flow-7": {
+              "evidence_id": "1361bc8f4bdce171a65371b2016df43466928b18f7ead75d58239ff58b9360ac",
+              "log_digest": "6e1d2ce4984ca44751e9e6a8626b3674c228be463dd6fda07f2e16afcda20565",
+              "run_ref": "controller:20261202T232958Z-56862a85"
+            }
+          },
+          "pr": {
+            "fact_id": "d977458b60a01126ac9ada058ac9c34dce625842c3d37223310e7d8f83e73a72",
+            "head": "7fcef5c358b88a44def59df27be5542926e214a8",
+            "provenance": "workflow_gh",
+            "raw_sha256": "b1195590ac4e68e3d25374c79a26363086086e3fe4e3e3ef7b1bc2b8291102ae"
+          }
+        },
+        "trust": {
+          "review_verdicts": "orchestrator",
+          "functional_evidence": "orchestrator",
+          "pr_fact": "workflow_gh"
+        },
+        "evaluated_at": "2026-12-03T00:19:14Z",
+        "workflow_release": "2.29.3"
       }
     }
   }

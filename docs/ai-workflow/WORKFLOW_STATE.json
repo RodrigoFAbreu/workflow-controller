@@ -88102,6 +88102,1248 @@
         "evaluated_at": "2026-11-29T10:38:03Z",
         "workflow_release": "2.29.3"
       }
+    },
+    "workflow-controller-ft1": {
+      "work_item_type": "product",
+      "work_item_kind": "product",
+      "work_item_id": "workflow-controller-ft1",
+      "parent_work_item_id": null,
+      "plan_path": "docs/ai-workflow/CONTROLLER_FT1_PLAN.md",
+      "registry_path": "docs/ai-workflow/registry/workflow-controller-ft1-registry.json",
+      "mapping_path": "docs/ai-workflow/requirements/workflow-controller-ft1-mapping.json",
+      "governing_workflow_version": "2.2",
+      "phase": "MILESTONE_COMPLETE",
+      "plan_revision": 6,
+      "implementation_revision": 11,
+      "functional_review_round": null,
+      "base_commit": "530a9d841b424d553e9b926b1dcea0744f53b4dc",
+      "reviewed_implementation_head": "6aea39c19afcb5c48baf66eae117e2e0c1d0b33f",
+      "current_checkpoint_id": null,
+      "last_completed_checkpoint_id": "CP4",
+      "checkpoints": {
+        "CP1": {
+          "status": "COMPLETE",
+          "start_commit": "8edb39c799daf9e1926a5be850c569721c570a95"
+        },
+        "CP2": {
+          "status": "COMPLETE",
+          "start_commit": "8abc2532060b6f62fe62e3b0695091caec838685"
+        },
+        "CP3": {
+          "status": "COMPLETE",
+          "start_commit": "93443baf09cf809af738927317be22645373cb46"
+        },
+        "CP4": {
+          "status": "COMPLETE",
+          "start_commit": "1b2612f1a11cf900242ac38e68208e1ddb3569fe"
+        }
+      },
+      "current_bundle_id": "44a8835a6a37858a845539d50988f080889aedd44dac81b7ec2f113dfcdae0bf",
+      "plan_approval": {
+        "status": "CURRENT",
+        "basis": "POLICY_SATISFIED",
+        "reviewed_bundle_id": "44a8835a6a37858a845539d50988f080889aedd44dac81b7ec2f113dfcdae0bf",
+        "approved_review_content_id": "6f733d458d5cccb1dabdef64e08786577474e4615b5f9314a12723fd05150a7c",
+        "review_content_manifest": [
+          {
+            "path": "docs/ai-workflow/CONTROLLER_FT1_PLAN.md",
+            "exists": true,
+            "mode": "100644",
+            "blob": "8bd3909037298026fdb8c3092df2f23cc1bf6d17"
+          },
+          {
+            "path": "docs/ai-workflow/registry/workflow-controller-ft1-registry.json",
+            "exists": true,
+            "mode": "100644",
+            "blob": "b0f5cd5342f6ed225d9325c9007977d64dd586e1"
+          },
+          {
+            "path": "docs/ai-workflow/requirements/workflow-controller-ft1-mapping.json",
+            "exists": true,
+            "mode": "100644",
+            "blob": "2859d4530ab501ded11d90a17dc515819b184747"
+          }
+        ],
+        "reviewed_content_commit": null,
+        "legacy_evidence": null,
+        "user_confirmation": "policy:bae758b4f4ce132042f656ca8ff42d47634c2abae3b005efbb3aa2c9513e56a3",
+        "waived_guarantees": [],
+        "recorded_at": "2026-12-01T12:30:20Z",
+        "policy_evidence": {
+          "policy_digest": "bae758b4f4ce132042f656ca8ff42d47634c2abae3b005efbb3aa2c9513e56a3",
+          "policy_source": "default",
+          "file_digest": null,
+          "adopted_digest": null,
+          "adopted_at": null,
+          "requirements": [
+            {
+              "id": "gate_reachable",
+              "met": true,
+              "detail": "the approval gate is reachable"
+            },
+            {
+              "id": "verdict_approve_bound",
+              "met": true,
+              "detail": "the latest verdict is APPROVE and names the current bundle"
+            },
+            {
+              "id": "distinct_reviewer_models",
+              "met": true,
+              "detail": "families 'anthropic' and 'openai' differ"
+            },
+            {
+              "id": "review_evidence_audited",
+              "met": true,
+              "detail": "both stages carry the audit keys"
+            }
+          ],
+          "inputs": {
+            "review_content_id": "6f733d458d5cccb1dabdef64e08786577474e4615b5f9314a12723fd05150a7c",
+            "ledger": {
+              "local": {
+                "bundle_id": "44a8835a6a37858a845539d50988f080889aedd44dac81b7ec2f113dfcdae0bf",
+                "verdict": "APPROVE",
+                "round": 6,
+                "verdict_sha256": "c53ea01391deddeee6d6712aa4dc373b9216e1e888e002feb9fd09ef47692d4a",
+                "ledger_entry_sha256": "ff5c4dda31fb69addcfcdb4041a5a190b0697fb60207d2f2863d41086996dcd3",
+                "run_ref": "session:local .ai-review/workflow-controller-ft1/feedback/REVIEW_FEEDBACK.md",
+                "reviewer_model": "anthropic/claude-opus-5-5"
+              },
+              "manual": {
+                "bundle_id": "44a8835a6a37858a845539d50988f080889aedd44dac81b7ec2f113dfcdae0bf",
+                "verdict": "APPROVE",
+                "round": 6,
+                "verdict_sha256": "f6ca0adeb4da0f7796d7b9834b3d7ec242e3a4996b03f2e412dd4796353128fe",
+                "ledger_entry_sha256": "2728f382c067a1271ca31e51a72e243ef86090a74811ab567a2eb6557cc10074",
+                "run_ref": "codex:20261201T122605Z-6c82fe21",
+                "reviewer_model": "openai/gpt-6.1-sol"
+              }
+            },
+            "gate_status_digest": "208019226c6b1f204dc9cf40421b18bfb7dcdd87f3fee052ed0d7e6aa156165f"
+          },
+          "floor_digest": null,
+          "trust": {
+            "review_verdicts": "orchestrator"
+          },
+          "evaluated_at": "2026-12-01T12:30:20Z",
+          "workflow_release": "2.29.3"
+        }
+      },
+      "technical_approval": {
+        "status": "CURRENT",
+        "basis": "POLICY_SATISFIED",
+        "reviewed_bundle_id": "1406476290c7cc0fde7d80cf4e479b5976c1b2d1f3bede13810583eaf993647a",
+        "approved_review_content_id": "7fced0ace9719c68e6e467570c426b787cd5dd6f6828b15cc093dfcf5ef7d4cf",
+        "review_content_manifest": [
+          {
+            "path": "controller/cli.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "e00d5aeffbb3cdf8d96acee16249605e3a69197d"
+          },
+          {
+            "path": "controller/functional_review.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "8048eee6cca11ba452d5800eb3dfd44ba2877392"
+          },
+          {
+            "path": "controller/job.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "3e0cb9e7f46fc2c5e2bb9f24ccaf51caaafc513b"
+          },
+          {
+            "path": "controller/review.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "38b800e305f579109d5d5b875156dc1c469933c5"
+          },
+          {
+            "path": "controller/settings.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "6359462dc1fbb1939462e660edf0030a8c16c13e"
+          },
+          {
+            "path": "docs/ai-workflow/registry/workflow-controller-ft1-artifacts.json",
+            "exists": true,
+            "mode": "100644",
+            "blob": "36c0a277e6790097132e98f9579c678022922b10"
+          },
+          {
+            "path": "docs/common-problems.md",
+            "exists": true,
+            "mode": "100644",
+            "blob": "b04801fefe376b349dc26750d288962c192623d1"
+          },
+          {
+            "path": "docs/guide/automation.md",
+            "exists": true,
+            "mode": "100644",
+            "blob": "68d2f1babf88d2bbac3e7194ae80ceb24bac6192"
+          },
+          {
+            "path": "docs/guide/commands.md",
+            "exists": true,
+            "mode": "100644",
+            "blob": "5dd60fecc9fdc194fa2648bbf6464866ffda372b"
+          },
+          {
+            "path": "docs/guide/runtime.md",
+            "exists": true,
+            "mode": "100644",
+            "blob": "58badd99f97659c99eeacc594b7f38d5c5e1e1fd"
+          },
+          {
+            "path": "docs/guide/troubleshooting.md",
+            "exists": true,
+            "mode": "100644",
+            "blob": "ac1c817a980bc14cd348e0f399e278fa7ac7984b"
+          },
+          {
+            "path": "docs/run.md",
+            "exists": true,
+            "mode": "100644",
+            "blob": "b5090d756a5b658df2efb14fa0c7698929bb61f9"
+          },
+          {
+            "path": "tests/golden/generate_no_policy_lifecycle.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "5ba3ef8b326e48539bdb12d9448c38396203676c"
+          },
+          {
+            "path": "tests/golden/no_policy_lifecycle.json",
+            "exists": true,
+            "mode": "100644",
+            "blob": "824bccc92eabb020d33976e32d900178ec1472bc"
+          },
+          {
+            "path": "tests/harness_contract/codex/README.md",
+            "exists": true,
+            "mode": "100644",
+            "blob": "1ec7bc3932f232f8cbdffb4c199fa6f0cf0b8bb0"
+          },
+          {
+            "path": "tests/harness_contract/codex/state_entries.txt",
+            "exists": true,
+            "mode": "100644",
+            "blob": "fd8fcbe80fc2036f120a36c0caafd1f6cede2bbc"
+          },
+          {
+            "path": "tests/test_cli.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "a7837a7fc5b0cf19451271a97564e5bfec2bec9c"
+          },
+          {
+            "path": "tests/test_codex_sandbox.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "70103bbc7f91ad6c5d302bf40c3b9e231727482e"
+          },
+          {
+            "path": "tests/test_codex_worker_sandbox.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "2b36009e7ad00f0e8e3def2c3c4acbb44c608a31"
+          },
+          {
+            "path": "tests/test_functional_lifecycle.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "8e974c8def2546c43a9835e9156fc2c2c71f30b2"
+          },
+          {
+            "path": "tests/test_functional_review.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "141c0a3a79154c7670c3322be2dc74fb4e7a4607"
+          },
+          {
+            "path": "tests/test_notifications_wiring.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "89246b90d528b5173cd9025f61acaad45e5c84ff"
+          },
+          {
+            "path": "tests/test_protocol_job.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "0a72d282417f4240067f53bc515f8fcc9e286a40"
+          },
+          {
+            "path": "tests/test_review.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "905e5b91bf630c34424d6cdfc049b28a243aa7c3"
+          },
+          {
+            "path": "tests/test_settings.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "f9923607d0860d53b21b6d27e9b594166d133b15"
+          },
+          {
+            "path": "tests/test_trunk_preflight.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "3a102f21b28b6ae2b97e121bc9eaa39d9f339e50"
+          }
+        ],
+        "reviewed_content_commit": "6aea39c19afcb5c48baf66eae117e2e0c1d0b33f",
+        "legacy_evidence": null,
+        "user_confirmation": "policy:bae758b4f4ce132042f656ca8ff42d47634c2abae3b005efbb3aa2c9513e56a3",
+        "waived_guarantees": [],
+        "recorded_at": "2026-12-02T23:28:09Z",
+        "policy_evidence": {
+          "policy_digest": "bae758b4f4ce132042f656ca8ff42d47634c2abae3b005efbb3aa2c9513e56a3",
+          "policy_source": "default",
+          "file_digest": null,
+          "adopted_digest": null,
+          "adopted_at": null,
+          "requirements": [
+            {
+              "id": "gate_reachable",
+              "met": true,
+              "detail": "the approval gate is reachable"
+            },
+            {
+              "id": "verdict_approve_bound",
+              "met": true,
+              "detail": "the latest verdict is APPROVE and names the current bundle"
+            },
+            {
+              "id": "distinct_reviewer_models",
+              "met": true,
+              "detail": "families 'anthropic' and 'openai' differ"
+            },
+            {
+              "id": "review_evidence_audited",
+              "met": true,
+              "detail": "both stages carry the audit keys"
+            }
+          ],
+          "inputs": {
+            "review_content_id": "7fced0ace9719c68e6e467570c426b787cd5dd6f6828b15cc093dfcf5ef7d4cf",
+            "ledger": {
+              "local": {
+                "bundle_id": "1406476290c7cc0fde7d80cf4e479b5976c1b2d1f3bede13810583eaf993647a",
+                "verdict": "APPROVE",
+                "round": 11,
+                "verdict_sha256": "c0494ccad29b92ed8166efbcd6d8361ddbbaf26acb3fea123e7cdfc162a856be",
+                "ledger_entry_sha256": "7840764f63d8e46e60b2a27bfae8e3db2c501ae44615f74dee0027cd5c93cb6a",
+                "run_ref": "session:local .ai-review/workflow-controller-ft1/feedback/REVIEW_FEEDBACK.md",
+                "reviewer_model": "anthropic/claude-opus-5-5"
+              },
+              "manual": {
+                "bundle_id": "1406476290c7cc0fde7d80cf4e479b5976c1b2d1f3bede13810583eaf993647a",
+                "verdict": "APPROVE",
+                "round": 11,
+                "verdict_sha256": "33886ad2d96b233de3f328082cb9be67b8baa6dc06808d1651e8a17e6dc4eeca",
+                "ledger_entry_sha256": "f983fb1a23b3f6a3c2ca093e6b39fe196444093e1a1752b6b992d3b4dc17fe24",
+                "run_ref": "codex:20261202T232246Z-71f39c92",
+                "reviewer_model": "openai/gpt-6.1-sol"
+              }
+            },
+            "gate_status_digest": "208019226c6b1f204dc9cf40421b18bfb7dcdd87f3fee052ed0d7e6aa156165f"
+          },
+          "floor_digest": null,
+          "trust": {
+            "review_verdicts": "orchestrator"
+          },
+          "evaluated_at": "2026-12-02T23:28:09Z",
+          "workflow_release": "2.29.3"
+        }
+      },
+      "technical_review_block_pins": [],
+      "plan_review_stages": {
+        "review_content_id": "6f733d458d5cccb1dabdef64e08786577474e4615b5f9314a12723fd05150a7c",
+        "LOCAL_MODEL_PLAN_REVIEW": {
+          "bundle_id": "44a8835a6a37858a845539d50988f080889aedd44dac81b7ec2f113dfcdae0bf",
+          "verdict": "APPROVE",
+          "round": 6,
+          "completed_at": "2026-12-01T12:25:35Z",
+          "verdict_sha256": "c53ea01391deddeee6d6712aa4dc373b9216e1e888e002feb9fd09ef47692d4a",
+          "run_ref": "session:local .ai-review/workflow-controller-ft1/feedback/REVIEW_FEEDBACK.md",
+          "reviewer_model": "anthropic/claude-opus-5-5"
+        },
+        "MANUAL_EXTERNAL_PLAN_REVIEW": {
+          "bundle_id": "44a8835a6a37858a845539d50988f080889aedd44dac81b7ec2f113dfcdae0bf",
+          "verdict": "APPROVE",
+          "round": 6,
+          "completed_at": "2026-12-01T12:28:07Z",
+          "verdict_sha256": "f6ca0adeb4da0f7796d7b9834b3d7ec242e3a4996b03f2e412dd4796353128fe",
+          "run_ref": "codex:20261201T122605Z-6c82fe21",
+          "reviewer_model": "openai/gpt-6.1-sol"
+        }
+      },
+      "functional_acceptance_status": null,
+      "blocking_decisions": [],
+      "review_round_counts": {
+        "plan": {
+          "local": 6,
+          "external": 3
+        },
+        "implementation": {
+          "local": 11,
+          "external": 3
+        }
+      },
+      "state_revision": 70,
+      "last_transition": "2026-12-03T00:19:14Z",
+      "feedback_layout": "scoped",
+      "plan_review_binding": {
+        "status": "BOUND",
+        "at": "2026-12-01T12:24:09Z",
+        "consumed": {
+          "review_content_id": "91be027d502fe81b383f7027be6e65e23dabd3be290ed35f54b303d6720e7b05",
+          "plan_revision": 5,
+          "legacy": false
+        },
+        "published": {
+          "review_content_id": "6f733d458d5cccb1dabdef64e08786577474e4615b5f9314a12723fd05150a7c",
+          "plan_revision": 6
+        },
+        "bound": {
+          "review_content_id": "6f733d458d5cccb1dabdef64e08786577474e4615b5f9314a12723fd05150a7c",
+          "bundle_id": "44a8835a6a37858a845539d50988f080889aedd44dac81b7ec2f113dfcdae0bf",
+          "plan_revision": 6
+        }
+      },
+      "consumed_plan_review_content_ids": [
+        "39637c62a2c0ecedb1a4d5635b9b20447b726572ef4d3ae872b51f1a216309c7",
+        "76a10be1cd53dca6d9211061613a2f17e8d1fb7527ad3e1c83df46092e90bd4f",
+        "77648a6556577bd40525761b1a3fb386c089ed8639578e34509e842586e31b0d",
+        "832bb12e9b8e7ea984ed4861cf07985b5ed3ae84e52133c883d74aae94a0fe05",
+        "91be027d502fe81b383f7027be6e65e23dabd3be290ed35f54b303d6720e7b05"
+      ],
+      "optional_findings": {
+        "F-44c2a11437a4": {
+          "digest": "44c2a11437a4473b95a6203f986f75536af4bda196a0fc0b52e5abcd2c05b025",
+          "text": "O1: CP3 regenerates `tests/golden/no_policy_lifecycle.json`. `tests/golden/generate_no_policy_lifecycle.py`'s docstring records each settings change that moved the golden (\"And once by ... Nothing else moved.\"), so add the FT1 paragraph and the file to CP3's Files.",
+          "raised": [
+            {
+              "stage": "plan",
+              "role": "LOCAL_MODEL_PLAN_REVIEW",
+              "round": 1,
+              "review_content_id": "832bb12e9b8e7ea984ed4861cf07985b5ed3ae84e52133c883d74aae94a0fe05",
+              "verdict": "REVISE",
+              "at": "2026-11-29T12:58:03Z"
+            }
+          ]
+        },
+        "F-a643b95d8335": {
+          "digest": "a643b95d8335fdea37ae5ce814c0bbe1b4b6e2f4c7e6ce610e8638a9371072fa",
+          "text": "O2: D3 shares one `functional.timeout_seconds` deadline between all reruns, on top of the tester's own full deadline, under the lifecycle lock. Say how long a step can then take (up to twice the setting) in the runtime guide's row.",
+          "raised": [
+            {
+              "stage": "plan",
+              "role": "LOCAL_MODEL_PLAN_REVIEW",
+              "round": 1,
+              "review_content_id": "832bb12e9b8e7ea984ed4861cf07985b5ed3ae84e52133c883d74aae94a0fe05",
+              "verdict": "REVISE",
+              "at": "2026-11-29T12:58:03Z"
+            }
+          ]
+        },
+        "F-ad70107dfd51": {
+          "digest": "ad70107dfd51f742a01dd7f0dbc5c0bdac8127b7dcb9d3db305f103d1c7ce80a",
+          "text": "O1 (D9): the retry predicate \"an entry in neither `STARTUP_LOADED` nor the state set\" also matches names that `check_home` refuses as startup-loaded by prefix or suffix (`hooks.bak`, `x.toml`), because those are not members of `STARTUP_LOADED`. Define the predicate by the branch that raised, for example an evidence field that only the \"unexpected entry\" `_refuse` sets, so the implementer does not have to re-derive the classification.",
+          "raised": [
+            {
+              "stage": "plan",
+              "role": "LOCAL_MODEL_PLAN_REVIEW",
+              "round": 2,
+              "review_content_id": "77648a6556577bd40525761b1a3fb386c089ed8639578e34509e842586e31b0d",
+              "verdict": "REVISE",
+              "at": "2026-11-29T13:04:12Z"
+            }
+          ]
+        },
+        "F-c54ed9d2608f": {
+          "digest": "c54ed9d2608f339bc25a29c267469afd7fa669a499e5f5cd3c3a5da38492ca66",
+          "text": "O2 (CP3): in `_conclude_functional`, the state currency check (`protocol.next_action(..., expect_state_identity=...)`) runs between `complete_entries` and the recording loop. Say that the host rerun runs before that check. Then a Workflow state change during the rerun, which can take up to `functional.timeout_seconds`, ends at the existing `stale_decision` path and not at a `recording_refused` stop.",
+          "raised": [
+            {
+              "stage": "plan",
+              "role": "LOCAL_MODEL_PLAN_REVIEW",
+              "round": 2,
+              "review_content_id": "77648a6556577bd40525761b1a3fb386c089ed8639578e34509e842586e31b0d",
+              "verdict": "REVISE",
+              "at": "2026-11-29T13:04:12Z"
+            }
+          ]
+        },
+        "F-b15d69b07d66": {
+          "digest": "b15d69b07d66b4159cdbaa3a249c2fe20cf0b44c75cfab69995530c304308260",
+          "text": "O3 (D3): `HOST_RERUN_ENV` is called \"one named function\" but has a constant's name. Name it as a function (for example `host_rerun_env(...)`) or as a constant, so the pages and the tests point at the same thing.",
+          "raised": [
+            {
+              "stage": "plan",
+              "role": "LOCAL_MODEL_PLAN_REVIEW",
+              "round": 2,
+              "review_content_id": "77648a6556577bd40525761b1a3fb386c089ed8639578e34509e842586e31b0d",
+              "verdict": "REVISE",
+              "at": "2026-11-29T13:04:12Z"
+            }
+          ]
+        },
+        "F-36252ca2a80a": {
+          "digest": "36252ca2a80a0ba7ec74cffdfef29231a9990161e544aface1b69baf7b2580ef",
+          "text": "O1 (D3, CP2): `host_launcher()` is called \"the launcher `tools/run_tests.py` uses\", but `controller/` cannot import `tools/test_shards.py` (`UNSHARE_FLAGS`, `namespace_command`, `probe_namespace`), so the argv is a second copy. Also, a command wrapped in a refused `unshare` exits non-zero just like a failing command. D5 still fails closed, but the gate text cannot \"name the refusal\" unless something tells the two apart. Say that `host_rerun` probes the wrapped `true` once before the first command, as `probe_namespace` does, and records a failed probe as the refusal. Add a test that pins the Controller's flags equal to `tools/test_shards.UNSHARE_FLAGS`.",
+          "raised": [
+            {
+              "stage": "plan",
+              "role": "LOCAL_MODEL_PLAN_REVIEW",
+              "round": 3,
+              "review_content_id": "39637c62a2c0ecedb1a4d5635b9b20447b726572ef4d3ae872b51f1a216309c7",
+              "verdict": "APPROVE",
+              "at": "2026-11-29T13:09:37Z"
+            }
+          ]
+        },
+        "F-cce403c7e421": {
+          "digest": "cce403c7e421b990a51124309248c1f9667400faeb345afd1a83c25233cc06ea",
+          "text": "O2 (D9, CP1): `launch_review` already loops `for attempt in (1, 2)` for the header-mismatch retry. State that the home retry wraps one `selected.attempt(...)` call inside that loop. Also say whether it spends the header retry (it should not), whether it applies on attempt 2 as well, and that `on_spawn` is still passed on the retried call of attempt 1. The refusal comes from `check_home` in `_preflight`/`_codex_attempt`, before the `exec` spawn.",
+          "raised": [
+            {
+              "stage": "plan",
+              "role": "LOCAL_MODEL_PLAN_REVIEW",
+              "round": 3,
+              "review_content_id": "39637c62a2c0ecedb1a4d5635b9b20447b726572ef4d3ae872b51f1a216309c7",
+              "verdict": "APPROVE",
+              "at": "2026-11-29T13:09:37Z"
+            }
+          ]
+        },
+        "F-9607e4c9fcf4": {
+          "digest": "9607e4c9fcf4f16d3c0c6a69ce576ae2f68d8699f432a9c076eeac96e8276ff7",
+          "text": "**O1 — D3/CP2: document the namespace compatibility limit.** `tools/test_shards.py:2156` explicitly lists `tests.test_catalogue_determinism` as incompatible with a PID namespace. Unlike the existing runner’s selective wrapping, D3 wraps every command. Consequently, motivating flows such as CI2h Flow 2 can remain blocked on the host. Document this limitation alongside the isolation guarantees; the conditional acceptance rule remains sound because failed reruns still stop.",
+          "raised": [
+            {
+              "stage": "plan",
+              "role": "MANUAL_EXTERNAL_PLAN_REVIEW",
+              "round": 3,
+              "review_content_id": "39637c62a2c0ecedb1a4d5635b9b20447b726572ef4d3ae872b51f1a216309c7",
+              "verdict": "APPROVE",
+              "at": "2026-11-29T13:13:21Z"
+            }
+          ]
+        },
+        "F-4f2026ce4b91": {
+          "digest": "4f2026ce4b91e6f9ebac18071f5faf855576194d5c6ec568fa8c92ec284bb647",
+          "text": "**O2 — D3/CP3: clarify state-change precedence.** `review.snapshot_repository` includes non-ignored Workflow state files, so a state change during the rerun can also produce a breach report. Moving the rerun before the currency check alone does not establish CP3’s promised `stale_decision` outcome. Specify whether the currency check takes precedence over that report.",
+          "raised": [
+            {
+              "stage": "plan",
+              "role": "MANUAL_EXTERNAL_PLAN_REVIEW",
+              "round": 3,
+              "review_content_id": "39637c62a2c0ecedb1a4d5635b9b20447b726572ef4d3ae872b51f1a216309c7",
+              "verdict": "APPROVE",
+              "at": "2026-11-29T13:13:21Z"
+            }
+          ]
+        },
+        "F-fdea791dce1b": {
+          "digest": "fdea791dce1b0cb18addc12c7e6d08ccc259388b7b107b0fd699ebf7324a1c51",
+          "text": "**O1 — the mapping's R1 text is shorter than the plan's.** The plan's requirement map says R1's evidence is recorded once, \"bound to the head, the checklist blob and the log digest\"; `docs/ai-workflow/requirements/workflow-controller-ft1-mapping.json` R1 omits that clause. The checkpoint links agree and no check compares the text, so nothing breaks; aligning the text at the next plan edit would keep the two in step.",
+          "raised": [
+            {
+              "stage": "plan",
+              "role": "LOCAL_MODEL_PLAN_REVIEW",
+              "round": 4,
+              "review_content_id": "76a10be1cd53dca6d9211061613a2f17e8d1fb7527ad3e1c83df46092e90bd4f",
+              "verdict": "APPROVE",
+              "at": "2026-11-29T23:51:06Z"
+            }
+          ]
+        },
+        "F-f558b54c99f3": {
+          "digest": "f558b54c99f3129adce9986f219919230c222f541792c9a76806427930267b80",
+          "text": "**O2 — the external reviewer's rev 3 O2 still stands.** CP3 still says a Workflow state change during the rerun \"ends at the existing `stale_decision` path\", while `review.snapshot_repository` sees the state file too, so D3's after-snapshot could report a breach first. It is already recorded as an Optional finding of rev 3; the implementation (CP3 is committed) should state which one wins, and CP4's pages should match it.",
+          "raised": [
+            {
+              "stage": "plan",
+              "role": "LOCAL_MODEL_PLAN_REVIEW",
+              "round": 4,
+              "review_content_id": "76a10be1cd53dca6d9211061613a2f17e8d1fb7527ad3e1c83df46092e90bd4f",
+              "verdict": "APPROVE",
+              "at": "2026-11-29T23:51:06Z"
+            }
+          ]
+        },
+        "F-2d9ee1976c22": {
+          "digest": "2d9ee1976c22289b2ff59f0833c15c44dc733e8b4872aac2097d0a6812a79d68",
+          "text": "**O1 remains unresolved:** D3 wraps every command in a PID namespace, while `tools/test_shards.py` identifies namespace-incompatible modules. Document that these flows can remain blocked even on the host.",
+          "raised": [
+            {
+              "stage": "plan",
+              "role": "MANUAL_EXTERNAL_PLAN_REVIEW",
+              "round": 4,
+              "review_content_id": "76a10be1cd53dca6d9211061613a2f17e8d1fb7527ad3e1c83df46092e90bd4f",
+              "verdict": "APPROVE",
+              "at": "2026-11-29T23:52:35Z"
+            }
+          ]
+        },
+        "F-2a294e9b7363": {
+          "digest": "2a294e9b7363615f9aaaaf9007d1cb297fb33fecaa664af9707cb4b669a73c2f",
+          "text": "**O2 remains unresolved:** CP3 promises `stale_decision` for Workflow state changes during a rerun, but the repository snapshot detects those changes and the breach check runs first. Clarify the intended precedence.",
+          "raised": [
+            {
+              "stage": "plan",
+              "role": "MANUAL_EXTERNAL_PLAN_REVIEW",
+              "round": 4,
+              "review_content_id": "76a10be1cd53dca6d9211061613a2f17e8d1fb7527ad3e1c83df46092e90bd4f",
+              "verdict": "APPROVE",
+              "at": "2026-11-29T23:52:35Z"
+            }
+          ]
+        },
+        "F-788bb2b8ed28": {
+          "digest": "788bb2b8ed28ef12afba163e3fe940d82b9538c6506fac8120371029041d9e49",
+          "text": "**O1: one README paragraph becomes stale with the new digest.** The README's \"What was re-verified on 0.163.0\" paragraph says the state entries \"are still the 2026-10-15 measurements on 0.162.1 and were not repeated; their digests are unchanged\". Once `state_entries.txt` gains the lock line, its digest changes. CP1's added sentence beside the row covers the row. The implementer should also amend that paragraph, or have it point to the sentence, so the README does not contradict itself.",
+          "raised": [
+            {
+              "stage": "plan",
+              "role": "LOCAL_MODEL_PLAN_REVIEW",
+              "round": 6,
+              "review_content_id": "6f733d458d5cccb1dabdef64e08786577474e4615b5f9314a12723fd05150a7c",
+              "verdict": "APPROVE",
+              "at": "2026-12-01T12:25:35Z"
+            }
+          ]
+        },
+        "F-88b5ebedb512": {
+          "digest": "88b5ebedb512f0d4a21d911970e23744db5156de54fbe1ef9527b358ab4e8308",
+          "text": "Previous O2 is clarified in the automation guide, but CP3 still says Workflow state changes during a rerun reach `stale_decision`. Align CP3 with the documented precedence: snapshot-detected changes reach `isolation_breach`; other state changes reach the stale path.",
+          "raised": [
+            {
+              "stage": "plan",
+              "role": "MANUAL_EXTERNAL_PLAN_REVIEW",
+              "round": 6,
+              "review_content_id": "6f733d458d5cccb1dabdef64e08786577474e4615b5f9314a12723fd05150a7c",
+              "verdict": "APPROVE",
+              "at": "2026-12-01T12:28:07Z"
+            }
+          ]
+        },
+        "F-2accf64b0319": {
+          "digest": "2accf64b03192c97025af7b6747f71bca944e6fd61a7644546fc94ba8ab1e9d3",
+          "text": "**O1:** a clone kept after a host-rerun breach, and the per-flow `<flow>.host.log` files, stay under `host-rerun/<job id>/` forever. The tester's kept sandbox is swept when the item's next functional job starts (`sweep_kept`, \"at most one is kept per item\"). Consider the same sweep for the host-rerun area, writing an `ITEM` file as `build_sandbox` does, or say on the automation page that the operator removes it.",
+          "raised": [
+            {
+              "stage": "implementation",
+              "role": "LOCAL_MODEL_IMPLEMENTATION_REVIEW",
+              "round": 1,
+              "review_content_id": "7c615a90141675184a49fc4d32bc0d66872afd02637143a41462e8c55aee9968",
+              "verdict": "REVISE",
+              "at": "2026-12-01T12:44:38Z"
+            }
+          ]
+        },
+        "F-783b08881fc4": {
+          "digest": "783b08881fc465dca3c18de2845b94c2b04217f34b2df1bdd9ab42468002d936",
+          "text": "**O2:** `host_rerun_env` sets the ownership variable to the job id alone. Every other launcher (`child_environment`, `worker.launch`, `workflow_contract`, `model_discovery`) appends the job tag to an inherited one (`<inherited>:<tag>`), so an outer owner's (a test run's, an anchor's) descendant search still finds the processes. The PID namespace's `--kill-child` contains strays, so this is a consistency point rather than a leak. Consider appending to the Controller's own inherited tag.",
+          "raised": [
+            {
+              "stage": "implementation",
+              "role": "LOCAL_MODEL_IMPLEMENTATION_REVIEW",
+              "round": 1,
+              "review_content_id": "7c615a90141675184a49fc4d32bc0d66872afd02637143a41462e8c55aee9968",
+              "verdict": "REVISE",
+              "at": "2026-12-01T12:44:38Z"
+            }
+          ]
+        },
+        "F-5687090d20ae": {
+          "digest": "5687090d20aede3c0987259b8bc52a4ad66aa3909134125f666b07c51b92e346",
+          "text": "**O1:** The new \"Cleanup\" bullet in `docs/guide/automation.md` says \"After a breach the clone is kept, and its logs (`<flow>.host.log`) stay under `<runtime root>/host-rerun/<job id>/`\". That reads as if the logs stay only after a breach. `_remove_host_rerun` removes only `clone`, `origin.git` and `home`, so the `logs/` folder stays on every path. That is intended, because the `flows_not_runnable` stop text points at it. A wording such as \"The logs stay on every path, and after a breach the clone stays too\" would match the code.",
+          "raised": [
+            {
+              "stage": "implementation",
+              "role": "LOCAL_MODEL_IMPLEMENTATION_REVIEW",
+              "round": 2,
+              "review_content_id": "7d1df4bae587dcad2bc219ae083160c3bdfa1faf7b362eaf36c4d9503c9268c0",
+              "verdict": "APPROVE",
+              "at": "2026-12-01T12:50:12Z"
+            }
+          ]
+        },
+        "F-a5c4aaf3421f": {
+          "digest": "a5c4aaf3421fb05b19d7dab87a5032e579ab74cb92b515709ff27d52709f606f",
+          "text": "**O2:** `report[\"removed\"]` is now set in the `finally`, after the `return` value is built. The caller still sees it because the dict is shared. No `host_rerun` test asserts `report[\"removed\"] is True` on a normal path or `None` after a breach. The wiring tests fake the report. A one-line assertion in `test_the_clone_is_removed_on_every_path_except_a_breach` would pin the field the job record publishes.",
+          "raised": [
+            {
+              "stage": "implementation",
+              "role": "LOCAL_MODEL_IMPLEMENTATION_REVIEW",
+              "round": 2,
+              "review_content_id": "7d1df4bae587dcad2bc219ae083160c3bdfa1faf7b362eaf36c4d9503c9268c0",
+              "verdict": "APPROVE",
+              "at": "2026-12-01T12:50:12Z"
+            }
+          ]
+        },
+        "F-fc8920003e98": {
+          "digest": "fc8920003e982be8ccc39079ee803339c0e061696114290fdb8dcc4af37465e1",
+          "text": "**O1: A here-document whose body is in a fenced block still gives a false host pass.** ``Run `python3 -B - <<'EOF'` with the body below:`` followed by a fenced block holding the body gives `[\"python3 -B - <<'EOF'\"]`. The fenced block is removed before extraction, as D2 says, so the sentence has no span left and the new check passes it. `/bin/sh -c \"python3 -B - <<'EOF'\"` reads an empty here-document and exits 0, so the flow would be recorded `passed` with `rerun: \"host\"` without running its code. The only here-document flow in the `docs/ACTIVE_MILESTONE.md` history (`da2cb2b` flow 7) puts its body in inline spans, and it now correctly gives `[]`. No history flow with a fenced block is rerunnable (575 distinct flows checked). The code conforms to D2. Still, `host_command_body` could return `None` for a command that holds `<<`, because a here-document's body never sits in the span. That makes the flow \"a command is not rerunnable\".",
+          "raised": [
+            {
+              "stage": "implementation",
+              "role": "LOCAL_MODEL_IMPLEMENTATION_REVIEW",
+              "round": 7,
+              "review_content_id": "62ed1ac141cda716afae13e85c80cd883e5ed3a8a07d1ac48f1d2695c30fc0ee",
+              "verdict": "APPROVE",
+              "at": "2026-12-02T00:04:15Z"
+            }
+          ]
+        },
+        "F-42cbc89dff2f": {
+          "digest": "42cbc89dff2ff5cb2ff0c43acc05bd0d40013c3888e992106532c12ced392e96",
+          "text": "**O2: A command in a sentence that does not begin with `Run` is not run, and nothing says so.** ``Run `a`. Then run `b`.`` and ``Run `a`.\\nAlso run `b`.`` each give `['a']`. D2 takes only sentences that begin with `Run`, so this conforms to D2, and no rerunnable history flow has a lowercase `run` span. The `automation.md` \"Which commands.\" bullet could add one clause saying that a step written as \"then run `x`\" in its own sentence is not taken, so checklist writers start each step with `Run`.",
+          "raised": [
+            {
+              "stage": "implementation",
+              "role": "LOCAL_MODEL_IMPLEMENTATION_REVIEW",
+              "round": 7,
+              "review_content_id": "62ed1ac141cda716afae13e85c80cd883e5ed3a8a07d1ac48f1d2695c30fc0ee",
+              "verdict": "APPROVE",
+              "at": "2026-12-02T00:04:15Z"
+            }
+          ]
+        },
+        "F-27f7a95c2174": {
+          "digest": "27f7a95c21748c1500056d3f0caf0ef45dbff672e15cea2b38776feaa71e9b1c",
+          "text": "**O1 — The pairing-free `Expected:` region check runs after the parenthetical stripping, and that step pairs backticks.** `host_commands` (`controller/functional_review.py:2510-2520`) blanks parentheticals with `_PAREN_RE` before `_EXPECTED_REGION_RE.finditer`. `_PAREN_RE` pairs backticks, and so does the text a closing `)` ends. An `Expected:` inside a closed parenthetical is therefore gone before the region check runs. A `Run` step after the `)` is then extracted: ``Run `true`. (Expected: c) - Run `rm x` now.`` gives `['true', 'rm x']`. So does ``Run `true`. ( a `)` Expected: c ) - Run `rm x` now.``. The second input has a backtick-paired `)`, and read without pairing, `Expected:` sits outside the parenthesis. Both readings are defensible. A Markdown renderer pairs `` `)` `` as a code span, and the plan's D2 calls a parenthetical a note. Neither the plan nor the round-10 criterion (stray backticks) covers it, so this is not a defect of this item. The `docs/guide/automation.md` sentence \"an `Expected:` region found without pairing backticks\" is exact only on the text after the parentheses are removed. A cheap way to fail closed would run the region check on the text before the par",
+          "raised": [
+            {
+              "stage": "implementation",
+              "role": "LOCAL_MODEL_IMPLEMENTATION_REVIEW",
+              "round": 11,
+              "review_content_id": "7fced0ace9719c68e6e467570c426b787cd5dd6f6828b15cc093dfcf5ef7d4cf",
+              "verdict": "APPROVE",
+              "at": "2026-12-02T23:22:00Z"
+            }
+          ]
+        }
+      },
+      "amendment_history": [
+        {
+          "amendment_id": "0",
+          "requested_at": "2026-11-29T23:48:05Z",
+          "requested_from_phase": "IMPLEMENTING",
+          "reason": "the plan's artifact declaration omits the deliverable tests/test_protocol_job.py (FT1 CP3 edits it); add it as excluded at the plan stage and protected at the implementation stage, as for the other FT1 test files.",
+          "superseded_plan_revision": 3,
+          "superseded_plan_approval": {
+            "status": "CURRENT",
+            "basis": "POLICY_SATISFIED",
+            "reviewed_bundle_id": "5fc7a8eb439640810167c1e761e08a50fe01b79d5107c748489fff174db2a2eb",
+            "approved_review_content_id": "39637c62a2c0ecedb1a4d5635b9b20447b726572ef4d3ae872b51f1a216309c7",
+            "review_content_manifest": [
+              {
+                "path": "docs/ai-workflow/CONTROLLER_FT1_PLAN.md",
+                "exists": true,
+                "mode": "100644",
+                "blob": "16b2730aa15da20dba498ad1363f6e9672fef19f"
+              },
+              {
+                "path": "docs/ai-workflow/registry/workflow-controller-ft1-registry.json",
+                "exists": true,
+                "mode": "100644",
+                "blob": "920c755b5ec7b940f02e64b84e90259de8cfc7ba"
+              },
+              {
+                "path": "docs/ai-workflow/requirements/workflow-controller-ft1-mapping.json",
+                "exists": true,
+                "mode": "100644",
+                "blob": "2859d4530ab501ded11d90a17dc515819b184747"
+              }
+            ],
+            "reviewed_content_commit": null,
+            "legacy_evidence": null,
+            "user_confirmation": "policy:bae758b4f4ce132042f656ca8ff42d47634c2abae3b005efbb3aa2c9513e56a3",
+            "waived_guarantees": [],
+            "recorded_at": "2026-11-29T13:15:04Z",
+            "policy_evidence": {
+              "policy_digest": "bae758b4f4ce132042f656ca8ff42d47634c2abae3b005efbb3aa2c9513e56a3",
+              "policy_source": "default",
+              "file_digest": null,
+              "adopted_digest": null,
+              "adopted_at": null,
+              "requirements": [
+                {
+                  "id": "gate_reachable",
+                  "met": true,
+                  "detail": "the approval gate is reachable"
+                },
+                {
+                  "id": "verdict_approve_bound",
+                  "met": true,
+                  "detail": "the latest verdict is APPROVE and names the current bundle"
+                },
+                {
+                  "id": "distinct_reviewer_models",
+                  "met": true,
+                  "detail": "families 'anthropic' and 'openai' differ"
+                },
+                {
+                  "id": "review_evidence_audited",
+                  "met": true,
+                  "detail": "both stages carry the audit keys"
+                }
+              ],
+              "inputs": {
+                "review_content_id": "39637c62a2c0ecedb1a4d5635b9b20447b726572ef4d3ae872b51f1a216309c7",
+                "ledger": {
+                  "local": {
+                    "bundle_id": "5fc7a8eb439640810167c1e761e08a50fe01b79d5107c748489fff174db2a2eb",
+                    "verdict": "APPROVE",
+                    "round": 3,
+                    "verdict_sha256": "e9254845322e39d0b61cb56712f6634b755ac5b9b89eac4a95d65ba35e96f0b5",
+                    "ledger_entry_sha256": "56d1cfd198d382d3502e910867d228c4b8f1e42cacb4c1dc86f62d0e1a1c3ddf",
+                    "run_ref": "session:local .ai-review/workflow-controller-ft1/feedback/REVIEW_FEEDBACK.md",
+                    "reviewer_model": "anthropic/claude-opus-5-5"
+                  },
+                  "manual": {
+                    "bundle_id": "5fc7a8eb439640810167c1e761e08a50fe01b79d5107c748489fff174db2a2eb",
+                    "verdict": "APPROVE",
+                    "round": 3,
+                    "verdict_sha256": "b1c003fd2e725026b6514de8ecec783afe6787725401be824e76a783d79dec8f",
+                    "ledger_entry_sha256": "8c9cd0782881be65ed0cbf0d9443b09d7258374070f1075c84ba1c0dafeaf70f",
+                    "run_ref": "codex:20261129T131039Z-2e610cf3",
+                    "reviewer_model": "openai/gpt-6.1-sol"
+                  }
+                },
+                "gate_status_digest": "208019226c6b1f204dc9cf40421b18bfb7dcdd87f3fee052ed0d7e6aa156165f"
+              },
+              "floor_digest": null,
+              "trust": {
+                "review_verdicts": "orchestrator"
+              },
+              "evaluated_at": "2026-11-29T13:15:04Z",
+              "workflow_release": "2.29.3"
+            }
+          },
+          "checkpoints_snapshot": {
+            "CP1": {
+              "status": "COMPLETE",
+              "start_commit": "bb897677291d5cbbbae91d27881db7cdfd80986d"
+            },
+            "CP2": {
+              "status": "COMPLETE",
+              "start_commit": "8abc2532060b6f62fe62e3b0695091caec838685"
+            },
+            "CP3": {
+              "status": "COMPLETE",
+              "start_commit": "8b532bcaaed323216711a8f6cab2e1e6008ae225"
+            }
+          },
+          "pre_amendment_approval_commit": "bb897677291d5cbbbae91d27881db7cdfd80986d",
+          "resolved_at_plan_revision": 4,
+          "reconciliation_outcome": {
+            "CP1": "retained",
+            "CP2": "retained",
+            "CP3": "needs_revalidation",
+            "CP4": "retained"
+          },
+          "resolved_review_content_id": "76a10be1cd53dca6d9211061613a2f17e8d1fb7527ad3e1c83df46092e90bd4f"
+        },
+        {
+          "amendment_id": "1",
+          "requested_at": "2026-12-01T12:19:43Z",
+          "requested_from_phase": "SELF_REVIEWING_IMPLEMENTATION",
+          "reason": "FT1 CP1 adds auth.json.lock and .sqlite-maintenance.lock to CODEX_STATE_ENTRIES in controller/review.py, which tests.test_fake_codex_contract pins against tests/harness_contract/codex/state_entries.txt; declare that capture file as a deliverable (excluded at the plan stage, protected at the implementation stage), list it under CP1's Files and name tests.test_fake_codex_contract in CP1's Tests.",
+          "superseded_plan_revision": 4,
+          "superseded_plan_approval": {
+            "status": "CURRENT",
+            "basis": "POLICY_SATISFIED",
+            "reviewed_bundle_id": "0c48915ff00a0d575b037f341b166845433ac074f2ed5a064b414863ff122dc7",
+            "approved_review_content_id": "76a10be1cd53dca6d9211061613a2f17e8d1fb7527ad3e1c83df46092e90bd4f",
+            "review_content_manifest": [
+              {
+                "path": "docs/ai-workflow/CONTROLLER_FT1_PLAN.md",
+                "exists": true,
+                "mode": "100644",
+                "blob": "10d5e5e19ea69643e6bac3216bb718af9d2e067e"
+              },
+              {
+                "path": "docs/ai-workflow/registry/workflow-controller-ft1-registry.json",
+                "exists": true,
+                "mode": "100644",
+                "blob": "057897407bf120a0c1197cf55f8fb4a75b2ff3ca"
+              },
+              {
+                "path": "docs/ai-workflow/requirements/workflow-controller-ft1-mapping.json",
+                "exists": true,
+                "mode": "100644",
+                "blob": "2859d4530ab501ded11d90a17dc515819b184747"
+              }
+            ],
+            "reviewed_content_commit": null,
+            "legacy_evidence": null,
+            "user_confirmation": "policy:bae758b4f4ce132042f656ca8ff42d47634c2abae3b005efbb3aa2c9513e56a3",
+            "waived_guarantees": [],
+            "recorded_at": "2026-11-29T23:54:42Z",
+            "policy_evidence": {
+              "policy_digest": "bae758b4f4ce132042f656ca8ff42d47634c2abae3b005efbb3aa2c9513e56a3",
+              "policy_source": "default",
+              "file_digest": null,
+              "adopted_digest": null,
+              "adopted_at": null,
+              "requirements": [
+                {
+                  "id": "gate_reachable",
+                  "met": true,
+                  "detail": "the approval gate is reachable"
+                },
+                {
+                  "id": "verdict_approve_bound",
+                  "met": true,
+                  "detail": "the latest verdict is APPROVE and names the current bundle"
+                },
+                {
+                  "id": "distinct_reviewer_models",
+                  "met": true,
+                  "detail": "families 'anthropic' and 'openai' differ"
+                },
+                {
+                  "id": "review_evidence_audited",
+                  "met": true,
+                  "detail": "both stages carry the audit keys"
+                }
+              ],
+              "inputs": {
+                "review_content_id": "76a10be1cd53dca6d9211061613a2f17e8d1fb7527ad3e1c83df46092e90bd4f",
+                "ledger": {
+                  "local": {
+                    "bundle_id": "0c48915ff00a0d575b037f341b166845433ac074f2ed5a064b414863ff122dc7",
+                    "verdict": "APPROVE",
+                    "round": 4,
+                    "verdict_sha256": "762f2060c132b8705911d95b2ea0d1cd081616e7b31328fc9e35cb8194c89d23",
+                    "ledger_entry_sha256": "bd49b50a4888a4ddcea16ca499e2b26f071c9ab23465556da72e18c71b7c95d1",
+                    "run_ref": "session:local .ai-review/workflow-controller-ft1/feedback/REVIEW_FEEDBACK.md",
+                    "reviewer_model": "anthropic/claude-opus-5-5"
+                  },
+                  "manual": {
+                    "bundle_id": "0c48915ff00a0d575b037f341b166845433ac074f2ed5a064b414863ff122dc7",
+                    "verdict": "APPROVE",
+                    "round": 4,
+                    "verdict_sha256": "f760355551261cb9f6ee00a3f50c07b55843d0d708ed16579550a5bc048afe04",
+                    "ledger_entry_sha256": "8ab2caa969f6fd60a5eb91671d8746a591872057f3cd85515691c9d849a40bb9",
+                    "run_ref": "codex:20261129T235130Z-6db8a321",
+                    "reviewer_model": "openai/gpt-6.1-sol"
+                  }
+                },
+                "gate_status_digest": "208019226c6b1f204dc9cf40421b18bfb7dcdd87f3fee052ed0d7e6aa156165f"
+              },
+              "floor_digest": null,
+              "trust": {
+                "review_verdicts": "orchestrator"
+              },
+              "evaluated_at": "2026-11-29T23:54:42Z",
+              "workflow_release": "2.29.3"
+            }
+          },
+          "checkpoints_snapshot": {
+            "CP1": {
+              "status": "COMPLETE",
+              "start_commit": "bb897677291d5cbbbae91d27881db7cdfd80986d"
+            },
+            "CP2": {
+              "status": "COMPLETE",
+              "start_commit": "8abc2532060b6f62fe62e3b0695091caec838685"
+            },
+            "CP3": {
+              "status": "COMPLETE",
+              "start_commit": "93443baf09cf809af738927317be22645373cb46"
+            },
+            "CP4": {
+              "status": "COMPLETE",
+              "start_commit": "7601105d8139ccda0d10d6f9b19d24cbc3387608"
+            }
+          },
+          "pre_amendment_approval_commit": "93443baf09cf809af738927317be22645373cb46",
+          "resolved_at_plan_revision": 6,
+          "reconciliation_outcome": {
+            "CP1": "needs_revalidation",
+            "CP2": "retained",
+            "CP3": "retained",
+            "CP4": "needs_revalidation_dependency"
+          },
+          "resolved_review_content_id": "6f733d458d5cccb1dabdef64e08786577474e4615b5f9314a12723fd05150a7c"
+        }
+      ],
+      "amendment_base_commit": "2cbadf92f23f7ba93e06acd6276958dec025307e",
+      "implementation_review_stages": {
+        "review_content_id": "7fced0ace9719c68e6e467570c426b787cd5dd6f6828b15cc093dfcf5ef7d4cf",
+        "LOCAL_MODEL_IMPLEMENTATION_REVIEW": {
+          "bundle_id": "1406476290c7cc0fde7d80cf4e479b5976c1b2d1f3bede13810583eaf993647a",
+          "verdict": "APPROVE",
+          "round": 11,
+          "completed_at": "2026-12-02T23:22:00Z",
+          "verdict_sha256": "c0494ccad29b92ed8166efbcd6d8361ddbbaf26acb3fea123e7cdfc162a856be",
+          "run_ref": "session:local .ai-review/workflow-controller-ft1/feedback/REVIEW_FEEDBACK.md",
+          "reviewer_model": "anthropic/claude-opus-5-5"
+        },
+        "MANUAL_EXTERNAL_IMPLEMENTATION_REVIEW": {
+          "bundle_id": "1406476290c7cc0fde7d80cf4e479b5976c1b2d1f3bede13810583eaf993647a",
+          "verdict": "APPROVE",
+          "round": 11,
+          "completed_at": "2026-12-02T23:26:25Z",
+          "verdict_sha256": "33886ad2d96b233de3f328082cb9be67b8baa6dc06808d1651e8a17e6dc4eeca",
+          "run_ref": "codex:20261202T232246Z-71f39c92",
+          "reviewer_model": "openai/gpt-6.1-sol"
+        }
+      },
+      "gate_evidence": {
+        "functional": {
+          "flow-1": {
+            "flow_id": "flow-1",
+            "status": "passed",
+            "head": "7fcef5c358b88a44def59df27be5542926e214a8",
+            "ran_at": "2026-12-02T23:35:35Z",
+            "summary": {
+              "checklist_blob": "e17da3a0c1c4daf8dd062cb75e437b465ccb9e22",
+              "text": "tests.test_functional_review: # Test run: PASS, rc=0 (191 tests). Note: namespace: none (unshare refused), the run did not need isolation evidence."
+            },
+            "log_digest": "ee2a127344345013512fcc1cf23c45983aa98bc5a9c9c5d8b90e27454012e6ae",
+            "run_ref": "controller:20261202T232958Z-56862a85",
+            "reporter": "workflow-controller 1.32.0",
+            "identity": "7fced0ace9719c68e6e467570c426b787cd5dd6f6828b15cc093dfcf5ef7d4cf",
+            "recorded_at": "2026-12-02T23:35:35Z"
+          },
+          "flow-2": {
+            "flow_id": "flow-2",
+            "status": "passed",
+            "head": "7fcef5c358b88a44def59df27be5542926e214a8",
+            "ran_at": "2026-12-02T23:51:20Z",
+            "summary": {
+              "checklist_blob": "e17da3a0c1c4daf8dd062cb75e437b465ccb9e22",
+              "text": "host rerun (manual): python3 -B tools/run_tests.py tests.test_settings tests.test_cli tests.test_trunk_preflight tests.test_notifications_wiring tests.test_protocol_job on the host checkout: # Test run: PASS, rc=0 (512 tests)."
+            },
+            "log_digest": "ddcc24f99c02dc4143dc28b9119a6bc169540db7468d0fe5a1648e13aaab799a",
+            "run_ref": "manual:host-rerun-2026-12-02",
+            "reporter": "manual host rerun (orchestrating session)",
+            "identity": "7fced0ace9719c68e6e467570c426b787cd5dd6f6828b15cc093dfcf5ef7d4cf",
+            "recorded_at": "2026-12-02T23:51:20Z"
+          },
+          "flow-3": {
+            "flow_id": "flow-3",
+            "status": "passed",
+            "head": "7fcef5c358b88a44def59df27be5542926e214a8",
+            "ran_at": "2026-12-02T23:51:20Z",
+            "summary": {
+              "checklist_blob": "e17da3a0c1c4daf8dd062cb75e437b465ccb9e22",
+              "text": "host rerun (manual): python3 -B tools/run_tests.py (flow 3 modules) in a host git clone of the head outside the home tree: # Test run: PASS, rc=0 (371 tests). Run in the real checkout under /home/rodrigo the 3 allowed tests.test_fake_codex_contract cases fail only because /home/rodrigo/.codex/config.toml is an ancestor project layer of the fake Codex; the clean clone has none."
+            },
+            "log_digest": "c9336242f270364951638ef56347daabcaa55afeca99f50292a834c92c6fafbf",
+            "run_ref": "manual:host-rerun-2026-12-02",
+            "reporter": "manual host rerun (orchestrating session)",
+            "identity": "7fced0ace9719c68e6e467570c426b787cd5dd6f6828b15cc093dfcf5ef7d4cf",
+            "recorded_at": "2026-12-02T23:51:20Z"
+          },
+          "flow-4": {
+            "flow_id": "flow-4",
+            "status": "passed",
+            "head": "7fcef5c358b88a44def59df27be5542926e214a8",
+            "ran_at": "2026-12-02T23:51:20Z",
+            "summary": {
+              "checklist_blob": "e17da3a0c1c4daf8dd062cb75e437b465ccb9e22",
+              "text": "host rerun (manual): golden generate_no_policy_lifecycle.py --check rc=0; python3 -B tools/run_tests.py tests.test_functional_lifecycle tests.test_test_shards tests.test_scenarios on the host: # Test run: PASS, rc=0."
+            },
+            "log_digest": "82b65109e1e50d4a5e8464514db8e8a50517d8725abe46b866c95f3cbe8c8e63",
+            "run_ref": "manual:host-rerun-2026-12-02",
+            "reporter": "manual host rerun (orchestrating session)",
+            "identity": "7fced0ace9719c68e6e467570c426b787cd5dd6f6828b15cc093dfcf5ef7d4cf",
+            "recorded_at": "2026-12-02T23:51:20Z"
+          },
+          "flow-5": {
+            "flow_id": "flow-5",
+            "status": "passed",
+            "head": "7fcef5c358b88a44def59df27be5542926e214a8",
+            "ran_at": "2026-12-02T23:35:36Z",
+            "summary": {
+              "checklist_blob": "e17da3a0c1c4daf8dd062cb75e437b465ccb9e22",
+              "text": "tests.test_package_structure, test_write_containment, test_fake_claude_contract: # Test run: PASS, rc=0 (267 tests); OrphanWatchdogTest passed."
+            },
+            "log_digest": "94949815813d6984a45fd9ea74df91d6a3bae7f5faafa20b97c114b261447a24",
+            "run_ref": "controller:20261202T232958Z-56862a85",
+            "reporter": "workflow-controller 1.32.0",
+            "identity": "7fced0ace9719c68e6e467570c426b787cd5dd6f6828b15cc093dfcf5ef7d4cf",
+            "recorded_at": "2026-12-02T23:35:36Z"
+          },
+          "flow-6": {
+            "flow_id": "flow-6",
+            "status": "passed",
+            "head": "7fcef5c358b88a44def59df27be5542926e214a8",
+            "ran_at": "2026-12-02T23:35:37Z",
+            "summary": {
+              "checklist_blob": "e17da3a0c1c4daf8dd062cb75e437b465ccb9e22",
+              "text": "Read the docs: automation.md section states commands read, exit-status judge (not Expected), trust, isolation limits, failed rerun, placement/stale-state handling, lane_blocked notice; runtime.md row default true plus twice-timeout note and generation 18; common-problems has the stop and auth.json.lock/.sqlite-maintenance.lock entry; ft1 item page records the two owner points and the watchdog outside the repo."
+            },
+            "log_digest": "3e7fe74d17759588c1d1fc1fbc5c96b6a637384cf76b037e0976f0d8bc1750f2",
+            "run_ref": "controller:20261202T232958Z-56862a85",
+            "reporter": "workflow-controller 1.32.0",
+            "identity": "7fced0ace9719c68e6e467570c426b787cd5dd6f6828b15cc093dfcf5ef7d4cf",
+            "recorded_at": "2026-12-02T23:35:37Z"
+          },
+          "flow-7": {
+            "flow_id": "flow-7",
+            "status": "passed",
+            "head": "7fcef5c358b88a44def59df27be5542926e214a8",
+            "ran_at": "2026-12-02T23:35:37Z",
+            "summary": {
+              "checklist_blob": "e17da3a0c1c4daf8dd062cb75e437b465ccb9e22",
+              "text": "check_docs rc=0; test_docs + test_plan_document_consistency PASS rc=0; backlog check rc=0; preflight-accept ok:true rc=0."
+            },
+            "log_digest": "6e1d2ce4984ca44751e9e6a8626b3674c228be463dd6fda07f2e16afcda20565",
+            "run_ref": "controller:20261202T232958Z-56862a85",
+            "reporter": "workflow-controller 1.32.0",
+            "identity": "7fced0ace9719c68e6e467570c426b787cd5dd6f6828b15cc093dfcf5ef7d4cf",
+            "recorded_at": "2026-12-02T23:35:37Z"
+          }
+        },
+        "pr": {
+          "pr": {
+            "number": 394,
+            "url": "https://github.com/RodrigoFAbreu/workflow-controller/pull/394"
+          },
+          "state": "open",
+          "head": "7fcef5c358b88a44def59df27be5542926e214a8",
+          "review_decision": null,
+          "reviewed_head": null,
+          "checks": {
+            "state": "success",
+            "failing": []
+          },
+          "review_id": null,
+          "findings": null,
+          "identity_at_head": "7fced0ace9719c68e6e467570c426b787cd5dd6f6828b15cc093dfcf5ef7d4cf",
+          "observed_at": "2026-12-03T00:19:14Z",
+          "ingest_seq": 2,
+          "repository": "RodrigoFAbreu/workflow-controller",
+          "queried_commit": "6aea39c19afcb5c48baf66eae117e2e0c1d0b33f",
+          "provenance": {
+            "source": "workflow_gh",
+            "fetched_by": {
+              "name": "workflow-gh",
+              "version": "pr-list-v1"
+            },
+            "fetched_at": "2026-12-03T00:19:14Z",
+            "raw_sha256": "b1195590ac4e68e3d25374c79a26363086086e3fe4e3e3ef7b1bc2b8291102ae",
+            "run_ref": null,
+            "gh_path": "/usr/bin/gh",
+            "gh_sha256": "978350509c2883379c95475668f0173a838512fa57d52a0dde4a0579be7c1cbb"
+          },
+          "fact_id": "d977458b60a01126ac9ada058ac9c34dce625842c3d37223310e7d8f83e73a72"
+        },
+        "pr_reported": null,
+        "pr_keys": {
+          "reopened_for": [],
+          "applied": [],
+          "ingest_seq": 2
+        }
+      },
+      "acceptance_satisfaction": {
+        "policy_digest": "bae758b4f4ce132042f656ca8ff42d47634c2abae3b005efbb3aa2c9513e56a3",
+        "policy_source": "default",
+        "file_digest": null,
+        "adopted_digest": null,
+        "floor_digest": null,
+        "requirements": [
+          {
+            "id": "checkpoints_complete",
+            "met": true,
+            "detail": "every checkpoint of the item's own registry is COMPLETE"
+          },
+          {
+            "id": "technical_approval_current",
+            "met": true,
+            "detail": "the technical approval is CURRENT for the content now"
+          },
+          {
+            "id": "functional_flows_passed",
+            "met": true,
+            "detail": "flows ['flow-1', 'flow-2', 'flow-3', 'flow-4', 'flow-5', 'flow-6', 'flow-7'] passed at the approved content"
+          },
+          {
+            "id": "pr_fact_current",
+            "met": true,
+            "detail": "workflow_gh fact for PR #394 at 7fcef5c358b88a44def59df27be5542926e214a8 is current"
+          },
+          {
+            "id": "no_standing_pr_objection",
+            "met": true,
+            "detail": "no CHANGES_REQUESTED decision and no failed check"
+          },
+          {
+            "id": "ci_green",
+            "met": true,
+            "detail": "checks are 'success'"
+          }
+        ],
+        "inputs": {
+          "anchor_commit": "6aea39c19afcb5c48baf66eae117e2e0c1d0b33f",
+          "anchor_identity": "7fced0ace9719c68e6e467570c426b787cd5dd6f6828b15cc093dfcf5ef7d4cf",
+          "technical_approval": {
+            "basis": "POLICY_SATISFIED",
+            "approved_review_content_id": "7fced0ace9719c68e6e467570c426b787cd5dd6f6828b15cc093dfcf5ef7d4cf",
+            "recorded_at": "2026-12-02T23:28:09Z"
+          },
+          "functional": {
+            "flow-1": {
+              "evidence_id": "895bd88a7b90de54a25097a7f258920919dee708e06cf99fe81aa9451a8071c0",
+              "log_digest": "ee2a127344345013512fcc1cf23c45983aa98bc5a9c9c5d8b90e27454012e6ae",
+              "run_ref": "controller:20261202T232958Z-56862a85"
+            },
+            "flow-2": {
+              "evidence_id": "e2e6e16445a1bd9b924140096932523d718a010eba1fb9dd359d2e9bf294be33",
+              "log_digest": "ddcc24f99c02dc4143dc28b9119a6bc169540db7468d0fe5a1648e13aaab799a",
+              "run_ref": "manual:host-rerun-2026-12-02"
+            },
+            "flow-3": {
+              "evidence_id": "69c737b6b58310e1d02e424c1dbbc8432245dd73c602eecefc4256f12aa843d6",
+              "log_digest": "c9336242f270364951638ef56347daabcaa55afeca99f50292a834c92c6fafbf",
+              "run_ref": "manual:host-rerun-2026-12-02"
+            },
+            "flow-4": {
+              "evidence_id": "f0dda3b5d905598953dcaf9f26993cd329a0e43aa4a121fac60452b425ba6e0e",
+              "log_digest": "82b65109e1e50d4a5e8464514db8e8a50517d8725abe46b866c95f3cbe8c8e63",
+              "run_ref": "manual:host-rerun-2026-12-02"
+            },
+            "flow-5": {
+              "evidence_id": "823fa106836417e2cb4da1ed028ac482132281943a7f2af6631d3b1048891f82",
+              "log_digest": "94949815813d6984a45fd9ea74df91d6a3bae7f5faafa20b97c114b261447a24",
+              "run_ref": "controller:20261202T232958Z-56862a85"
+            },
+            "flow-6": {
+              "evidence_id": "4f401b84f7f66b2cb9a21f4383130f7b7340f28c53cec954043b77398138925e",
+              "log_digest": "3e7fe74d17759588c1d1fc1fbc5c96b6a637384cf76b037e0976f0d8bc1750f2",
+              "run_ref": "controller:20261202T232958Z-56862a85"
+            },
+            "flow-7": {
+              "evidence_id": "1361bc8f4bdce171a65371b2016df43466928b18f7ead75d58239ff58b9360ac",
+              "log_digest": "6e1d2ce4984ca44751e9e6a8626b3674c228be463dd6fda07f2e16afcda20565",
+              "run_ref": "controller:20261202T232958Z-56862a85"
+            }
+          },
+          "pr": {
+            "fact_id": "d977458b60a01126ac9ada058ac9c34dce625842c3d37223310e7d8f83e73a72",
+            "head": "7fcef5c358b88a44def59df27be5542926e214a8",
+            "provenance": "workflow_gh",
+            "raw_sha256": "b1195590ac4e68e3d25374c79a26363086086e3fe4e3e3ef7b1bc2b8291102ae"
+          }
+        },
+        "trust": {
+          "review_verdicts": "orchestrator",
+          "functional_evidence": "orchestrator",
+          "pr_fact": "workflow_gh"
+        },
+        "evaluated_at": "2026-12-03T00:19:14Z",
+        "workflow_release": "2.29.3"
+      }
     }
   }
 }

@@ -685,9 +685,10 @@ if __name__ == "__main__":
 # ``RESULTS.json`` (the sandbox is CP3's, the enforcement CP2's).
 # ---------------------------------------------------------------------------
 
+import dataclasses  # noqa: E402
 import io  # noqa: E402
 
-from controller import functional_review, review, routing, usage  # noqa: E402
+from controller import anchor, functional_review, review, routing, usage  # noqa: E402
 from controller import runtime as controller_runtime  # noqa: E402
 from tests import test_protocol_lifecycle as lifecycle  # noqa: E402
 
@@ -922,7 +923,7 @@ class OutcomesFailureTest(_TesterCase):
         gate = record["human_gate_pending"]["what_is_required"]
         self.assertIn("flow-1", gate)
         self.assertIn("*.egg-info/", gate)  # the writable-location patterns the sandbox refused
-        self.assertEqual([e.event_type for e in job.derive_job_event(record)], ["review_wait"])
+        self.assertEqual([e.event_type for e in job.derive_job_event(record)], ["lane_blocked"])  # FT1 D8
         # Nothing is launched next, and the run does not count towards the bound.
         self.assertEqual(life.row(), "38i")
         self.assertEqual(review_rounds.functional_rounds(life.tester_records(), str(life.root), lifecycle.WID), 0)
@@ -1215,6 +1216,118 @@ class TheFaultStopsRecordTest(_TheFaultStopsHelpers, _TesterCase):
         self.assertEqual(record["status"], job.STATUS_FINISHED)
         self.assertEqual(life.reservations(), {})
         self.assertEqual(record["usage"]["accounting"], "done")
+
+
+class HostRerunWiringTest(unittest.TestCase):
+    """workflow-controller-ft1 CP3 (D3-D7): ``_conclude_functional`` calls ``host_rerun`` once, before the state
+    currency check, only for a failed ``environment`` entry and only when ``functional.host_rerun`` is on. The rerun
+    itself is replaced by a recorder (``tests.test_functional_review`` covers it). It lives here, not in
+    ``tests.test_functional_lifecycle``: a pull request runs that module only as its four ``scenario-functional-*``
+    copies (``tools/test_shards.py`` ``CI_PLACEMENT``), so a class added there would never run in CI."""
+
+    def life(self, plan, flows: int = 2, host_rerun: bool | None = True) -> TesterLifecycle:
+        life = TesterLifecycle(self, flows=flows)
+        life.to_38e()
+        life.plan = plan
+        if host_rerun is not None:
+            life.functional = dict(life.functional, host_rerun=host_rerun)
+        return life
+
+    def stepping(self, life: TesterLifecycle, rerun):
+        """One step with ``host_rerun`` replaced by ``rerun(entries, kwargs) -> (entries, report)``; returns the
+        record, the calls (``kwargs`` and the order marker) and the order in which the rerun and the currency
+        check ran."""
+        calls: list[dict] = []
+        order: list[str] = []
+        real_next_action = protocol.next_action
+
+        def fake_rerun(candidate, flows, entries, **kwargs):
+            order.append("rerun")
+            calls.append(kwargs)
+            return rerun(list(entries), kwargs)
+
+        def watching_next_action(*args, **kwargs):
+            order.append("currency")
+            return real_next_action(*args, **kwargs)
+
+        with mock.patch.object(functional_review, "host_rerun", fake_rerun), \
+                mock.patch.object(protocol, "next_action", watching_next_action):
+            record = life.step()
+        return record, calls, order
+
+    @staticmethod
+    def passes(entries, kwargs):
+        return [dataclasses.replace(e, status="passed", reason=None, summary="host rerun: `true` exit 0",
+                                    rerun="host") if e.reason == "environment" else e for e in entries], {
+            "flows": [{"flow_id": e.flow_id, "rerun": True, "passed": True, "commands": [], "log": "x"}
+                      for e in entries], "removed": True, "breach": [], "unavailable": None}
+
+    def test_a_passing_rerun_is_recorded_once_per_flow_before_the_currency_check(self) -> None:
+        life = self.life([("flow-1", "failed", "environment"), ("flow-2", "passed", None)])
+        record, calls, order = self.stepping(life, self.passes)
+        self.assertEqual((record["status"], record["functional"]["outcome"]), (job.STATUS_FINISHED, "recorded"))
+        self.assertEqual(record["functional"]["recorded"], ["flow-1", "flow-2"])
+        self.assertEqual(order.count("rerun"), 1)
+        self.assertEqual(order[order.index("rerun") + 1], "currency")  # the currency check follows the rerun at once
+        self.assertEqual(len(calls), 1)
+        self.assertIs(calls[0]["run"], review.run_bounded)
+        self.assertIs(calls[0]["snapshot"], review.snapshot_repository)
+        self.assertEqual(calls[0]["ownership_var"], anchor.OWNERSHIP_VAR)
+        self.assertTrue(calls[0]["ownership_tag"])
+        self.assertEqual(calls[0]["timeout_seconds"], 600)
+        stored = life.evidence()
+        self.assertEqual(sorted(stored), ["flow-1", "flow-2"])
+        self.assertEqual({e["status"] for e in stored.values()}, {"passed"})
+        self.assertEqual(record["functional"]["host_rerun"]["enabled"], True)
+        self.assertFalse(life.findings_path().exists())
+
+    def test_a_failed_rerun_stops_at_flows_not_runnable_naming_the_command_the_status_and_the_log(self) -> None:
+        def fails(entries, kwargs):
+            return entries, {"flows": [{"flow_id": "flow-1", "rerun": True, "passed": False, "log": "/r/flow-1.host.log",
+                                        "commands": [{"command": "false", "status": 3, "timed_out": False}]},
+                                       {"flow_id": "flow-2", "rerun": False, "passed": False, "reason": "no command"}],
+                             "removed": True, "breach": [], "unavailable": None}
+        life = self.life([("flow-1", "failed", "environment"), ("flow-2", "failed", "environment")])
+        record, calls, _order = self.stepping(life, fails)
+        self.assertEqual((record["status"], record["functional"]["gate"]), (job.STATUS_GATE_BLOCKED, "flows_not_runnable"))
+        said = record["human_gate_pending"]["what_is_required"]
+        for part in ("`false` exit 3", "/r/flow-1.host.log", "flow-2 was not rerun (no command)", "functional.host_rerun"):
+            self.assertIn(part, said)
+        self.assertEqual(sorted(life.evidence()), ["flow-1", "flow-2"])
+        self.assertEqual({e["status"] for e in life.evidence().values()}, {"failed"})
+        self.assertEqual([e.event_type for e in job.derive_job_event(record)], ["lane_blocked"])
+
+    def test_the_setting_off_and_an_old_caller_without_the_key_do_not_rerun(self) -> None:
+        for host_rerun in (False, None):
+            with self.subTest(host_rerun=host_rerun):
+                life = self.life([("flow-1", "failed", "environment")], flows=1, host_rerun=host_rerun)
+                record, calls, _order = self.stepping(life, self.passes)
+                self.assertEqual(calls, [])
+                self.assertEqual((record["status"], record["functional"]["gate"]),
+                                 (job.STATUS_GATE_BLOCKED, "flows_not_runnable"))
+                self.assertEqual(record["functional"]["host_rerun"], {"enabled": False})
+                self.assertIn("The host rerun did not run", record["human_gate_pending"]["what_is_required"])
+
+    def test_a_breach_of_the_real_repository_is_an_isolation_breach_with_nothing_recorded(self) -> None:
+        def breach(entries, kwargs):
+            return entries, {"flows": [], "removed": None, "breach": ["file:README.md"], "unavailable": None,
+                             "kept": "/r/host-rerun/x"}
+        life = self.life([("flow-1", "failed", "environment")], flows=1)
+        record, _calls, _order = self.stepping(life, breach)
+        self.assertEqual((record["status"], record["functional"]["gate"]), (job.STATUS_GATE_BLOCKED, "isolation_breach"))
+        self.assertEqual(life.evidence(), {})
+        said = record["human_gate_pending"]["what_is_required"]
+        self.assertIn("file:README.md", said)
+        self.assertIn("/r/host-rerun/x", said)
+        self.assertEqual([e.event_type for e in job.derive_job_event(record)], ["user_gate"])
+
+    def test_a_defect_flow_is_never_rerun_and_still_ends_in_findings(self) -> None:
+        life = self.life([("flow-1", "failed", "defect")], flows=1)
+        record, calls, _order = self.stepping(life, self.passes)
+        self.assertEqual(calls, [])
+        self.assertEqual(record["functional"]["outcome"], "findings")
+        self.assertTrue(life.findings_path().is_file())
+        self.assertEqual(record["functional"]["host_rerun"], {"enabled": True})
 
 
 class TheRowThirtySevenNoteTest(unittest.TestCase):

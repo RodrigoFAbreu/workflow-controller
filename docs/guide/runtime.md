@@ -267,6 +267,7 @@ file is never an error: every setting then takes its built-in default.
 | `reviewer.binary` | string or `null` | `null` (built-in `codex`) | a name or path, 1 to 1024 characters | none |
 | `functional.automated` | boolean | `true` | `true` or `false` | none |
 | `functional.timeout_seconds` | integer | `3600` | 60 to 86400 | none |
+| `functional.host_rerun` | boolean | `true` | `true` or `false` | none |
 | `review.mode` | string | `auto` | `auto`, `cross-model`, `single-provider`, `manual` | `--review-mode` |
 | `reviewer.same_provider_model` | string or `null` | `null` (built-in `claude-opus-5-5`) | 1 to 128 characters | none |
 | `reviewer.same_provider_effort` | string or `null` | `null` (built-in `high`) | 1 to 32 characters | none |
@@ -300,7 +301,11 @@ acceptance gate. `functional.automated: false` keeps the stop at row 38e for eve
 machine, as before 1.18.0 (a person tests and records the evidence); `true` lets the Controller run
 the functional tester ([The automated functional review](automation.md#protocol-mode-workflow-27-and-later)).
 `functional.timeout_seconds` bounds one tester run; flows left unfinished at the bound are recorded as
-not run (`timeout`).
+not run (`timeout`). `functional.host_rerun` (the FT1 release) lets the Controller rerun, on the host, a flow
+the tester failed for an `environment` reason; `false` restores the stop at `flows_not_runnable` as it was
+([the host rerun](automation.md#the-host-rerun-of-environment-failed-flows)). A step with the rerun on can take
+up to twice `functional.timeout_seconds`: the tester's own deadline, then the rerun's shared deadline, both
+under the lifecycle lock.
 
 The sixteen `usage` rows (1.8.0) are the usage budget. The Controller
 reads the Claude five-hour and weekly windows from its own workers'
@@ -636,6 +641,10 @@ The release that adds the `functional` rows is table generation 13: it adds `fun
 `functional.timeout_seconds` to a file filled by an earlier release, and the routing role
 `functional-tester`, and moves nothing else. An older Controller sharing the file afterwards warns
 about the two unknown keys, ignores them, and its `settings clean` refuses.
+
+The release that adds `functional.host_rerun` is table generation 18: it adds the row to a file filled by an
+earlier release, as `true`, and moves nothing else. An older Controller sharing the file afterwards warns about the
+unknown key, ignores it, and its `settings clean` refuses.
 
 The release that adds `reviewer.brief` is table generation 14: it adds the row to a file filled by an earlier release,
 unset (`null`), and moves nothing else. An older Controller sharing the file afterwards warns about the unknown key,

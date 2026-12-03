@@ -245,6 +245,20 @@ class NoPolicyGoldenMergeRowsTest(unittest.TestCase):
 
         strip_models(data)
         self.assertGreater(models_rows["count"], 0)
+        # ft1 CP3 added only the ``functional.host_rerun`` row to each job's ``controller_settings`` values and sources.
+        host_rows = {"count": 0}
+
+        def strip_host(node: object) -> None:
+            if isinstance(node, dict):
+                host_rows["count"] += node.pop("functional.host_rerun", None) is not None
+                for value in node.values():
+                    strip_host(value)
+            elif isinstance(node, list):
+                for value in node:
+                    strip_host(value)
+
+        strip_host(data)
+        self.assertGreater(host_rows["count"], 0)
         self.assertGreater(harness_keys["worker_route"], 0)
         self.assertEqual(harness_keys["worker_route"], harness_keys["sources"])
         rendered = golden.render(data)

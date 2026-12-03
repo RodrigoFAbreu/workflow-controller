@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "work_item_id": "workflow-controller-ft1",
+  "requirements": {
+    "R1": {
+      "description": "A flow that failed for an environment reason is rerun on the host in a private clone of the head, judged on the exit status of its commands, under an allowlisted environment, a PID namespace and a before/after guard of the real repository, and its evidence is recorded once; a defect, a failed rerun and a flow with no command still stop the run",
+      "checkpoint_ids": [
+        "CP2",
+        "CP3"
+      ]
+    },
+    "R2": {
+      "description": "functional.host_rerun turns the rerun off and the behaviour is then today's",
+      "checkpoint_ids": [
+        "CP3"
+      ]
+    },
+    "R3": {
+      "description": "A stop at flows_not_runnable or functional_rounds_exhausted notifies as a blocker",
+      "checkpoint_ids": [
+        "CP3"
+      ]
+    },
+    "R4": {
+      "description": "The two Codex-home lock files are state entries, and a Codex review that refuses for a transient unexpected file in its home is retried once inside the step, keeping its credential and rollouts",
+      "checkpoint_ids": [
+        "CP1"
+      ]
+    },
+    "R5": {
+      "description": "The pages and the item record describe the rerun, its judge, the setting, the notice, the Codex retry and the owner points",
+      "checkpoint_ids": [
+        "CP4"
+      ]
+    }
+  }
+}

@@ -2,7 +2,7 @@
 
 Item id: `workflow-controller-ft1`.
 
-Status: not started. Owner request 2026-11-29. Priority: high (the very next item after [CI2h](workflow-controller-ci2h.md), because it blocks normal development). Complexity: medium. The item stays `next` until acceptance.
+Status: implementing, plan revision 4 ([plan](../ai-workflow/CONTROLLER_FT1_PLAN.md)). Owner request 2026-11-29. Priority: high (the very next item after [CI2h](workflow-controller-ci2h.md), because it blocks normal development). Complexity: medium. The item stays `next` until acceptance.
 
 ## Why
 
@@ -34,3 +34,14 @@ A tester sandbox failure no longer stops the lane when the host rerun passes. A 
 Documentation: update the pages that describe the functional review and the settings (see [Documentation map](../README.md)) and [Common problems](../common-problems.md) for the pages that describe this stop.
 
 The planning rules are on [Planning rules](../planning-rules.md#next-in-order-and-the-sizing-rules).
+
+## Owner points
+
+The plan states two points as the owner's, not finalised silently:
+
+1. **A host pass rests on exit statuses.** The Controller judges a rerun flow on the exit status of its commands (without the trailing `; echo rc=$?`). The checklist's `Expected` text is prose and is not machine-checked, which is weaker than the tester reading the output against it.
+2. **`functional.host_rerun` defaults to `true`.** The checklist's commands then run on the host at the implementer's trust, the same as the test modules `run_tests` already runs, in a private clone, an allowlisted environment and a PID namespace, which protect the operator's checkout from an honest command and not from a hostile one. An owner who wants a stricter default can set it to `false` in the settings file.
+
+## The watchdog
+
+The watchdog is the operator's own restart script, outside this repository, and the Controller cannot make it handle a gate. What the Controller owns, and this item delivers, is the notice: a run that stops at `flows_not_runnable` or `functional_rounds_exhausted` now sends `lane_blocked`.

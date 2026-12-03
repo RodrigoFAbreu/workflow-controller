@@ -252,6 +252,7 @@ def _bounded_rounds(judge: Judge, life: FunctionalCycle, bound: int) -> None:
     judge.equal(record["functional"]["gate"], "functional_rounds_exhausted", "bound: the gate")
     judge.equal(len(tester_runs(life)), bound, "bound: no further tester run")
     judge.check("functional.automated" in record["human_gate_pending"]["what_is_required"], "bound: the remedy is named")
+    judge.equal([e.event_type for e in job.derive_job_event(record)], ["lane_blocked"], "bound: lane_blocked (FT1 D8)")
     judge.observe("bound", {"gate": record["functional"]["gate"], "runs": len(tester_runs(life))})
 
 
@@ -286,7 +287,8 @@ def flow_stops_before_or_without_a_run(judge: Judge, test: unittest.TestCase, *,
     judge.equal({e["status"] for e in life.evidence().values()}, {"failed"}, "unrunnable: recorded failed")
     judge.check(not life.findings_path().exists(), "unrunnable: no findings file")
     judge.equal(life.tasks[launched:], [], "unrunnable: no applier launched")
-    judge.equal([e.event_type for e in job.derive_job_event(record)], ["review_wait"], "unrunnable: review_wait")
+    judge.equal([e.event_type for e in job.derive_job_event(record)], ["lane_blocked"],
+                "unrunnable: lane_blocked (FT1 D8: no orchestrator clears it by waiting)")
     judge.equal(review_rounds.functional_rounds(tester_runs(life), str(life.root), WID), 0,
                 "unrunnable: not counted towards the round bound")
     judge.observe("unrunnable", {"gate": record["functional"]["gate"], "recorded": sorted(life.evidence())})

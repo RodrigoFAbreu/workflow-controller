@@ -591,7 +591,8 @@ never rerun, so a product failure still ends in findings.
     `return` as its first word. The same rules apply to the `host-setup` lines.
   - **Not rerunnable.** A flow runs nothing, not even the lines before the fault, when it has no `host-rerun`
     block, more than one, an unclosed one, an empty one, a refused line, or a **near-miss fence** anywhere in the
-    flow (a tilde fence, `Host-Rerun`, `host-rerun extra`, or an indentation of four or more spaces, each
+    flow (a tilde fence, `Host-Rerun`, `host-rerun extra`, an indentation of four or more spaces, or a fence
+    opened after a list marker or a blockquote `>` on the same line, such as `` - ```host-rerun ``, each
     declaring commands the reader would otherwise drop). A fence shown inside a longer outer fence is an
     example, not a block. A table row cannot hold a block, so a flow that needs one is written as a paragraph, a
     heading or a numbered item, and a two-digit or nested numbered item whose fence would indent four spaces is

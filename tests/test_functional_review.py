@@ -1678,6 +1678,8 @@ class HostCommandsTest(unittest.TestCase):
             "tilde": block("x", fence="~~~"), "case": block("x", kind="Host-Rerun"),
             "extra": block("x", kind="host-rerun extra"), "four spaces": block("x", indent="    "),
             "tab": "\t```host-rerun\nx\n```", "extra before": block("x", kind="a host-rerun"),
+            "after a list marker": "- ```host-rerun\n  x\n  ```", "after a number": "1. ```host-rerun\n   x\n   ```",
+            "in a blockquote": "> ```host-rerun\n> x\n> ```", "nested list item": "   - ```host-rerun\n     x\n     ```",
         }
         for name, miss in near.items():
             for order in (block("good") + "\n\n" + miss, miss + "\n\n" + block("good")):
@@ -1773,7 +1775,9 @@ class HostSetupTest(unittest.TestCase):
     def test_a_near_miss_setup_fence_is_none_beside_a_good_flow_block(self) -> None:
         for name, miss in {"tilde": block("a", kind="host-setup", fence="~~~"),
                            "case": block("a", kind="Host-Setup"), "extra": block("a", kind="host-setup extra"),
-                           "four spaces": block("a", kind="host-setup", indent="    ")}.items():
+                           "four spaces": block("a", kind="host-setup", indent="    "),
+                           "after a list marker": "- ```host-setup\n  a\n  ```",
+                           "in a blockquote": "> ```host-setup\n> a\n> ```"}.items():
             with self.subTest(name):
                 text = checklist(miss + "\n\n**A. one.** x\n\n" + block("cmd"))
                 self.assertIsNone(fr.host_setup(text))

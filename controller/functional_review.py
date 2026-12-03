@@ -2490,7 +2490,9 @@ _ECHO_RC_RE = re.compile(r";[ \t]*echo[ \t]+rc=\$\?[ \t]*$")
 HOST_SETUP_AREA = "host-setup"
 NO_BLOCK_REASON = "no well-formed `host-rerun` block"
 NO_SETUP_REASON = "the `host-setup` block is not well formed"
-_LOOSE_FENCE_RE = re.compile(r"^[ \t]*(`{3,}|~{3,})(.*)$")
+# A fence line at any indentation, also after list markers or blockquote ``>`` (``- ```host-setup``): the
+# reader never opens a block there, so one that names a kind is a near miss, never silently dropped (D1).
+_LOOSE_FENCE_RE = re.compile(r"^[ \t]*(?:(?:>|[-*+][ \t]|\d{1,9}[.)][ \t])[ \t]*)*(`{3,}|~{3,})(.*)$")
 _FIRST_WORD_EXIT_RE = re.compile(r"(?:exit|return)(?![\w./-])")
 _LINE_ENDINGS = ("&&", "||", "|", "&", "\\")
 
@@ -2516,7 +2518,7 @@ def _host_blocks(lines: Sequence[str], kind: str) -> _HostBlocks:
     exactly ``kind`` as the info string, and closed by a backtick fence of at
     least that length with no info string. A fence that names ``kind`` in any
     other way at the top level (a tilde, another case or extra text, any
-    indentation) is a near miss and is never read as a block; a fence inside
+    indentation, after a list marker or a blockquote ``>``) is a near miss and is never read as a block; a fence inside
     another fence's body is an example and is neither."""
     blocks: list[tuple[str, ...]] = []
     near = False

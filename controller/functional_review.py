@@ -1214,7 +1214,13 @@ def sandbox_limits_note() -> str:
     prefers flows that run offline. It states the limits both testers share
     (:data:`SHARED_SANDBOX_LIMITS`), because the tester is not chosen yet."""
     return ("The Controller's functional tester runs each flow in a sandbox with these limits: "
-            + "; ".join(SHARED_SANDBOX_LIMITS) + ". Prefer flows that run offline against the fake `gh` and a scratch origin.")
+            + "; ".join(SHARED_SANDBOX_LIMITS) + ". Prefer flows that run offline against the fake `gh` and a scratch origin. "
+            "Put the commands a flow needs on the host in a fenced block opened with ```host-rerun, one command per "
+            "line, and the commands every flow needs first in one ```host-setup block of the section; a command "
+            "written only in prose is never run by the Controller on the host, and a flow shown as a table row cannot "
+            "hold a block, so write it as a paragraph, heading or numbered item. Write a fence at three spaces of "
+            "indentation or less (a two-digit numbered item or a nested list item conventionally indents four, which "
+            "the reader refuses).")
 
 
 def tester_prompt(
@@ -2404,6 +2410,22 @@ def host_rerun_text(report: Mapping[str, Any] | None) -> str:
     return " The host rerun (`" + SETTING_HOST_RERUN + "`) did not pass: " + "; ".join(parts) + "."
 
 
+def no_block_remedy(report: Mapping[str, Any] | None) -> str:
+    """The remedy for a flow the host rerun did not run for want of a block (FT2 D7): empty unless the report
+    names :data:`NO_BLOCK_REASON` or :data:`NO_SETUP_REASON` for a flow."""
+    reasons = {flow.get("reason") for flow in (report or {}).get("flows") or () if not flow.get("rerun")}
+    parts: list[str] = []
+    if NO_BLOCK_REASON in reasons:
+        parts.append("To let the Controller rerun a flow on the host, give it a `host-rerun` block, opened exactly as "
+                     "```host-rerun (backticks, lowercase, no other text, at most three spaces of indentation) and "
+                     "closed by a fence; a tilde fence, a different case or extra text after the name, four spaces of "
+                     "indentation, or a fence inside another fence is not a block")
+    if NO_SETUP_REASON in reasons:
+        parts.append("The checklist's `host-setup` block is not well formed: keep one ```host-setup block in the "
+                     "section, opened exactly so, with plain command lines")
+    return (" " + ". ".join(parts) + ".") if parts else ""
+
+
 def gate_text(code: str, **facts: Any) -> str:
     """The words of the stop ``code`` (D7): what the step did, why it stopped
     and the remedy. ``facts`` holds what the code names (``detail``, ``head``,
@@ -2443,7 +2465,7 @@ def gate_text(code: str, **facts: Any) -> str:
                 "PID-namespace launcher (`unshare`), no tool outside the sandbox PATH): their results are recorded as "
                 "failed with the reason `environment`, no "
                 f"findings were written and the applier was not started ({detail}).{refused_text(facts.get('refused') or ())}"
-                f"{host_rerun_text(facts.get('host_rerun'))} "
+                f"{host_rerun_text(facts.get('host_rerun'))}{no_block_remedy(facts.get('host_rerun'))} "
                 "Run those flows by hand on the host and record one `functional_evidence` result per flow with the "
                 "Workflow's protocol script, or change the checklist so they run offline")
     if code == GATE_ROUNDS_EXHAUSTED:

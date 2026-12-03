@@ -1569,6 +1569,32 @@ class PromptTest(unittest.TestCase):
         self.assertIn("Run those flows by hand on the host and record one `functional_evidence` result per flow "
                       "with the Workflow's protocol script", text)
 
+    def test_the_note_tells_the_writer_the_block_convention(self) -> None:
+        note = fr.sandbox_limits_note()
+        for needle in ("```host-rerun", "```host-setup", "one command per line", "never run by the Controller",
+                       "a table row cannot hold a block", "three spaces of indentation or less"):
+            self.assertIn(needle, note)
+        for limit in fr.SHARED_SANDBOX_LIMITS:
+            self.assertIn(limit, note)
+
+    def test_the_stop_text_names_the_remedy_for_a_flow_with_no_block_and_for_a_malformed_setup(self) -> None:
+        flow = {"flow_id": "flow-1", "rerun": False, "passed": False}
+        no_block = fr.gate_text(fr.GATE_FLOWS_NOT_RUNNABLE, flows=("flow-1",), detail="d",
+                                host_rerun={"flows": [{**flow, "reason": fr.NO_BLOCK_REASON}]})
+        for needle in (fr.NO_BLOCK_REASON, "give it a `host-rerun` block", "opened exactly as ```host-rerun",
+                       "no other text", "three spaces", "tilde fence", "different case or extra text",
+                       "four spaces of indentation", "inside another fence"):
+            self.assertIn(needle, no_block)
+        bad_setup = fr.gate_text(fr.GATE_FLOWS_NOT_RUNNABLE, flows=("flow-1",), detail="d",
+                                 host_rerun={"flows": [{**flow, "reason": fr.NO_SETUP_REASON}]})
+        self.assertIn(fr.NO_SETUP_REASON, bad_setup)
+        self.assertIn("one ```host-setup block", bad_setup)
+        self.assertNotIn("give it a `host-rerun` block", bad_setup)
+        other = fr.gate_text(fr.GATE_FLOWS_NOT_RUNNABLE, flows=("flow-1",), detail="d",
+                             host_rerun={"flows": [{**flow, "reason": "no command"}]})
+        self.assertNotIn("host-rerun` block, opened", other)
+        self.assertEqual(fr.no_block_remedy(None), "")
+
 
 CI2H_FLOW_2 = ("**Flow 2: the second leg.** Run `python3 -B tools/run_tests.py tests.leg0; echo rc=$?` "
                "(about 3 minutes locally; `Leg1Test` is its twin and runs the same way). Expected: rc=0.")

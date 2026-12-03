@@ -8296,9 +8296,8 @@ def _conclude_functional(
         # the rerun. A change to the real repository's files (the tracked Workflow state file included) is the
         # rerun's breach, as for the tester's own run; a change the snapshot does not see ends at the existing
         # stale path, never at a recording refusal.
-        checklist_text = candidate.read_text(candidate.checklist_path) or ""
         entries, rerun_report = functional_review.host_rerun(
-            candidate, flows, entries, setup=functional_review.host_setup(checklist_text), runtime_root=runtime_root,
+            candidate, flows, entries, setup=functional_review.candidate_setup(candidate), runtime_root=runtime_root,
             job_id=job_id, timeout_seconds=timeout_seconds, run=review.run_bounded,
             snapshot=review.snapshot_repository, ownership_var=anchor.OWNERSHIP_VAR, ownership_tag=job_id)
         common["host_rerun"] = {"enabled": True, **rerun_report}

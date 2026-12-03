@@ -1297,6 +1297,35 @@ class HostRerunWiringTest(unittest.TestCase):
         self.assertEqual({e["status"] for e in life.evidence().values()}, {"failed"})
         self.assertEqual([e.event_type for e in job.derive_job_event(record)], ["lane_blocked"])
 
+    def test_the_step_passes_the_checklists_setup_to_the_rerun(self) -> None:
+        cases = (
+            ("one block", "1. Flow one.\\n\\n```host-setup\\nexport P=1\\n```\\n", ("export P=1",)),
+            ("no block", None, ()),
+            ("a malformed block", "1. Flow one.\\n\\n```host-setup\\nexport P=1 # note\\n```\\n", None),
+        )
+        for name, checklist, expected in cases:
+            with self.subTest(name):
+                life = TesterLifecycle(self, flows=1, checklist=checklist)
+                life.to_38e()
+                life.plan = [("flow-1", "failed", "environment")]
+                life.functional = dict(life.functional, host_rerun=True)
+                record, calls, _order = self.stepping(life, self.passes)
+                self.assertEqual(len(calls), 1)
+                self.assertEqual(calls[0]["setup"], expected)
+                self.assertEqual(record["status"], job.STATUS_FINISHED)
+
+    def test_a_flow_without_a_block_stops_with_the_remedy_in_the_text(self) -> None:
+        def no_block(entries, kwargs):
+            return entries, {"flows": [{"flow_id": "flow-1", "rerun": False, "passed": False,
+                                        "reason": functional_review.NO_BLOCK_REASON}],
+                             "removed": True, "breach": [], "unavailable": None}
+        life = self.life([("flow-1", "failed", "environment")], flows=1)
+        record, _calls, _order = self.stepping(life, no_block)
+        self.assertEqual((record["status"], record["functional"]["gate"]), (job.STATUS_GATE_BLOCKED, "flows_not_runnable"))
+        said = record["human_gate_pending"]["what_is_required"]
+        self.assertIn("flow-1 was not rerun (no well-formed `host-rerun` block)", said)
+        self.assertIn("give it a `host-rerun` block", said)
+
     def test_the_setting_off_and_an_old_caller_without_the_key_do_not_rerun(self) -> None:
         for host_rerun in (False, None):
             with self.subTest(host_rerun=host_rerun):

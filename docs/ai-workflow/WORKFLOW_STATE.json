@@ -89354,7 +89354,7 @@
       "registry_path": "docs/ai-workflow/registry/workflow-controller-ft2-registry.json",
       "mapping_path": "docs/ai-workflow/requirements/workflow-controller-ft2-mapping.json",
       "governing_workflow_version": "2.2",
-      "phase": "AWAITING_LOCAL_IMPLEMENTATION_REVIEW",
+      "phase": "APPLYING_REVIEW_FEEDBACK",
       "plan_revision": 3,
       "implementation_revision": 2,
       "functional_review_round": null,
@@ -89498,12 +89498,12 @@
           "external": 1
         },
         "implementation": {
-          "local": 1,
-          "external": 0
+          "local": 2,
+          "external": 1
         }
       },
-      "state_revision": 21,
-      "last_transition": "2026-12-03T03:32:47Z",
+      "state_revision": 23,
+      "last_transition": "2026-12-03T03:41:26Z",
       "feedback_layout": "scoped",
       "plan_review_binding": {
         "status": "BOUND",
@@ -89667,7 +89667,62 @@
               "at": "2026-12-03T03:29:55Z"
             }
           ]
+        },
+        "F-dcfe72fd36e5": {
+          "digest": "dcfe72fd36e5300747b5dd8090d9f2e985d12e8ccf189a6fefe7c606d2431de3",
+          "text": "**O1.** The I1 fix catches only an inner opening whose info string is exactly `kind`. A *misspelt* host block (`Host-Rerun`, `host-rerun extra`, `- ```host-rerun`, or a `~~~host-rerun` inside a `~~~text` fence) inside an outer fence the writer forgot to close is still hidden, because its closer closes the outer fence. Checked against `37da440`: a well-formed `host-rerun` block with `true`, then an unclosed ```` ```text ```` fence, then ```` ```Host-Rerun ```` / `false` / ```` ``` ````, gives `['true']`, so the flow runs part of what it declares. In the same way, an unclosed ```` ```text ```` fence before a ```` ```Host-Setup ```` block gives `host_setup` `()`, not `None`. Each case needs two writer errors at once (a forgotten closer and a misspelt fence), so it is Optional. A fix in the same branch: inside a fence body, flag any line that `_LOOSE_FENCE_RE` matches with the outer fence's character, at least the outer fence's length, and `kind` in its lowercased info string.",
+          "raised": [
+            {
+              "stage": "implementation",
+              "role": "LOCAL_MODEL_IMPLEMENTATION_REVIEW",
+              "round": 2,
+              "review_content_id": "c2aa028df393e0aea3407502db65dd217af084e3e35b63ca48f85717f5081d06",
+              "verdict": "APPROVE",
+              "at": "2026-12-03T03:36:55Z"
+            }
+          ]
+        },
+        "F-f27368be86b9": {
+          "digest": "f27368be86b963d3ec9a05a14e3e77885e222644ecb8cfbf3852280c8b37d367",
+          "text": "**O2.** A section that has no `host-setup` text but leaves a foreign fence open (for example an unclosed ```` ```text ```` at the end of the last flow) now makes `host_setup` return `None`, not the `()` that D4 specifies for \"no `host-setup` text at all\". Every flow, including flows with well-formed blocks, then stops with the remedy \"The checklist's `host-setup` block is not well formed\". That text names a block the checklist does not have. This fails closed and follows round 1's suggestion (b), but the stop text points the writer at the wrong thing. Either return `()` when no line of the section mentions `host-setup`, or add \"or a fence left open\" to the remedy.",
+          "raised": [
+            {
+              "stage": "implementation",
+              "role": "LOCAL_MODEL_IMPLEMENTATION_REVIEW",
+              "round": 2,
+              "review_content_id": "c2aa028df393e0aea3407502db65dd217af084e3e35b63ca48f85717f5081d06",
+              "verdict": "APPROVE",
+              "at": "2026-12-03T03:36:55Z"
+            }
+          ]
+        },
+        "F-2a8debda2902": {
+          "digest": "2a8debda29024310d8edb169bdfc67f29abb2b94e00187ef6eb66133dabd2d8c",
+          "text": "**O1. Matched malformed lines can bypass execution.** Independently reproduced the documented setup `: \"` and command `false\"` combination: composition consumes `false` as quoted text and produces a genuine passing sentinel. Per-line shell syntax validation would prevent this. It remains Optional because it requires two matching malformed lines.",
+          "raised": [
+            {
+              "stage": "implementation",
+              "role": "MANUAL_EXTERNAL_IMPLEMENTATION_REVIEW",
+              "round": 2,
+              "review_content_id": "c2aa028df393e0aea3407502db65dd217af084e3e35b63ca48f85717f5081d06",
+              "verdict": "REVISE",
+              "at": "2026-12-03T03:41:26Z"
+            }
+          ]
         }
+      },
+      "implementation_review_stages": {
+        "review_content_id": "c2aa028df393e0aea3407502db65dd217af084e3e35b63ca48f85717f5081d06",
+        "LOCAL_MODEL_IMPLEMENTATION_REVIEW": {
+          "bundle_id": "4a96c338dbd496333af2e1b343678854a4670b13453fa14e80134d46c2d64843",
+          "verdict": "APPROVE",
+          "round": 2,
+          "completed_at": "2026-12-03T03:36:55Z",
+          "verdict_sha256": "f783afdacc43d0263a77b21e4371a04bd8f5a5026d720fd2e6dbaea81d8458a6",
+          "run_ref": "session:local .ai-review/workflow-controller-ft2/feedback/REVIEW_FEEDBACK.md",
+          "reviewer_model": "anthropic/claude-opus-5-5"
+        },
+        "MANUAL_EXTERNAL_IMPLEMENTATION_REVIEW": null
       }
     }
   }

@@ -1569,117 +1569,186 @@ class PromptTest(unittest.TestCase):
         self.assertIn("Run those flows by hand on the host and record one `functional_evidence` result per flow "
                       "with the Workflow's protocol script", text)
 
+    def test_the_note_tells_the_writer_the_block_convention(self) -> None:
+        note = fr.sandbox_limits_note()
+        for needle in ("```host-rerun", "```host-setup", "one command per line", "never run by the Controller",
+                       "a table row cannot hold a block", "three spaces of indentation or less"):
+            self.assertIn(needle, note)
+        for limit in fr.SHARED_SANDBOX_LIMITS:
+            self.assertIn(limit, note)
+
+    def test_the_stop_text_names_the_remedy_for_a_flow_with_no_block_and_for_a_malformed_setup(self) -> None:
+        flow = {"flow_id": "flow-1", "rerun": False, "passed": False}
+        no_block = fr.gate_text(fr.GATE_FLOWS_NOT_RUNNABLE, flows=("flow-1",), detail="d",
+                                host_rerun={"flows": [{**flow, "reason": fr.NO_BLOCK_REASON}]})
+        for needle in (fr.NO_BLOCK_REASON, "give it a `host-rerun` block", "opened exactly as ```host-rerun",
+                       "no other text", "three spaces", "tilde fence", "different case or extra text",
+                       "four spaces of indentation", "inside another fence"):
+            self.assertIn(needle, no_block)
+        bad_setup = fr.gate_text(fr.GATE_FLOWS_NOT_RUNNABLE, flows=("flow-1",), detail="d",
+                                 host_rerun={"flows": [{**flow, "reason": fr.NO_SETUP_REASON}]})
+        self.assertIn(fr.NO_SETUP_REASON, bad_setup)
+        self.assertIn("one ```host-setup block", bad_setup)
+        self.assertNotIn("give it a `host-rerun` block", bad_setup)
+        other = fr.gate_text(fr.GATE_FLOWS_NOT_RUNNABLE, flows=("flow-1",), detail="d",
+                             host_rerun={"flows": [{**flow, "reason": "no command"}]})
+        self.assertNotIn("host-rerun` block, opened", other)
+        self.assertEqual(fr.no_block_remedy(None), "")
+
 
 CI2H_FLOW_2 = ("**Flow 2: the second leg.** Run `python3 -B tools/run_tests.py tests.leg0; echo rc=$?` "
                "(about 3 minutes locally; `Leg1Test` is its twin and runs the same way). Expected: rc=0.")
 CI2H_FLOW_3 = ("**Flow 3: both.** Run `python3 -B a.py`, `python3 -B b.py` and `python3 -B c.py`, then `d.py`. "
                "Expected: `ok` and `fine`.\n\n```\nRun `not-a-command`\n```")
-CI2H_SETUP = "**Setup:** `export TMPDIR=$(mktemp -d); P=$PWD`.\n\n"
+SETUP_BLOCK = "```host-setup\nexport P=$PWD\n```\n\n"
+
+
+def block(*lines: str, kind: str = "host-rerun", fence: str = "```", indent: str = "") -> str:
+    return "\n".join([f"{indent}{fence}{kind}", *[f"{indent}{line}" for line in lines], f"{indent}{fence[0] * len(fence)}"])
+
+
+# Every prose shape the FT1 review rounds 6 to 10 found a way to run a command from, and the CI2h sentences: the
+# Controller reads none of them (FT2 D1).
+PROSE_FLOWS = (
+    "Run `true`. Aside: a ` tick. Expected: Run `rm x` never.",
+    "Run `true`. Use ``` carefully. Expected: Run `false` fails.",
+    "Run `true`. a ` b. Expected: Run `rm x`. Then ` c.",
+    "Run `true`. a ` b **Expected:** Run `rm x`. Then ` c.",
+    "Run `true`. a ` b. Expected: c `- Run `rm x` now.",
+    "Run `true`. a ` b. Expected: c `* Run `rm x` now.",
+    "Run `true`. a ` b. Expected: c `| Run `rm x` now.",
+    "Run `true`. a ` b. Expected: c `**Run `rm x` now.",
+    "Run `true`.\nExpected: exit 0\nRun `false`.",
+    "Run `a`. (Alternative for reference: Run `b`.)",
+    "Run `echo $(date)`, then `b` (see `$(x)` and (nested Run `c`)).",
+    "Run `true`.\nRun `long\ncommand`.",
+    "Run `a` and then `b`.",
+    "Run `a`, `b`,\n`c`, and `d`.",
+    "Run `true`.\n  Run `false`.\n\t- Run `third`.",
+    "| 1 | Run `true` | Expected: ok |\n| 2 | Run `false` | ok |",
+    "Run `true`. Expected: ok\n**Run `false`.**",
+    CI2H_FLOW_2,
+    CI2H_FLOW_3,
+)
+
+
+UNCLOSED_FOREIGN = {
+    "same-length backtick outer": block("true") + "\n\n```text\nnote\n\n" + block("false"),
+    "tilde outer left open": block("true") + "\n\n~~~text\nnote\n\n" + block("false"),
+    "tilde outer left open, only block": "~~~text\nnote\n\n" + block("false"),
+    "shorter backtick outer": block("true") + "\n\n````text\nnote\n\n" + block("false", fence="`````"),
+}
 
 
 class HostCommandsTest(unittest.TestCase):
-    def test_ci2h_flow_two_yields_one_command_and_the_parenthesised_span_is_not_one(self) -> None:
-        flow = fr.Flow("flow-2", "2", CI2H_FLOW_2)
-        self.assertEqual(fr.host_commands(flow), ["python3 -B tools/run_tests.py tests.leg0; echo rc=$?"])
+    def commands(self, text: str) -> list[str]:
+        return fr.host_commands(fr.Flow("flow-1", "1", text))
 
-    def test_spans_joined_by_the_listed_joiners_and_not_expected_or_a_fence(self) -> None:
-        flow = fr.Flow("flow-3", "3", CI2H_FLOW_3)
-        self.assertEqual(fr.host_commands(flow), ["python3 -B a.py", "python3 -B b.py", "python3 -B c.py", "d.py"])
+    def test_one_block_gives_its_lines_in_order_wherever_it_stands_in_the_flow(self) -> None:
+        self.assertEqual(self.commands(block("first", "second; echo rc=$?")), ["first", "second; echo rc=$?"])
+        self.assertEqual(self.commands("Look. Expected: ok.\n\n" + block("a")), ["a"])
+        self.assertEqual(self.commands(block("a") + "\n\nExpected: ok."), ["a"])
+        self.assertEqual(self.commands(block("a", fence="````")), ["a"])
+        self.assertEqual(self.commands(block("a", indent="   ")), ["a"])
 
-    def test_a_run_step_from_which_no_command_is_read_makes_the_flow_not_rerunnable(self) -> None:
-        for text in ("Run `true`.\nRun `long\ncommand`.", "Run `true`.\nRun ``false``.", "Run `true`.\nRun `` ."):
+    def test_blank_and_comment_lines_are_skipped_and_an_indented_command_is_stripped(self) -> None:
+        self.assertEqual(self.commands(block("# note", "", "   # indented note", "  a  ", "\tb")), ["a", "b"])
+
+    def test_prose_declares_no_command_alone_and_never_beside_a_block(self) -> None:
+        for text in PROSE_FLOWS:
             with self.subTest(text=text):
-                self.assertEqual(fr.host_commands(fr.Flow("flow-1", "1", text)), [])
+                self.assertEqual(self.commands(text), [])
+                self.assertEqual(self.commands(text + "\n\n" + block("blockcmd")), ["blockcmd"])
+                self.assertEqual(self.commands(block("blockcmd") + "\n\n" + text), ["blockcmd"])
 
-    def test_a_line_break_between_joined_spans_counts_as_a_space(self) -> None:
-        for text, expected in (("Run `a`, `b`,\n`c`, and `d`.", ["a", "b", "c", "d"]),
-                               ("Run `a` and\n`b`.", ["a", "b"]), ("Run `a`\nand `b`.", ["a", "b"]),
-                               ("Run `a` then\n`b`.", ["a", "b"])):
-            with self.subTest(text=text):
-                self.assertEqual(fr.host_commands(fr.Flow("flow-1", "1", text)), expected)
+    def test_a_flow_that_is_not_a_well_formed_block_has_no_command(self) -> None:
+        cases = {
+            "two blocks": block("a") + "\n\n" + block("b"),
+            "unclosed": "```host-rerun\na\n",
+            "backslash": block("a \\", "b"),
+            "empty": block(),
+            "only comments": block("# a", ""),
+            "tilde": block("a", fence="~~~"),
+            "extra text": block("a", kind="host-rerun extra"),
+            "case": block("a", kind="Host-Rerun"),
+            "four spaces": block("a", indent="    "),
+            "tab": "\t```host-rerun\na\n```",
+            "in an outer fence": block(block("a"), fence="````", kind="text"),
+            "closing fence too short": "````host-rerun\na\n```",
+            "closed by a fence with an info string": "```host-rerun\na\n```text\n",
+        }
+        for name, text in cases.items():
+            with self.subTest(name):
+                self.assertEqual(self.commands(text), [])
 
-    def test_a_run_sentence_with_a_span_not_taken_as_a_command_is_not_rerunnable(self) -> None:
-        for text in ("Run `a` and then `b`.", "Run `a` and ``b``.", "Run `x <<'EOF'` with the body below:\n`print(1)`."):
-            with self.subTest(text=text):
-                self.assertEqual(fr.host_commands(fr.Flow("flow-1", "1", text)), [])
+    def test_a_near_miss_fence_anywhere_in_the_flow_makes_it_not_rerunnable_beside_a_good_block(self) -> None:
+        near = {
+            "tilde": block("x", fence="~~~"), "case": block("x", kind="Host-Rerun"),
+            "extra": block("x", kind="host-rerun extra"), "four spaces": block("x", indent="    "),
+            "tab": "\t```host-rerun\nx\n```", "extra before": block("x", kind="a host-rerun"),
+            "after a list marker": "- ```host-rerun\n  x\n  ```", "after a number": "1. ```host-rerun\n   x\n   ```",
+            "in a blockquote": "> ```host-rerun\n> x\n> ```", "nested list item": "   - ```host-rerun\n     x\n     ```",
+        }
+        for name, miss in near.items():
+            for order in (block("good") + "\n\n" + miss, miss + "\n\n" + block("good")):
+                with self.subTest(name=name, order=order[:12]):
+                    self.assertEqual(self.commands(order), [])
 
-    def test_a_flow_without_a_run_sentence_has_no_command(self) -> None:
-        self.assertEqual(fr.host_commands(fr.Flow("flow-1", "1", "Look at `x`. Expected: `y`.")), [])
-        self.assertEqual(fr.host_commands(fr.Flow("flow-1", "1", "Run the thing. `x`")), [])
+    def test_a_foreign_fence_left_open_hides_no_block(self) -> None:
+        for name, text in UNCLOSED_FOREIGN.items():
+            with self.subTest(name):
+                self.assertEqual(self.commands(text), [])
+        self.assertEqual(self.commands(block("a") + "\n\n" + block("```", "b", fence="````", kind="text")), ["a"])
+        self.assertEqual(self.commands(block("a", "```")), [])
 
-    def test_an_indented_run_sentence_is_a_command(self) -> None:
-        flow = fr.Flow("flow-1", "1", "Run `true`.\n  Run `false`.\n\t- Run `third`.")
-        self.assertEqual(fr.host_commands(flow), ["true", "false", "third"])
+    def test_a_block_shown_inside_a_longer_outer_fence_is_an_example_not_a_near_miss(self) -> None:
+        example = block(block("example", kind="host-rerun", fence="~~~"), fence="````", kind="text")
+        self.assertEqual(self.commands(example + "\n\n" + block("real")), ["real"])
 
-    def test_expected_prose_and_parenthetical_notes_declare_no_command(self) -> None:
-        def commands(text):
-            return fr.host_commands(fr.Flow("flow-1", "1", text))
-        self.assertEqual(commands("Look at the output. Expected: Run `true` is shown in the help text."), [])
-        self.assertEqual(commands("**Expected:** Run `true` is shown.\nLook."), [])
-        self.assertEqual(commands("Run `a`. (Alternative for reference: Run `false`.)"), ["a"])
-        self.assertEqual(commands("Run `a`. Expected: ok. Run `b`."), ["a", "b"])
-        self.assertEqual(commands("Run `echo $(date)`, then `b` (see `$(x)` and (nested Run `c`))."),
-                         ["echo $(date)", "b"])
+    def test_a_line_that_can_swallow_what_follows_makes_the_flow_not_rerunnable(self) -> None:
+        for line in ("true  # a trailing comment", "echo 'a # b'", "echo $#", "echo ${#v}", "curl http://x/y#frag",
+                     "cat <<EOF", "cat <<<word", "true &&", "true ||", "true |", "true &", "exit 0", "return 0",
+                     "exit", "exit; true"):
+            with self.subTest(line=line):
+                self.assertEqual(self.commands(block("first", line)), [])
+        for line in ("exiting soon", "return-value-check", "echo exit", "a && b", "a | b"):
+            with self.subTest(line=line):
+                self.assertEqual(self.commands(block(line)), [line])
 
-    def test_expected_inside_a_command_span_is_part_of_the_command(self) -> None:
-        command = "python3 -B -c 'print(\"Expected: \"); assert False; print(\". \")'"
-        for text in (f"Run `{command}`.", f"Run `true`, `{command}`.\nExpected: ok.", f"Run `{command}`. Expected: `x: y`."):
-            with self.subTest(text=text):
-                self.assertIn(command, fr.host_commands(fr.Flow("flow-1", "1", text)))
+    def test_a_block_is_read_from_its_own_flow_only_in_each_of_the_four_shapes(self) -> None:
+        shapes = {
+            "bold": "**A. one.** Look.\n\n{a}\n\n**B. two.** Look.\n\n{b}",
+            "heading": "### A. one\n\n{a}\n\n### B. two\n\nText.\n\n{b}",
+            "numbered": "1. First.\n\n   {a3}\n\n2. Second.\n\n   {b3}",
+            "flush": "1. First.\n{a}\n2. Second.\n{b}",
+        }
+        for name, shape in shapes.items():
+            with self.subTest(name):
+                a, b = block("cmd-a"), block("cmd-b")
+                a3, b3 = block("cmd-a", indent="   "), block("cmd-b", indent="   ")
+                flows = fr.read_flows(checklist(shape.format(a=a, b=b, a3=a3.lstrip(), b3=b3.lstrip())
+                                                if name != "numbered" else shape.format(a3=a3.lstrip(), b3=b3.lstrip())))
+                self.assertEqual([fr.host_commands(flow) for flow in flows], [["cmd-a"], ["cmd-b"]])
+                only_first = shape.replace("{b}", "Nothing.").replace("{b3}", "Nothing.")
+                flows = fr.read_flows(checklist(only_first.format(a=a, a3=a3.lstrip())))
+                self.assertEqual([fr.host_commands(flow) for flow in flows], [["cmd-a"], []])
 
-    def test_a_stray_or_triple_backtick_never_lets_expected_prose_supply_a_command(self) -> None:
-        for text in ("Run `true`. Aside: a ` tick. Expected: Run `rm x` never.",
-                     "Run `true`. Use ``` carefully. Expected: Run `false` fails."):
-            with self.subTest(text=text):
-                commands = fr.host_commands(fr.Flow("flow-1", "1", text))
-                self.assertNotIn("rm x", commands)
-                self.assertNotIn("false", commands)
-                self.assertEqual(commands, [])
+    def test_a_near_miss_in_another_flow_does_not_stop_this_one(self) -> None:
+        text = checklist("**A. one.** Look.\n\n" + block("cmd-a") + "\n\n**B. two.** Look.\n\n"
+                         + block("x", fence="~~~"))
+        flows = fr.read_flows(text)
+        self.assertEqual([fr.host_commands(flow) for flow in flows], [["cmd-a"], []])
 
-    def test_two_stray_backticks_on_a_line_never_let_expected_prose_supply_a_command(self) -> None:
-        for text in ("Run `true`. a ` b. Expected: Run `rm x`. Then ` c.",
-                     "Run `true`. a ` b **Expected:** Run `rm x`. Then ` c."):
-            with self.subTest(text=text):
-                commands = fr.host_commands(fr.Flow("flow-1", "1", text))
-                self.assertNotIn("rm x", commands)
-                self.assertEqual(commands, [])
+    def test_a_table_row_flow_has_no_block(self) -> None:
+        flows = fr.read_flows(checklist("| id | do | expect |\n| --- | --- | --- |\n| A | Run `true` | ok |\n| B | `host-rerun` | ok |"))
+        self.assertEqual([fr.host_commands(flow) for flow in flows], [[], []])
 
-    def test_a_stray_backtick_between_expected_and_run_never_supplies_a_command(self) -> None:
-        for lead in ("- ", "* ", "| ", "**"):
-            text = "Run `true`. a ` b. Expected: c `" + lead + "Run `rm x` now."
-            with self.subTest(text=text):
-                self.assertEqual(fr.host_commands(fr.Flow("flow-1", "1", text)), [])
-
-    def test_the_expected_region_matches_with_an_odd_number_of_backticks(self) -> None:
-        found = [m.group(0) for m in fr._EXPECTED_REGION_RE.finditer("Run `true`. a ` b. Expected: c `- d.")]
-        self.assertEqual(found, ["Expected: c `- d."])
-
-    def test_an_unpunctuated_expected_line_never_hides_a_later_run_step(self) -> None:
-        def commands(text):
-            return fr.host_commands(fr.Flow("flow-1", "1", text))
-        self.assertEqual(commands("Run `true`.\nExpected: exit 0\nRun `false`."), ["true", "false"])
-        self.assertEqual(commands("Run `true`; Expected: rc=0\n\nRun `false`."), ["true", "false"])
-        self.assertEqual(commands("- Run `true`. Expected: `rc=0`\n- Run `false`. Expected: `rc=0`"), ["true", "false"])
-        self.assertEqual(commands("1. Run `a`. Expected: ok\n2. Run `b`."), ["a", "b"])
-        self.assertEqual(commands("Look. Expected: the help text\nshows Run `x` here and\nthere."), [])
-
-    def test_a_run_step_no_opener_reads_never_leaves_the_flow_half_extracted(self) -> None:
-        for text in ("| 1 | Run `true` | Expected: ok |\n| 2 | Run `false` | ok |",
-                     "Run `true`.\nExpected: exit 0\nStep 2: Run `false`.",
-                     "Run `true`. Expected: ok\n**Run `false`.**",
-                     "Run `true`.\n\n1) Run `false`.",
-                     "Run `true`.\n> Run `false`."):
-            with self.subTest(text=text):
-                got = fr.host_commands(fr.Flow("flow-1", "1", text))
-                self.assertIn(got, (["true", "false"], []))  # both commands, or not rerunnable; never ['true']
-        self.assertEqual(fr.host_commands(fr.Flow("flow-1", "1", "Run `true`.\n> Run `false`.")), [])
-        self.assertEqual(fr.host_commands(fr.Flow("flow-1", "1", "Run `a`.\nThen Run `b`.")), [])
-        self.assertEqual(fr.host_commands(fr.Flow("flow-1", "1", "Run `a`. (Run `b`.)")), ["a"])
-
-    def test_setup_is_the_paragraph_outside_every_flow(self) -> None:
-        text = checklist(CI2H_SETUP + CI2H_FLOW_2)
-        self.assertEqual(fr.host_setup(text), ("export TMPDIR=$(mktemp -d); P=$PWD",))
-        self.assertEqual(fr.host_setup(checklist(CI2H_FLOW_2)), ())
+    def test_the_prose_reader_is_gone(self) -> None:
+        for name in ("_RUN_RE", "_ANY_RUN_RE", "_SPAN_RE", "_PAREN_RE", "_EXPECTED_RE", "_EXPECTED_REGION_RE",
+                     "_SETUP_RE", "_COMMAND_JOINERS", "_GAP", "_JOINER_RES", "_SENTENCE_REST_RE", "_leading_span_run",
+                     "_leading_spans", "_unfenced"):
+            with self.subTest(name):
+                self.assertFalse(hasattr(fr, name))
 
     def test_the_body_drops_exactly_one_trailing_echo_and_refuses_one_inside(self) -> None:
         self.assertEqual(fr.host_command_body("false; echo rc=$?"), "false")
@@ -1689,15 +1758,116 @@ class HostCommandsTest(unittest.TestCase):
         self.assertIsNone(fr.host_command_body("; echo rc=$?"))
 
 
-class FakeRun:
-    """A stand-in for ``review.run_bounded``: records each call and answers by script."""
+class HostSetupTest(unittest.TestCase):
+    def test_one_block_gives_its_lines_wherever_it_stands_in_the_section(self) -> None:
+        flow = "**A. one.** Look.\n\n" + block("cmd-a")
+        self.assertEqual(fr.host_setup(checklist(block("export P=$PWD", "cd sub", kind="host-setup") + "\n\n" + flow)),
+                         ("export P=$PWD", "cd sub"))
+        inside = "**A. one.** Look.\n\n" + block("export P=1", kind="host-setup") + "\n\n" + block("cmd-a")
+        self.assertEqual(fr.host_setup(checklist(inside)), ("export P=1",))
 
-    def __init__(self, statuses=None, *, refuse_unshare=False, timed_out=False, on_call=None) -> None:
+    def test_no_setup_text_gives_an_empty_tuple_and_an_empty_block_gives_one_too(self) -> None:
+        self.assertEqual(fr.host_setup(checklist("**A. one.** Look.\n\n" + block("cmd-a"))), ())
+        self.assertEqual(fr.host_setup(checklist(block(kind="host-setup") + "\n\n**A. one.** x")), ())
+
+    def test_prose_setup_is_never_read(self) -> None:
+        self.assertEqual(fr.host_setup(checklist("**Setup:** `export P=1`.\n\n**A. one.** x")), ())
+
+    def test_a_setup_that_is_not_well_formed_is_none(self) -> None:
+        cases = {
+            "two": block("a", kind="host-setup") + "\n\n" + block("b", kind="host-setup"),
+            "backslash": block("a \\", kind="host-setup"),
+            "trailing comment": block("export A=1  # fixture", kind="host-setup"),
+            "heredoc": block("cat <<EOF", kind="host-setup"),
+            "exit": block("exit 0", kind="host-setup"),
+            "trailing and": block("true &&", kind="host-setup"),
+        }
+        for name, setup in cases.items():
+            with self.subTest(name):
+                self.assertIsNone(fr.host_setup(checklist(setup + "\n\n**A. one.** x\n\n" + block("cmd"))))
+        self.assertIsNone(fr.host_setup(checklist("**A. one.** x\n\n" + block("cmd") + "\n\n```host-setup\na")))
+
+    def test_a_foreign_fence_left_open_hides_no_setup(self) -> None:
+        for outer in ("```text\nnote\n\n", "~~~text\nnote\n\n"):
+            with self.subTest(outer=outer):
+                text = outer + block("export STRICT=1", kind="host-setup") + "\n\n**A. one.** x\n\n" + block("cmd")
+                self.assertIsNone(fr.host_setup(checklist(text)))
+
+    def test_a_near_miss_setup_fence_is_none_beside_a_good_flow_block(self) -> None:
+        for name, miss in {"tilde": block("a", kind="host-setup", fence="~~~"),
+                           "case": block("a", kind="Host-Setup"), "extra": block("a", kind="host-setup extra"),
+                           "four spaces": block("a", kind="host-setup", indent="    "),
+                           "after a list marker": "- ```host-setup\n  a\n  ```",
+                           "in a blockquote": "> ```host-setup\n> a\n> ```"}.items():
+            with self.subTest(name):
+                text = checklist(miss + "\n\n**A. one.** x\n\n" + block("cmd"))
+                self.assertIsNone(fr.host_setup(text))
+                self.assertIsNone(fr.host_setup(checklist("**A. one.** x\n\n" + block("cmd") + "\n\n" + miss)))
+
+    def test_a_block_outside_the_section_is_not_read_and_a_near_miss_there_is_not_either(self) -> None:
+        text = (f"# Active\n\n{block('old', kind='host-setup')}\n\n{block('x', kind='host-setup', fence='~~~')}\n\n"
+                f"## Functional review checklist\n\n**A. one.** x\n\n## Next\n\n{block('later', kind='host-setup')}\n")
+        self.assertEqual(fr.host_setup(text), ())
+        self.assertEqual(fr.host_setup(checklist(SETUP_BLOCK.replace("host-setup", "host-setup") + "**A. one.** x")),
+                         ("export P=$PWD",))
+
+    def test_a_missing_section_raises(self) -> None:
+        with self.assertRaises(fr.ChecklistUnrecognised):
+            fr.host_setup("# Active\n\nnothing\n")
+
+    def real_candidate(self, tmp: str, linked: str | None, section: str = "[c](c.md)") -> fr.Candidate:
+        repo = Path(tmp) / "repo"
+        (repo / "docs").mkdir(parents=True)
+        (repo / "docs" / "ACTIVE_MILESTONE.md").write_text(checklist(section), encoding="utf-8")
+        if linked is not None:
+            (repo / "docs" / "c.md").write_text(linked, encoding="utf-8")
+        env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+               "GIT_COMMITTER_EMAIL": "t@t"}
+        for argv in (["init", "-q"], ["add", "-A"], ["commit", "-q", "-m", "x"]):
+            subprocess.run(["git", "-C", str(repo), *argv], check=True, env=env, capture_output=True)
+        head = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], check=True, capture_output=True,
+                              text=True).stdout.strip()
+        return fr.capture_candidate(repo, head)
+
+    def test_candidate_setup_reads_the_linked_files_block_from_the_real_tree(self) -> None:
+        linked = "**A. one.** x\n\n" + block("export P=1", kind="host-setup") + "\n\n" + block("cmd")
+        with tempfile.TemporaryDirectory() as tmp:
+            candidate = self.real_candidate(tmp, linked)
+            self.assertEqual(fr.candidate_setup(candidate), ("export P=1",))
+            self.assertEqual([fr.host_commands(flow) for flow in fr.candidate_flows(candidate)], [["cmd"]])
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(fr.candidate_setup(self.real_candidate(tmp, "**A. one.** x\n")), ())
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(fr.candidate_setup(self.real_candidate(
+                tmp, None, section=block("export Q=2", kind="host-setup") + "\n\n**A. one.** x")), ("export Q=2",))
+
+    def test_candidate_setup_raises_like_candidate_flows_when_the_checklist_cannot_be_read(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(fr.ChecklistUnrecognised):
+                fr.candidate_setup(self.real_candidate(tmp, None))  # the link names a file that is not there
+        candidate = mock.Mock(checklist_path="docs/ACTIVE_MILESTONE.md", head=HEAD)
+        candidate.read_text.return_value = None
+        with self.assertRaises(fr.ChecklistUnrecognised):
+            fr.candidate_setup(candidate)
+        candidate.read_text.return_value = "# Active\n\nnothing\n"
+        with self.assertRaises(fr.ChecklistUnrecognised):
+            fr.candidate_setup(candidate)
+
+
+SENTINEL_RE = re.compile(r"printf '\\n([0-9a-f]{32}):%s\\n'")
+
+
+class FakeRun:
+    """A stand-in for ``review.run_bounded``: records each call and answers by script. It prints the script's own
+    sentinel with the status it answers, as the real shell would, unless ``sentinel`` is false."""
+
+    def __init__(self, statuses=None, *, refuse_unshare=False, timed_out=False, on_call=None, sentinel=True) -> None:
         self.calls: list[dict] = []
         self.statuses = dict(statuses or {})
         self.refuse_unshare = refuse_unshare
         self.timed_out = timed_out
         self.on_call = on_call
+        self.sentinel = sentinel
 
     def __call__(self, command, *, cwd, env, timeout, **_kw):
         self.calls.append({"command": list(command), "cwd": cwd, "env": dict(env), "timeout": timeout})
@@ -1708,7 +1878,26 @@ class FakeRun:
             code = 1 if self.refuse_unshare else 0
             return mock.Mock(exit_code=code, timed_out=False, stdout=b"", stderr=b"unshare: denied" if code else b"")
         code = next((c for key, c in self.statuses.items() if key in script), 0)
-        return mock.Mock(exit_code=code, timed_out=self.timed_out, stdout=b"out\n", stderr=b"")
+        out = b"out\n"
+        found = SENTINEL_RE.search(script)
+        if self.sentinel and found:
+            out += f"\n{found.group(1)}:{code}\n".encode()
+        return mock.Mock(exit_code=code, timed_out=self.timed_out, stdout=out, stderr=b"")
+
+
+class RealShRun:
+    """Runs the script in a real ``/bin/sh`` (the launcher and the namespace left out) in a scratch folder."""
+
+    def __init__(self) -> None:
+        self.scripts: list[str] = []
+
+    def __call__(self, command, *, cwd, env, timeout, **_kw):
+        script = command[-1]
+        if script == "true":
+            return mock.Mock(exit_code=0, timed_out=False, stdout=b"", stderr=b"")
+        self.scripts.append(script)
+        ran = subprocess.run(["/bin/sh", "-c", script], cwd=cwd, env=env, capture_output=True, timeout=timeout)
+        return mock.Mock(exit_code=ran.returncode, timed_out=False, stdout=ran.stdout, stderr=ran.stderr)
 
 
 class HostRerunTest(unittest.TestCase):
@@ -1746,125 +1935,181 @@ class HostRerunTest(unittest.TestCase):
     def flow(self, text, n=1) -> fr.Flow:
         return fr.Flow(f"flow-{n}", str(n), text)
 
+    def scripts(self, run) -> list[str]:
+        return [c["command"][-1] for c in run.calls if c["command"][-1] != "true"]
+
     def test_a_passing_command_replaces_the_failed_entry_with_a_host_pass_and_its_log_digest(self) -> None:
         run = FakeRun()
-        entries, report = self.rerun([self.flow("Run `true; echo rc=$?`. Expected: ok")], [self.entry("flow-1")], run)
+        entries, report = self.rerun([self.flow(block("true; echo rc=$?"))], [self.entry("flow-1")], run)
         done = entries[0]
         self.assertEqual((done.status, done.reason, done.rerun), ("passed", None, "host"))
         self.assertTrue(done.summary.startswith("host rerun:"))
         self.assertEqual(done.log_digest, fr.sha256_bytes(done.log_content))
         self.assertEqual(Path(report["flows"][0]["log"]).read_bytes(), done.log_content)
+        self.assertNotIn(SENTINEL_RE.search(self.scripts(run)[0]).group(1), done.log_content.decode())
         evidence = fr.evidence_input(done, head=HEAD, ran_at="t", job_id=JOB, version="1", checklist_blob=BLOB)
         self.assertEqual(evidence["summary"]["rerun"], "host")
         self.assertEqual(evidence["log_digest"], done.log_digest)
 
-    def test_a_wrapped_span_step_leaves_the_flow_failed_and_runs_nothing(self) -> None:
-        run = FakeRun({"false": 1})
-        entries, _ = self.rerun([self.flow("Run `true`.\nRun `long\nfalse`.")], [self.entry("flow-1")], run)
-        self.assertEqual((entries[0].status, entries[0].reason), ("failed", "environment"))
-        self.assertEqual(run.calls, [])
-
-    def test_a_dropped_trailing_command_leaves_the_flow_failed_and_runs_nothing(self) -> None:
-        run = FakeRun({"false": 1})
-        entries, _ = self.rerun([self.flow("Run `true` and then `false`.")], [self.entry("flow-1")], run)
-        self.assertEqual((entries[0].status, entries[0].reason), ("failed", "environment"))
-        self.assertEqual(run.calls, [])
-
     def test_the_judge_is_the_status_of_the_command_not_of_the_echo(self) -> None:
         run = FakeRun({"false": 1})
-        entries, _ = self.rerun([self.flow("Run `false; echo rc=$?`.")], [self.entry("flow-1")], run)
+        entries, _ = self.rerun([self.flow(block("false; echo rc=$?"))], [self.entry("flow-1")], run)
         self.assertEqual((entries[0].status, entries[0].reason), ("failed", "environment"))
         self.assertIn("exit 1", entries[0].summary)
-        script = run.calls[-1]["command"][-1]
-        self.assertEqual(script, "false")  # the echo suffix never runs
+        self.assertTrue(self.scripts(run)[-1].startswith("false; __ft2=$?;"))  # the echo suffix never runs
 
-    def test_a_flow_with_no_command_or_a_mid_command_echo_is_not_rerun(self) -> None:
-        flows = [self.flow("Look at it.", 1), self.flow("Run `a; echo rc=$?; b`.", 2)]
+    def test_a_flow_with_no_block_or_a_mid_command_echo_is_not_rerun_and_names_its_reason(self) -> None:
+        flows = [self.flow("Look at it.", 1), self.flow(block("a; echo rc=$?; b"), 2)]
         entries = [self.entry("flow-1"), self.entry("flow-2")]
         run = FakeRun()
         out, report = self.rerun(flows, entries, run)
         self.assertEqual(out, entries)
         self.assertEqual(run.calls, [])
         self.assertEqual([f["rerun"] for f in report["flows"]], [False, False])
+        self.assertEqual([f["reason"] for f in report["flows"]],
+                         [fr.NO_BLOCK_REASON, "a command is not rerunnable"])
 
-    def test_an_indented_failing_command_is_not_omitted_from_a_passing_rerun(self) -> None:
-        run = FakeRun({"false": 1})
-        entries, _ = self.rerun([self.flow("Run `true`.\n  Run `false`.")], [self.entry("flow-1")], run)
-        self.assertEqual((entries[0].status, entries[0].reason), ("failed", "environment"))
-        self.assertIn("false", [c["command"][-1] for c in run.calls])
+    def test_prose_never_runs_with_no_block_and_only_the_block_runs_when_one_is_added(self) -> None:
+        for text in PROSE_FLOWS:
+            with self.subTest(text=text):
+                run = FakeRun()
+                out, report = self.rerun([self.flow(text)], [self.entry("flow-1")], run)
+                self.assertEqual((out[0].status, out[0].reason), ("failed", "environment"))
+                self.assertEqual(run.calls, [])
+                self.assertEqual(report["flows"][0]["reason"], fr.NO_BLOCK_REASON)
+                run = FakeRun()
+                out, _ = self.rerun([self.flow(text + "\n\n" + block("blockcmd"))], [self.entry("flow-1")], run)
+                self.assertEqual(out[0].status, "passed")
+                scripts = self.scripts(run)
+                self.assertEqual(len(scripts), 1)
+                self.assertTrue(scripts[0].startswith("blockcmd; __ft2=$?;"), scripts[0])
 
-    def test_expected_and_parenthetical_text_leaves_the_flow_not_rerunnable(self) -> None:
-        flows = [self.flow("Look. Expected: Run `true` is shown in the help.", 1),
-                 self.flow("Look. (Alternative for reference: Run `false`.)", 2)]
-        entries = [self.entry("flow-1"), self.entry("flow-2")]
+    def test_a_flow_with_a_block_and_a_near_miss_runs_nothing(self) -> None:
+        for miss in (block("x", fence="~~~"), block("x", kind="Host-Rerun"), block("x", kind="host-rerun extra"),
+                     block("x", indent="    ")):
+            with self.subTest(miss=miss):
+                run = FakeRun()
+                out, _ = self.rerun([self.flow(block("good") + "\n\n" + miss)], [self.entry("flow-1")], run)
+                self.assertEqual(out[0].status, "failed")
+                self.assertEqual(run.calls, [])
+
+    def test_a_foreign_fence_left_open_runs_nothing_and_a_fence_only_line_is_not_a_command(self) -> None:
+        for name, text in {**UNCLOSED_FOREIGN, "fence-only line": block("true", "```", fence="````")}.items():
+            with self.subTest(name):
+                run = FakeRun()
+                out, report = self.rerun([self.flow(text)], [self.entry("flow-1")], run)
+                self.assertEqual(out[0].status, "failed")
+                self.assertEqual(run.calls, [])
+                self.assertEqual(report["flows"][0]["reason"], fr.NO_BLOCK_REASON)
+
+    def test_a_near_miss_in_one_flow_does_not_stop_the_other(self) -> None:
         run = FakeRun()
-        out, report = self.rerun(flows, entries, run)
-        self.assertEqual(out, entries)
-        self.assertEqual([c["command"][-1] for c in run.calls if c["command"][-1] != "true"], [])
-        self.assertEqual([f["rerun"] for f in report["flows"]], [False, False])
+        flows = [self.flow(block("good"), 1), self.flow(block("good") + "\n" + block("x", fence="~~~"), 2)]
+        out, _ = self.rerun(flows, [self.entry("flow-1"), self.entry("flow-2")], run)
+        self.assertEqual([e.status for e in out], ["passed", "failed"])
 
-    def test_expected_inside_a_failing_command_keeps_the_flow_failed(self) -> None:
-        command = "python3 -B -c 'print(\"Expected: \"); assert False; print(\". \")'"
-        run = FakeRun({command: 1})
-        entries, _ = self.rerun([self.flow(f"Run `{command}`.")], [self.entry("flow-1")], run)
-        self.assertEqual((entries[0].status, entries[0].reason), ("failed", "environment"))
-        self.assertIn(command, [c["command"][-1] for c in run.calls])
-
-    def test_a_stray_backtick_before_expected_prose_never_runs_its_command(self) -> None:
-        run = FakeRun({"rm x": 1})
-        text = "Run `true`. Aside: a ` tick. Expected: Run `rm x` never."
-        entries, _ = self.rerun([self.flow(text)], [self.entry("flow-1")], run)
-        self.assertEqual((entries[0].status, entries[0].reason), ("failed", "environment"))
-        self.assertNotIn("rm x", [c["command"][-1] for c in run.calls])
-
-    def test_two_stray_backticks_around_expected_prose_never_run_its_command(self) -> None:
-        run = FakeRun({"rm x": 1})
-        text = "Run `true`. a ` b. Expected: Run `rm x`. Then ` c."
-        entries, _ = self.rerun([self.flow(text)], [self.entry("flow-1")], run)
-        self.assertEqual((entries[0].status, entries[0].reason), ("failed", "environment"))
-        self.assertNotIn("rm x", [c["command"][-1] for c in run.calls])
-
-    def test_a_stray_backtick_between_expected_and_a_dash_run_never_runs_its_command(self) -> None:
-        run = FakeRun({"rm x": 1})
-        text = "Run `true`. a ` b. Expected: c `- Run `rm x` now."
-        entries, _ = self.rerun([self.flow(text)], [self.entry("flow-1")], run)
-        self.assertEqual((entries[0].status, entries[0].reason), ("failed", "environment"))
-        self.assertNotIn("rm x", [c["command"][-1] for c in run.calls])
-
-    def test_an_unpunctuated_expected_line_does_not_omit_a_failing_command(self) -> None:
+    def test_a_failing_later_line_keeps_the_flow_failed(self) -> None:
         run = FakeRun({"false": 1})
-        entries, _ = self.rerun([self.flow("Run `true`.\nExpected: ok\nRun `false`.")], [self.entry("flow-1")], run)
+        entries, _ = self.rerun([self.flow(block("true", "false"))], [self.entry("flow-1")], run)
         self.assertEqual((entries[0].status, entries[0].reason), ("failed", "environment"))
-        self.assertIn("false", [c["command"][-1] for c in run.calls])
-
-    def test_a_step_no_opener_reads_leaves_the_failed_entry_standing(self) -> None:
-        run = FakeRun({"false": 1})
-        text = "| 1 | Run `true` | Expected: ok |\n| 2 | Run `false` | ok |"
-        entries, _ = self.rerun([self.flow(text)], [self.entry("flow-1")], run)
-        self.assertEqual((entries[0].status, entries[0].reason), ("failed", "environment"))
-        self.assertNotEqual((entries[0].status, entries[0].rerun), ("passed", "host"))
+        self.assertEqual(len(self.scripts(run)), 2)
 
     def test_only_environment_entries_are_selected(self) -> None:
         defect = self.entry("flow-1", reason="defect")
         passed = self.entry("flow-2", status="passed", reason=None)
         env = self.entry("flow-3")
-        flows = [self.flow("Run `x`.", 1), self.flow("Run `y`.", 2), self.flow("Run `z`.", 3)]
+        flows = [self.flow(block("x"), 1), self.flow(block("y"), 2), self.flow(block("z"), 3)]
         run = FakeRun()
         out, _ = self.rerun(flows, [defect, passed, env], run)
         self.assertIs(out[0], defect)
         self.assertIs(out[1], passed)
         self.assertEqual(out[2].status, "passed")
-        self.assertEqual([c["command"][-1] for c in run.calls if c["command"][-1] != "true"], ["z"])
+        self.assertEqual([s.split(";")[0] for s in self.scripts(run)], ["z"])
 
     def test_the_setup_runs_before_each_command_in_the_same_shell(self) -> None:
         run = FakeRun()
-        self.rerun([self.flow("Run `echo $P`, `echo $P`.")], [self.entry("flow-1")], run,
-                   setup=("P=$PWD",))
-        scripts = [c["command"][-1] for c in run.calls][1:]
-        self.assertEqual(scripts, ["P=$PWD; echo $P", "P=$PWD; echo $P"])
+        self.rerun([self.flow(block("echo $P", "echo $P"))], [self.entry("flow-1")], run, setup=("P=$PWD",))
+        self.assertEqual([s.split("; __ft2")[0] for s in self.scripts(run)], ["P=$PWD; echo $P", "P=$PWD; echo $P"])
+
+    def test_a_setup_that_is_not_well_formed_reruns_no_flow_and_names_the_setup(self) -> None:
+        flows = [self.flow(block("a"), 1), self.flow("Look.", 2)]
+        entries = [self.entry("flow-1"), self.entry("flow-2")]
+        run = FakeRun()
+        out, report = self.rerun(flows, entries, run, setup=None)
+        self.assertEqual(out, entries)
+        self.assertEqual(run.calls, [])
+        self.assertEqual([(f["rerun"], f["reason"]) for f in report["flows"]], [(False, fr.NO_SETUP_REASON)] * 2)
+
+    def test_the_script_ends_with_a_fresh_nonce_sentinel_and_a_guessed_sentinel_does_not_pass(self) -> None:
+        run = FakeRun()
+        self.rerun([self.flow(block("a"))], [self.entry("flow-1")], run, setup=("S=1",))
+        self.rerun([self.flow(block("a"))], [self.entry("flow-1")], run, setup=("S=1",))
+        scripts = self.scripts(run)
+        nonces = [SENTINEL_RE.search(s).group(1) for s in scripts]
+        self.assertEqual(len(set(nonces)), 2)
+        self.assertEqual(scripts[0], fr.host_script(("S=1",), "a", nonces[0]))
+        self.assertTrue(scripts[0].endswith("""; __ft2=$?; printf '\\n%s:%%s\\n' "$__ft2"; exit "$__ft2\"""" % nonces[0]))
+        for output in (b"\nabc:0\n", b""):
+            class Guess(FakeRun):
+                def __call__(self, command, **kw):
+                    result = super().__call__(command, **kw)
+                    if command[-1] != "true":
+                        result.stdout = output
+                    return result
+            out, _ = self.rerun([self.flow(block("a"))], [self.entry("flow-1")], Guess())
+            self.assertEqual((out[0].status, out[0].reason), ("failed", "environment"))
+            self.assertIn("no passing sentinel", out[0].summary)
+
+    def test_a_sentinel_that_reports_a_failure_or_is_repeated_is_a_failure(self) -> None:
+        class Odd(FakeRun):
+            def __init__(self, tail):
+                super().__init__()
+                self.tail = tail
+
+            def __call__(self, command, **kw):
+                result = super().__call__(command, **kw)
+                if command[-1] != "true":
+                    nonce = SENTINEL_RE.search(command[-1]).group(1)
+                    result.stdout = self.tail.replace(b"NONCE", nonce.encode())
+                return result
+        for tail in (b"\nNONCE:1\n", b"\nNONCE:0\nNONCE:0\n", b"\nNONCE:0\n\nNONCE:0\n"):
+            with self.subTest(tail=tail):
+                out, _ = self.rerun([self.flow(block("a"))], [self.entry("flow-1")], Odd(tail))
+                self.assertEqual(out[0].status, "failed")
+
+    def test_a_real_shell_passes_a_passing_command_and_never_passes_a_swallowing_setup_or_command(self) -> None:
+        cases = {
+            "passes": (("P=1",), "test $P = 1", "passed"),
+            "fails": ((), "false", "failed"),
+            "exec in the setup": (("exec true",), "true", "failed"),
+            "exec env in the setup": (("exec env FOO=1 true",), "true", "failed"),
+            "an exiting trap over a failing command": (("trap 'exit 0' EXIT",), "false", "failed"),
+            "an exec command": ((), "exec true", "failed"),
+            "a killed shell": ((), "kill $$", "failed"),
+            "a guessed sentinel": ((), "printf '\\nfeedface:0\\n'; false", "failed"),
+            "an exit trap's cleanup output after a passing command": (("trap 'echo cleanup complete' EXIT",), "true", "passed"),
+            "an exit trap's cleanup output over a failing command": (("trap 'echo cleanup complete' EXIT",), "false", "failed"),
+        }
+        for name, (setup, body, status) in cases.items():
+            with self.subTest(name):
+                run = RealShRun()
+                out, _ = self.rerun([self.flow(block(body))], [self.entry("flow-1")], run, setup=setup)
+                self.assertEqual(out[0].status, status)
+                self.assertEqual(len(run.scripts), 1)
+
+    def test_a_setup_line_with_a_trailing_comment_or_a_heredoc_never_yields_a_pass(self) -> None:
+        for line in ("export A=1  # fixture", "cat <<EOF"):
+            with self.subTest(line=line):
+                setup = fr.host_setup(checklist(block(line, kind="host-setup") + "\n\n**A. one.** x\n\n" + block("false")))
+                self.assertIsNone(setup)
+                for run in (FakeRun({"false": 1}), RealShRun()):
+                    out, _ = self.rerun([self.flow(block("false"))], [self.entry("flow-1")], run, setup=setup)
+                    self.assertEqual(out[0].status, "failed")
+                    self.assertEqual(getattr(run, "calls", []), [])
+                    self.assertEqual(getattr(run, "scripts", []), [])
 
     def test_a_timeout_a_refused_unshare_and_a_clone_failure_keep_the_flow_failed(self) -> None:
-        flows, entries = [self.flow("Run `x`.")], [self.entry("flow-1")]
+        flows, entries = [self.flow(block("x"))], [self.entry("flow-1")]
         out, report = self.rerun(flows, entries, FakeRun(timed_out=True))
         self.assertEqual((out[0].status, out[0].reason), ("failed", "environment"))
         self.assertIn("timeout", out[0].summary)
@@ -1883,17 +2128,17 @@ class HostRerunTest(unittest.TestCase):
     def test_the_deadline_is_shared_by_every_command(self) -> None:
         run = FakeRun()
         with mock.patch.object(fr.time, "monotonic", side_effect=[0.0, 0.0, 0.0, 700.0, 700.0, 700.0, 700.0]):
-            out, _ = self.rerun([self.flow("Run `a`, `b`.")], [self.entry("flow-1")], run, timeout=600)
+            out, _ = self.rerun([self.flow(block("a", "b"))], [self.entry("flow-1")], run, timeout=600)
         self.assertEqual(out[0].status, "failed")
         self.assertIn("timeout", out[0].summary)
-        self.assertEqual([c["command"][-1] for c in run.calls], ["true", "a"])
+        self.assertEqual([s.split(";")[0] for s in self.scripts(run)], ["a"])
 
     def test_the_environment_is_the_allowlist_and_the_command_is_wrapped(self) -> None:
         run = FakeRun()
         leaked = {"SSH_AUTH_SOCK": "s", "GH_TOKEN": "t", "GITHUB_TOKEN": "t", "GIT_DIR": "d", "PYTHONPATH": "p",
                   "CONTROLLER_X": "1"}
         with mock.patch.dict(os.environ, leaked):
-            self.rerun([self.flow("Run `x`.")], [self.entry("flow-1")], run)
+            self.rerun([self.flow(block("x"))], [self.entry("flow-1")], run)
         call = run.calls[-1]
         home = self.runtime / "host-rerun" / JOB / "home"
         self.assertEqual(call["env"], fr.host_rerun_env(home, path=os.environ["PATH"], ownership_var="OWN_VAR",
@@ -1915,7 +2160,7 @@ class HostRerunTest(unittest.TestCase):
 
     def test_the_clone_is_removed_on_every_path_except_a_breach(self) -> None:
         base = self.runtime / "host-rerun" / JOB
-        flows, entries = [self.flow("Run `x`.")], [self.entry("flow-1")]
+        flows, entries = [self.flow(block("x"))], [self.entry("flow-1")]
         self.rerun(flows, entries, FakeRun({"x": 1}))
         self.assertFalse((base / "clone").exists())
         self.rerun(flows, entries, FakeRun(refuse_unshare=True))
@@ -1932,7 +2177,7 @@ class HostRerunTest(unittest.TestCase):
 
     def test_an_exception_after_the_clone_exists_removes_it_and_reraises(self) -> None:
         base = self.runtime / "host-rerun" / JOB
-        flows, entries = [self.flow("Run `x`.")], [self.entry("flow-1")]
+        flows, entries = [self.flow(block("x"))], [self.entry("flow-1")]
         for error in (KeyboardInterrupt(), fr.ControllerError("boom"), RuntimeError("odd")):
             def raising(command, cwd, error=error):
                 if command[-1] != "true":
@@ -1943,6 +2188,10 @@ class HostRerunTest(unittest.TestCase):
             for name in ("clone", "origin.git", "home"):
                 self.assertFalse((base / name).exists(), (type(error).__name__, name))
 
+    def test_the_stop_text_names_a_command_whose_sentinel_failed(self) -> None:
+        run = FakeRun(sentinel=False)
+        _, report = self.rerun([self.flow(block("a"))], [self.entry("flow-1")], run)
+        self.assertIn("no passing sentinel", fr.host_rerun_text(report))
 
 
 class ConstantsTest(unittest.TestCase):

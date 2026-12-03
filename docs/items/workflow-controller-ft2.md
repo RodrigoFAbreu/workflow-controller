@@ -2,7 +2,7 @@
 
 Item id: `workflow-controller-ft2`.
 
-Status: not started. Owner request 2026-12-02. Priority: high (the next item after [FT1](workflow-controller-ft1.md), because it closes a fail-open in FT1's host rerun). Complexity: medium. The item stays `next` until acceptance. GitHub issue: [#395](https://github.com/RodrigoFAbreu/workflow-controller/issues/395).
+Status: implemented, awaiting review (plan [revision 3](../ai-workflow/CONTROLLER_FT2_PLAN.md)). Owner request 2026-12-02. Priority: high (the next item after [FT1](workflow-controller-ft1.md), because it closes a fail-open in FT1's host rerun). Complexity: medium. The item stays `next` until acceptance. GitHub issue: [#395](https://github.com/RodrigoFAbreu/workflow-controller/issues/395).
 
 ## Why
 
@@ -25,3 +25,7 @@ A command named only in prose, in any shape, never runs on the host. A flow with
 Documentation: update the pages that describe the functional review and the checklist convention (see [Documentation map](../README.md)) and [Common problems](../common-problems.md) for the stop.
 
 The planning rules are on [Planning rules](../planning-rules.md#next-in-order-and-the-sizing-rules).
+
+## Owner point
+
+A checklist written without the Controller's note (a manual `/prepare-functional-review`, or one written before FT2) has no `host-rerun` blocks, so none of its environment-failed flows reruns on the host and the step stops for a person. The owner may want the installed command to carry the convention in the Workflow repository (a separate change there); `.claude/commands/prepare-functional-review.md` is not edited here.

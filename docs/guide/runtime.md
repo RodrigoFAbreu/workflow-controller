@@ -302,7 +302,7 @@ machine, as before 1.18.0 (a person tests and records the evidence); `true` lets
 the functional tester ([The automated functional review](automation.md#protocol-mode-workflow-27-and-later)).
 `functional.timeout_seconds` bounds one tester run; flows left unfinished at the bound are recorded as
 not run (`timeout`). `functional.host_rerun` (the FT1 release) lets the Controller rerun, on the host, a flow
-the tester failed for an `environment` reason; `false` restores the stop at `flows_not_runnable` as it was
+the tester failed for an `environment` reason, running only the commands in the flow's `host-rerun` block (FT2: a flow with no well-formed block is not rerun); `false` restores the stop at `flows_not_runnable` as it was
 ([the host rerun](automation.md#the-host-rerun-of-environment-failed-flows)). A step with the rerun on can take
 up to twice `functional.timeout_seconds`: the tester's own deadline, then the rerun's shared deadline, both
 under the lifecycle lock.

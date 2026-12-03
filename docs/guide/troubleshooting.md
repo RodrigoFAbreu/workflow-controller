@@ -413,8 +413,8 @@ disposition and action beside it.
   not the unknown disposition; see [run](../run.md#steps) step 3. For the two pull request
   ones, and for `functional_evidence_needed` from 1.18.0 (unless `functional.automated` is
   `false`), the Controller acts itself, and from the FT1 release it first reruns a flow the tester
-  failed for an `environment` reason on the host (`functional.host_rerun`, see the
-  [automation guide](automation.md#the-host-rerun-of-environment-failed-flows)). The functional review ends in `flows_not_runnable` (after a failed or unavailable rerun),
+  failed for an `environment` reason on the host, from the commands in its `host-rerun` block only (`functional.host_rerun`, see the
+  [automation guide](automation.md#the-host-rerun-of-environment-failed-flows)). The functional review ends in `flows_not_runnable` (after a failed or unavailable rerun, or for a flow with no well-formed `host-rerun` block: add one),
   `checklist_unrecognised`, `functional_tester_unavailable`, `results_invalid`,
   `isolation_breach`, `tested_bytes_unbound`, `recording_refused`, `functional_rounds_exhausted`
   or `functional_unchanged`; `checklist_unrecognised` also covers a checklist of which only some

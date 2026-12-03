@@ -626,7 +626,7 @@ items:
     detail: docs/items/workflow-controller-ft1.md
   - id: workflow-controller-ft2
     title: "Host rerun reads commands only from an explicit command block"
-    status: next
+    status: done
     order: 107
     depends_on: [workflow-controller-ft1]
     detail: docs/items/workflow-controller-ft2.md

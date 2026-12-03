@@ -40,6 +40,7 @@ import json
 import os
 import posixpath
 import re
+import secrets
 import shlex
 import shutil
 import stat
@@ -805,16 +806,10 @@ def _missing_section(text: str) -> ChecklistUnrecognised:
     return _unrecognised(reason, near_headings=[{"line": n, "heading": h} for n, h in near[:NEAR_MISS_HEADINGS]])
 
 
-def read_flows(text: str, *, read_file: Callable[[str], str | None] | None = None) -> list[Flow]:
-    """The checklist flows of ``text`` (``docs/ACTIVE_MILESTONE.md``), numbered
-    ``flow-1``, ``flow-2`` in the order the checklist lists them. The first of
-    the four rules of D4 that finds a flow decides, applied to the section
-    only. A section whose only content is a link to a repository file is read
-    from that file by the same rules: ``read_file(path)`` returns its text, or
-    ``None`` when it does not exist. ``read_file(path)`` takes ``path`` relative
-    to the checklist's own folder and returns ``None`` too for a result outside
-    the repository: the containment is the reader's, decided after the join (D3).
-    Raises :class:`ChecklistUnrecognised`."""
+def _section_lines(text: str, read_file: Callable[[str], str | None] | None) -> tuple[tuple[str, ...], int, int]:
+    """The lines, heading level and first line number of the checklist's
+    section, or of the file it links to; shared by the flow reader and the
+    setup reader. Raises :class:`ChecklistUnrecognised`."""
     section = checklist_section(text)
     if section is None:
         raise _missing_section(text)
@@ -827,6 +822,20 @@ def read_flows(text: str, *, read_file: Callable[[str], str | None] | None = Non
                 f"the linked file {link!r} cannot be read: a link resolves from the checklist's own folder and must "
                 f"name a tracked file inside the repository", link=link)
         lines, level, first_line = tuple(content.split("\n")), 0, 1
+    return lines, level, first_line
+
+
+def read_flows(text: str, *, read_file: Callable[[str], str | None] | None = None) -> list[Flow]:
+    """The checklist flows of ``text`` (``docs/ACTIVE_MILESTONE.md``), numbered
+    ``flow-1``, ``flow-2`` in the order the checklist lists them. The first of
+    the four rules of D4 that finds a flow decides, applied to the section
+    only. A section whose only content is a link to a repository file is read
+    from that file by the same rules: ``read_file(path)`` returns its text, or
+    ``None`` when it does not exist. ``read_file(path)`` takes ``path`` relative
+    to the checklist's own folder and returns ``None`` too for a result outside
+    the repository: the containment is the reader's, decided after the join (D3).
+    Raises :class:`ChecklistUnrecognised`."""
+    lines, level, first_line = _section_lines(text, read_file)
     flows = _numbered(_flows_of_lines(lines, level, first_line))
     if not flows:
         cells = _table_first_cells(lines)
@@ -1205,7 +1214,13 @@ def sandbox_limits_note() -> str:
     prefers flows that run offline. It states the limits both testers share
     (:data:`SHARED_SANDBOX_LIMITS`), because the tester is not chosen yet."""
     return ("The Controller's functional tester runs each flow in a sandbox with these limits: "
-            + "; ".join(SHARED_SANDBOX_LIMITS) + ". Prefer flows that run offline against the fake `gh` and a scratch origin.")
+            + "; ".join(SHARED_SANDBOX_LIMITS) + ". Prefer flows that run offline against the fake `gh` and a scratch origin. "
+            "Put the commands a flow needs on the host in a fenced block opened with ```host-rerun, one command per "
+            "line, and the commands every flow needs first in one ```host-setup block of the section; a command "
+            "written only in prose is never run by the Controller on the host, and a flow shown as a table row cannot "
+            "hold a block, so write it as a paragraph, heading or numbered item. Write a fence at three spaces of "
+            "indentation or less (a two-digit numbered item or a nested list item conventionally indents four, which "
+            "the reader refuses).")
 
 
 def tester_prompt(
@@ -1789,10 +1804,10 @@ def capture_candidate(repo_root: Path, head: str, *, branch: str | None = None,
     return Candidate(repo_root, head, branch or "functional-test", manifest, gitignore, checklist_path, entry.blob)
 
 
-def candidate_flows(candidate: Candidate) -> list[Flow]:
-    """The flows of the candidate's checklist (D4), read from the real
-    repository's blob; a link inside the section is followed to a tracked file
-    below the repository root only."""
+def _candidate_checklist(candidate: Candidate) -> tuple[str, Callable[[str], str | None]]:
+    """The candidate's checklist text, read from the real repository's blob, and
+    the reader of a link inside its section: a tracked file below the repository
+    root only."""
     text = candidate.read_text(candidate.checklist_path)
     if text is None:
         raise ChecklistUnrecognised(f"{candidate.checklist_path} cannot be read at {candidate.head}",
@@ -1804,7 +1819,24 @@ def candidate_flows(candidate: Candidate) -> list[Flow]:
             return None
         return candidate.read_text(joined)
 
+    return text, read_file
+
+
+def candidate_flows(candidate: Candidate) -> list[Flow]:
+    """The flows of the candidate's checklist (D4), read from the real
+    repository's blob; a link inside the section is followed to a tracked file
+    below the repository root only."""
+    text, read_file = _candidate_checklist(candidate)
     return read_flows(text, read_file=read_file)
+
+
+def candidate_setup(candidate: Candidate) -> tuple[str, ...] | None:
+    """The setup of the candidate's checklist (FT2 D4): :func:`host_setup` over
+    the same blob and the same link as :func:`candidate_flows`. Raises
+    :class:`ChecklistUnrecognised` when the checklist cannot be read or has no
+    section."""
+    text, read_file = _candidate_checklist(candidate)
+    return host_setup(text, read_file=read_file)
 
 
 # --- walking a tree without trusting it ---------------------------------------
@@ -2369,12 +2401,29 @@ def host_rerun_text(report: Mapping[str, Any] | None) -> str:
             continue
         if flow.get("passed"):
             continue
-        failed = [f"`{item['command']}` {_status_text(item['status'], item['timed_out'])}"
-                  for item in flow.get("commands") or () if item["timed_out"] or item["status"] != 0]
+        failed = [f"`{item['command']}` {item.get('status_text') or _status_text(item['status'], item['timed_out'])}"
+                  for item in flow.get("commands") or ()
+                  if item["timed_out"] or item["status"] != 0 or item.get("ok") is False]
         parts.append(f"{flow.get('flow_id')}: {'; '.join(failed)} (log {flow.get('log')})")
     if not parts:
         return ""
     return " The host rerun (`" + SETTING_HOST_RERUN + "`) did not pass: " + "; ".join(parts) + "."
+
+
+def no_block_remedy(report: Mapping[str, Any] | None) -> str:
+    """The remedy for a flow the host rerun did not run for want of a block (FT2 D7): empty unless the report
+    names :data:`NO_BLOCK_REASON` or :data:`NO_SETUP_REASON` for a flow."""
+    reasons = {flow.get("reason") for flow in (report or {}).get("flows") or () if not flow.get("rerun")}
+    parts: list[str] = []
+    if NO_BLOCK_REASON in reasons:
+        parts.append("To let the Controller rerun a flow on the host, give it a `host-rerun` block, opened exactly as "
+                     "```host-rerun (backticks, lowercase, no other text, at most three spaces of indentation) and "
+                     "closed by a fence; a tilde fence, a different case or extra text after the name, four spaces of "
+                     "indentation, or a fence inside another fence is not a block")
+    if NO_SETUP_REASON in reasons:
+        parts.append("The checklist's `host-setup` block is not well formed: keep one ```host-setup block in the "
+                     "section, opened exactly so, with plain command lines")
+    return (" " + ". ".join(parts) + ".") if parts else ""
 
 
 def gate_text(code: str, **facts: Any) -> str:
@@ -2416,7 +2465,7 @@ def gate_text(code: str, **facts: Any) -> str:
                 "PID-namespace launcher (`unshare`), no tool outside the sandbox PATH): their results are recorded as "
                 "failed with the reason `environment`, no "
                 f"findings were written and the applier was not started ({detail}).{refused_text(facts.get('refused') or ())}"
-                f"{host_rerun_text(facts.get('host_rerun'))} "
+                f"{host_rerun_text(facts.get('host_rerun'))}{no_block_remedy(facts.get('host_rerun'))} "
                 "Run those flows by hand on the host and record one `functional_evidence` result per flow with the "
                 "Workflow's protocol script, or change the checklist so they run offline")
     if code == GATE_ROUNDS_EXHAUSTED:
@@ -2437,133 +2486,123 @@ HOST_RERUN = "host"
 HOST_RERUN_AREA = "host-rerun"
 HOST_SUMMARY_PREFIX = "host rerun:"
 UNSHARE_FLAGS = ("--user", "--map-current-user", "--pid", "--fork", "--kill-child", "--mount-proc")
-_COMMAND_JOINERS = (", and ", ", then ", ", ", " and ", " then ", " or ")
-_RUN_RE = re.compile(r"(?:^[ \t]*|(?<=[.!?:] )|(?<=\*\*)|(?<=\| )|(?<=- )|(?<=\* ))Run[ \t]+(?=`)", re.MULTILINE)
-_ANY_RUN_RE = re.compile(r"\bRun[ \t]+(?=`)")
-_SPAN_RE = re.compile(r"`([^`\n]+)`")
-_PAREN_RE = re.compile(r"(`[^`\n]*`)|\((?:`[^`\n]*`|[^()`])*\)")
-# An Expected sentence ends at its closing punctuation or, unpunctuated, before a line break that opens a new
-# step (a blank line, a list or number marker, a line opening ``Run```): it never hides a later declared command.
-_EXPECTED_RE = re.compile(r"(`[^`\n]*`)|(?:\*\*)?\bExpected\b(?:\*\*)?[ \t]*:(?:\*\*)?(?:`[^`\n]*`|[^`])*?"
-                          r"(?:[.!?](?=\s|$)|(?=\n[ \t]*(?:\n|[-*+][ \t]|\d+[.)][ \t]|Run[ \t]+`))|\Z)", re.MULTILINE)
-# The same Expected region read without any pairing of backticks: a backtick is an ordinary character in it, so
-# stray backticks can neither move its start nor stop it matching, and it ends only at a real sentence end or step.
-_EXPECTED_REGION_RE = re.compile(r"(?:\*\*)?\bExpected\b(?:\*\*)?[ \t]*:(?:\*\*)?[\s\S]*?"
-                                 r"(?:[.!?](?=\s|$)|(?=\n[ \t]*(?:\n|[-*+][ \t]|\d+[.)][ \t]|Run[ \t]+`))|\Z)", re.MULTILINE)
 _ECHO_RC_RE = re.compile(r";[ \t]*echo[ \t]+rc=\$\?[ \t]*$")
-_SETUP_RE = re.compile(r"^[ \t]*(?:[-*][ \t]+)?(?:\*\*)?Setup(?:\*\*)?[ \t]*(?::|\.)(?:\*\*)?[ \t]*")
+HOST_SETUP_AREA = "host-setup"
+NO_BLOCK_REASON = "no well-formed `host-rerun` block"
+NO_SETUP_REASON = "the `host-setup` block is not well formed"
+# A fence line at any indentation, also after list markers or blockquote ``>`` (``- ```host-setup``): the
+# reader never opens a block there, so one that names a kind is a near miss, never silently dropped (D1).
+_LOOSE_FENCE_RE = re.compile(r"^[ \t]*(?:(?:>|[-*+][ \t]|\d{1,9}[.)][ \t])[ \t]*)*(`{3,}|~{3,})(.*)$")
+_FENCE_ONLY_RE = re.compile(r"^(?:`{3,}|~{3,})$")  # a closing-fence lookalike the reader did not take as a closer
+_FIRST_WORD_EXIT_RE = re.compile(r"(?:exit|return)(?![\w./-])")
+_LINE_ENDINGS = ("&&", "||", "|", "&", "\\")
 
 
-def _unfenced(text: str) -> str:
-    lines = text.split("\n")
-    mask = _fence_mask(lines)
-    return "\n".join(line for line, fenced in zip(lines, mask) if not fenced)
+@dataclasses.dataclass(frozen=True)
+class _HostBlocks:
+    """What one scan of a text found for one block kind (D1): the body lines of
+    each well-formed closed block, whether one stayed unclosed, and whether a
+    near-miss fence was seen."""
+    blocks: tuple[tuple[str, ...], ...]
+    unclosed: bool
+    near_miss: bool
+
+    @property
+    def well_formed(self) -> bool:
+        return not (self.unclosed or self.near_miss)
 
 
-_GAP = r"(?:[ \t]+(?:\n[ \t]*)?|\n[ \t]*)"  # whitespace with at most one line break counts as one space
-_JOINER_RES = tuple(re.compile(pattern) for pattern in (
-    r"," + _GAP + r"and" + _GAP, r"," + _GAP + r"then" + _GAP, r"," + _GAP,
-    _GAP + r"and" + _GAP, _GAP + r"then" + _GAP, _GAP + r"or" + _GAP))
-# The end of a sentence: closing punctuation outside a code span, or before a line break that opens a new step.
-_SENTENCE_REST_RE = re.compile(r"(?:`[^`\n]*`|[^`]|`)*?(?:[.!?](?=\s|$)|(?=\n[ \t]*(?:\n|[-*+][ \t]|\d+[.)][ \t]|Run[ \t]+`))|\Z)")
+def _host_blocks(lines: Sequence[str], kind: str) -> _HostBlocks:
+    """The fenced blocks of ``kind`` (``host-rerun`` or ``host-setup``) in
+    ``lines`` (D1). The fence state is ``_fence_mask``'s: a block is one only at
+    the top level, opened by up to three spaces, three or more backticks and
+    exactly ``kind`` as the info string, and closed by a backtick fence of at
+    least that length with no info string. A fence that names ``kind`` in any
+    other way at the top level (a tilde, another case or extra text, any
+    indentation, after a list marker or a blockquote ``>``) is a near miss and is never read as a block; a fence inside
+    another fence's body is an example and is neither, unless the outer fence
+    is a backtick fence no longer than the inner opening (the writer forgot to
+    close it: a near miss). Any fence still open at the end of ``lines``, of any
+    info string, makes the scan unclosed."""
+    blocks: list[tuple[str, ...]] = []
+    near = False
+    fence: tuple[str, int] | None = None
+    body: list[str] | None = None
+    for line in lines:
+        match = _FENCE_RE.match(line)
+        if fence is None:
+            if match:
+                fence = (match.group(1)[0], len(match.group(1)))
+                info = match.group(2).strip()
+                if fence[0] == "`" and info == kind:
+                    body = []
+                elif kind in info.lower():
+                    near = True
+                continue
+            loose = _LOOSE_FENCE_RE.match(line)
+            if loose and kind in loose.group(2).lower():
+                near = True
+            continue
+        if match and match.group(1)[0] == fence[0] and len(match.group(1)) >= fence[1] and not match.group(2).strip():
+            if body is not None:
+                blocks.append(tuple(body))
+                body = None
+            fence = None
+            continue
+        if body is not None:
+            body.append(line)
+        elif (match and fence[0] == "`" and match.group(1)[0] == "`" and len(match.group(1)) >= fence[1]
+              and match.group(2).strip() == kind):
+            # A block of ``kind`` opened inside an outer backtick fence that its own closer would also close
+            # (the outer one is not longer): the writer forgot to close the outer fence, so it is no example.
+            near = True
+    return _HostBlocks(tuple(blocks), fence is not None, near)
 
 
-def _leading_span_run(text: str, start: int) -> tuple[list[str], int]:
-    """``_leading_spans`` and where the last span it took ends."""
-    spans: list[str] = []
-    position = start
-    while True:
-        found = _SPAN_RE.match(text, position)
-        if found is None:
-            break
-        spans.append(found.group(1).strip())
-        position = found.end()
-        for joiner in _JOINER_RES:
-            gap = joiner.match(text, position)
-            if gap is not None and _SPAN_RE.match(text, gap.end()):
-                position = gap.end()
-                break
-        else:
-            break
-    return [span for span in spans if span], position
-
-
-def _leading_spans(text: str, start: int) -> list[str]:
-    """The inline code spans that open ``text[start:]``: the first span, then
-    each next one only when exactly a joiner (``, ``, `` and ``, ``, and ``,
-    ``, then ``, `` then ``, `` or ``) lies between it and the previous span; a
-    line break in the joiner's whitespace counts as a space. The first other
-    text ends the list."""
-    return _leading_span_run(text, start)[0]
+def _command_lines(body: Sequence[str]) -> tuple[str, ...] | None:
+    """The command lines of a block body (D2): blank and ``#`` lines are
+    skipped, every other line is one command as written. ``None`` when a line is
+    not well formed: it ends in a backslash, ``&&``, ``||``, ``|`` or ``&``,
+    contains ``#`` or ``<<``, is only fence characters, or begins with ``exit`` or ``return`` (each can
+    swallow or skip what the script runs after it)."""
+    lines: list[str] = []
+    for raw in body:
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if ("#" in line or "<<" in line or line.endswith(_LINE_ENDINGS) or _FIRST_WORD_EXIT_RE.match(line)
+                or _FENCE_ONLY_RE.match(line)):
+            return None
+        lines.append(line)
+    return tuple(lines)
 
 
 def host_commands(flow: Flow) -> list[str]:
-    """A flow's declared commands (D2): the leading inline code spans of each
-    sentence of its text (fenced blocks left out) that begins with ``Run``. A
-    span inside a parenthesis or after a clause is not a command; a flow with
-    none is not rerunnable (the Controller never guesses a command). A flow with
-    a ``Run`` step from which no command is read (a span wrapped across a line,
-    a double-backtick or an empty span, or one hidden in an ``Expected:``
-    sentence) is not rerunnable either, and neither is a flow whose ``Run``
-    sentence still holds a code span or a backtick after the commands taken
-    (``Run `a` and then `b` ``, a span after a double-backtick): an
-    incomplete extraction fails closed rather than running only some commands."""
-    text = _unfenced(flow.text)
-    if any(line.count("`") % 2 or "```" in line for line in text.split("\n")):
-        return []  # an unpaired or triple backtick makes span pairing ambiguous: fail closed, never guess a command
-    while True:  # a parenthetical, nested ones included, is a note and never declares a command
-        stripped = _PAREN_RE.sub(lambda found: found.group(1) or " " * len(found.group(0)), text)
-        if stripped == text:
-            break
-        text = stripped
-    for region in _EXPECTED_REGION_RE.finditer(text):  # pairing-free: expected prose never supplies a command
-        if any(_leading_span_run(text, run.end())[0] for run in _ANY_RUN_RE.finditer(text, region.start(), region.end())):
-            return []
-    declared = {found.start() for found in _ANY_RUN_RE.finditer(text)}  # every ``Run`` step the text states
-    text = _EXPECTED_RE.sub(  # expected prose declares none; its closing punctuation still ends the sentence
-        lambda found: found.group(1) or (  # a code span is a command's text: never touched (``Expected:`` in it stays)
-            " " * (len(found.group(0)) - 1) + (found.group(0)[-1] if found.group(0)[-1] in ".!?" else " ")),
-        text)
-    commands: list[str] = []
-    openers = set()
-    for opener in _RUN_RE.finditer(text):
-        spans, end = _leading_span_run(text, opener.end())
-        if spans:  # an opener counts as read only when a command was taken from it
-            openers.add(opener.start() + opener.group(0).index("Run"))
-            if "`" in _SENTENCE_REST_RE.match(text, end).group(0):  # a span of the sentence not taken as a command
-                return []
-        commands.extend(spans)
-    if not declared <= openers:  # a ``Run`` step that no opener read is never skipped: the flow is not rerunnable
+    """A flow's commands (D1-D3): the lines of its one ``host-rerun`` block. A
+    flow with no such block, or with anything the rules do not accept (two
+    blocks, an unclosed one, a near-miss fence anywhere in the flow, an empty
+    block, a line that is not well formed) has none: nothing is read from prose
+    and the Controller never guesses a command."""
+    found = _host_blocks(flow.text.split("\n"), HOST_RERUN_AREA)
+    if not found.well_formed or len(found.blocks) != 1:
         return []
-    return commands
+    return list(_command_lines(found.blocks[0]) or ())
 
 
-def host_setup(checklist_text: str) -> tuple[str, ...]:
-    """The spans of the checklist's ``Setup`` paragraph outside every flow
-    (D2), by the same span rule: the paragraph that begins ``Setup:`` or
-    ``**Setup:**`` (``Run`` may follow the label). Empty when there is none."""
-    try:
-        flows = read_flows(checklist_text)
-    except ChecklistUnrecognised:
-        flows = []
-    lines = checklist_text.split("\n")
-    mask = _fence_mask(lines)
-    for index, line in enumerate(lines):
-        label = None if mask[index] else _SETUP_RE.match(line)
-        if label is None:
-            continue
-        paragraph = [line]
-        for follow, fenced in zip(lines[index + 1:], mask[index + 1:]):
-            if not follow.strip() or fenced:
-                break
-            paragraph.append(follow)
-        body = "\n".join(paragraph)
-        if any(line.strip() in flow.text for flow in flows):
-            continue
-        start = label.end()
-        run = re.compile(r"Run[ \t]+(?=`)").match(body, start)
-        return tuple(_leading_spans(body, run.end() if run else start))
-    return ()
+def host_setup(checklist_text: str, *, read_file: Callable[[str], str | None] | None = None) -> tuple[str, ...] | None:
+    """The checklist's shared preparation (D4): the lines of the one
+    ``host-setup`` block of the checklist's section (or of the file the section
+    links to, read through ``read_file``). ``()`` when the section has no
+    ``host-setup`` text at all, ``None`` when the setup is not well formed (two
+    blocks, an unclosed one, a near-miss fence, a line D2 refuses): the lines
+    run before every command, so a half-read setup is never run. Raises
+    :class:`ChecklistUnrecognised` when the section is missing or its link
+    cannot be read."""
+    lines = _section_lines(checklist_text, read_file)[0]
+    found = _host_blocks(lines, HOST_SETUP_AREA)
+    if not found.well_formed or len(found.blocks) > 1:
+        return None
+    return _command_lines(found.blocks[0]) if found.blocks else ()
 
 
 def host_command_body(command: str) -> str | None:
@@ -2626,7 +2665,7 @@ def _host_log(commands: Sequence[Mapping[str, Any]]) -> bytes:
 
 
 def host_rerun(
-    candidate: Candidate, flows: Sequence[Flow], entries: Sequence[Entry], *, setup: Sequence[str],
+    candidate: Candidate, flows: Sequence[Flow], entries: Sequence[Entry], *, setup: Sequence[str] | None,
     runtime_root: Path, job_id: str, timeout_seconds: int, run: Callable[..., Any],
     snapshot: Callable[..., Mapping[str, Any]], ownership_var: str, ownership_tag: str,
 ) -> tuple[list[Entry], dict[str, Any]]:
@@ -2647,8 +2686,9 @@ def host_rerun(
     for entry in environment_entries(entries):
         flow = by_flow.get(entry.flow_id)
         bodies = [host_command_body(command) for command in (host_commands(flow) if flow else [])]
-        if not bodies or None in bodies:
-            reason = "no command" if not bodies else "a command is not rerunnable"
+        if setup is None or not bodies or None in bodies:
+            reason = (NO_SETUP_REASON if setup is None else NO_BLOCK_REASON if not bodies
+                      else "a command is not rerunnable")
             report["flows"].append({"flow_id": entry.flow_id, "rerun": False, "reason": reason, "passed": False})
             continue
         todo.append((entry, [body for body in bodies if body is not None]))
@@ -2683,7 +2723,7 @@ def host_rerun(
             report["unavailable"] = refused
         else:
             for entry, bodies in todo:
-                done = _rerun_flow(entry, bodies, setup=setup, launcher=launcher, clone=clone, env=env, run=run,
+                done = _rerun_flow(entry, bodies, setup=tuple(setup or ()), launcher=launcher, clone=clone, env=env, run=run,
                                    deadline=deadline, logs=logs, runtime_root=runtime_root, rel=rel)
                 report["flows"].append(done["report"])
                 if done["entry"] is not None:
@@ -2725,15 +2765,36 @@ def _unshare_refusal(launcher: Sequence[str], clone: Path, env: Mapping[str, str
     return None
 
 
+def host_script(setup: Sequence[str], body: str, nonce: str) -> str:
+    """The script the host runs for one command (FT2 D2): the setup lines and
+    the command joined with ``; `` (FT1), then a per-run sentinel that reports
+    the command's own status and exits with it. A line that swallows what
+    follows it (``exec``, a ``trap`` that exits 0, ``kill $$``) leaves no
+    sentinel, and no sentinel is a failure, never a pass."""
+    return ("; ".join([*setup, body]) + f"; __ft2=$?; printf '\\n{nonce}:%s\\n' \"$__ft2\"; exit \"$__ft2\"")
+
+
+def _read_sentinel(stdout: str, nonce: str) -> tuple[str, int | None]:
+    """``stdout`` without the sentinel line, and the status it reports, or
+    ``None`` unless this run's sentinel appears exactly once. Ordinary output
+    after it (an ``EXIT`` trap's cleanup message) is kept, not a failure; a
+    second sentinel line is ambiguous and so is no sentinel."""
+    found = list(re.finditer(rf"\n{re.escape(nonce)}:(\d+)(?=\n)", stdout))
+    if len(found) != 1:
+        return stdout, None
+    return stdout[:found[0].start()] + stdout[found[0].end() + 1:], int(found[0].group(1))
+
+
 def _rerun_flow(entry: Entry, bodies: Sequence[str], *, setup: Sequence[str], launcher: Sequence[str], clone: Path,
                 env: Mapping[str, str], run: Callable[..., Any], deadline: float, logs: Path, runtime_root: Path,
                 rel: str) -> dict[str, Any]:
     commands: list[dict[str, Any]] = []
     passed = True
     for body in bodies:
-        script = "; ".join([*setup, body])
+        nonce = secrets.token_hex(16)  # fresh per run: no checklist text can know it (FT2 D2)
+        script = host_script(setup, body, nonce)
         remaining = deadline - time.monotonic()
-        item: dict[str, Any] = {"command": body, "status": None, "timed_out": False, "output": ""}
+        item: dict[str, Any] = {"command": body, "status": None, "timed_out": False, "output": "", "sentinel": None}
         if remaining <= 0:
             item["timed_out"] = True
         else:
@@ -2743,10 +2804,15 @@ def _rerun_flow(entry: Entry, bodies: Sequence[str], *, setup: Sequence[str], la
                 item["output"] = f"could not be run: {exc}"
             else:
                 item["status"], item["timed_out"] = ran.exit_code, bool(ran.timed_out)
-                item["output"] = (ran.stdout + ran.stderr).decode("utf-8", "backslashreplace")
+                stdout, item["sentinel"] = _read_sentinel(ran.stdout.decode("utf-8", "backslashreplace"), nonce)
+                item["output"] = stdout + ran.stderr.decode("utf-8", "backslashreplace")
+        failed = item["timed_out"] or item["status"] != 0 or item["sentinel"] != 0
+        item["failed"] = failed
         item["status_text"] = _status_text(item["status"], item["timed_out"])
+        if failed and not item["timed_out"] and item["status"] == 0:
+            item["status_text"] = "no passing sentinel"  # the shell ended before the command's own status was reported
         commands.append(item)
-        if item["timed_out"] or item["status"] != 0:
+        if failed:
             passed = False
             break
     content = _host_log(commands)
@@ -2754,8 +2820,8 @@ def _rerun_flow(entry: Entry, bodies: Sequence[str], *, setup: Sequence[str], la
     log_path = runtime.write_bytes(runtime_root, f"{rel}/logs/{log_name}", content)
     named = "; ".join(f"`{item['command']}` {item['status_text']}" for item in commands)
     summary = bounded_summary(f"{HOST_SUMMARY_PREFIX} {named}")
-    shown = [{"command": item["command"], "status": item["status"], "timed_out": item["timed_out"]}
-             for item in commands]
+    shown = [{"command": item["command"], "status": item["status"], "timed_out": item["timed_out"],
+              "status_text": item["status_text"], "ok": not item["failed"]} for item in commands]
     flow_report = {"flow_id": entry.flow_id, "rerun": True, "passed": passed, "commands": shown,
                    "log": str(log_path)}
     status, reason = (STATUS_PASSED, None) if passed else (STATUS_FAILED, REASON_ENVIRONMENT)

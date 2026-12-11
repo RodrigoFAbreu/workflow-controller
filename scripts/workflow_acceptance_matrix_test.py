@@ -8875,6 +8875,7 @@ SHIPPED_TEMPLATE_STATE = {"schema_version": 1, "active_work_item_id": None, "wor
 CONFIG_PATH = "docs/ai-workflow/WORKFLOW_CONFIG.json"
 STATE_PATH = "docs/ai-workflow/WORKFLOW_STATE.json"
 FAKE_GH = {"path": "/usr/local/bin/gh", "sha256": "a" * 64}
+BY_OWNER = {"author": {"login": "o"}, "authorAssociation": "OWNER"}
 
 
 def pr_record(head, *, decision="", reviews=None, checks="success"):
@@ -8887,7 +8888,7 @@ def pr_record(head, *, decision="", reviews=None, checks="success"):
 
 
 def changes_requested(head, review_id="R1", body="please fix x"):
-    return [{"id": review_id, "state": "CHANGES_REQUESTED", "body": body, "commit": {"oid": head}}]
+    return [{"id": review_id, **BY_OWNER, "state": "CHANGES_REQUESTED", "body": body, "commit": {"oid": head}}]
 
 
 class RetiredDefaultVersionProcess(MatrixCase):

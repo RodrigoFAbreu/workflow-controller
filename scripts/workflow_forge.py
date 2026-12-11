@@ -27,6 +27,9 @@ from pathlib import Path
 #: A full page of results is undecidable: `gh pr list` truncates at `--limit`,
 #: so a green match could be taken as unique while a red one is omitted.
 FORGE_PR_LIST_LIMIT = 200
+#: `gh pr list` returns at most the first 100 reviews of a pull request (one
+#: page, oldest first), so a record holding 100 or more may omit the newest.
+FORGE_REVIEW_PAGE_LIMIT = 100
 FORGE_QUERY_NAME = "pr-list-v1"
 FORGE_TIMEOUT_SECONDS = 30
 _JSON_FIELDS = "number,url,state,headRefOid,reviewDecision,reviews,statusCheckRollup"
@@ -35,6 +38,13 @@ _COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
 _REMOTE_RE = re.compile(r"^(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)(?P<repo>[^/]+/[^/]+?)(?:\.git)?/?$")
 _PR_STATES = {"OPEN": "open", "CLOSED": "closed", "MERGED": "merged"}
 _DECISIONS = {"APPROVED", "CHANGES_REQUESTED", "REVIEW_REQUIRED"}
+#: The review authors whose reviews count, by the repository owner's type:
+#: the owner always; on a user-owned repository its collaborators too, who
+#: have write access there. On an organization-owned repository, or when the
+#: owner's type is unknown, a collaborator or member may hold read access
+#: only, so only the owner's reviews count.
+_COUNTED_ASSOCIATIONS = {"User": {"OWNER", "COLLABORATOR", "MEMBER"}}
+_OWNER_ONLY = {"OWNER"}
 _FAILED_CONCLUSIONS = {"FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE", "STALE"}
 _PENDING_STATUSES = {"QUEUED", "IN_PROGRESS", "WAITING", "PENDING", "REQUESTED"}
 
@@ -75,6 +85,29 @@ def gh_argv(repository: str, queried_commit: str, gh_path: str = "gh") -> list[s
     """The one fixed query, as an argv (`--limit` explicit, no shell)."""
     return [gh_path, "pr", "list", "--repo", repository, "--state", "all", "--search", queried_commit,
             "--limit", str(FORGE_PR_LIST_LIMIT), "--json", _JSON_FIELDS]
+
+
+def owner_argv(repository: str, gh_path: str = "gh") -> list[str]:
+    """The fixed query for the repository owner's type (no shell)."""
+    return [gh_path, "repo", "view", repository, "--json", "isInOrganization"]
+
+
+def parse_owner_raw(raw) -> str | None:
+    """`User` or `Organization` from the verbatim stdout of `owner_argv`: a
+    JSON object with exactly the one key `isInOrganization` holding a bool.
+    Anything else is None (unknown)."""
+    try:
+        document = json.loads(raw)
+    except (TypeError, ValueError, RecursionError):
+        return None
+    if not isinstance(document, dict) or list(document) != ["isInOrganization"]:
+        return None
+    value = document["isInOrganization"]
+    if value is True:
+        return "Organization"
+    if value is False:
+        return "User"
+    return None
 
 
 def _git(repo_root: Path, *args: str) -> str:
@@ -252,7 +285,30 @@ def _checks(rollup) -> dict:
     return {"state": state, "failing": sorted(set(failing))}
 
 
-def _derive(record: dict) -> dict:
+def _counted_reviews(reviews: list, owner_type) -> list[dict]:
+    """The reviews that count: a pull-request review counts only when its
+    author has write access, the same reviewers GitHub's review decision
+    counts. That is established for the repository owner, and for a
+    collaborator of a user-owned repository; a review whose author or
+    association is missing or of another kind does not count. A record that
+    may have omitted reviews (a full review page) has none that count."""
+    if len(reviews) >= FORGE_REVIEW_PAGE_LIMIT:
+        return []
+    allowed = _COUNTED_ASSOCIATIONS.get(owner_type, _OWNER_ONLY) if isinstance(owner_type, str) else _OWNER_ONLY
+    counted = []
+    for review in reviews:
+        if not isinstance(review, dict):
+            continue
+        author = review.get("author")
+        login = author.get("login") if isinstance(author, dict) else None
+        association = review.get("authorAssociation")
+        if not isinstance(login, str) or not login or not isinstance(association, str) or association not in allowed:
+            continue
+        counted.append(review)
+    return counted
+
+
+def _derive(record: dict, owner_type=None) -> dict:
     state = _PR_STATES.get(str(record.get("state")))
     head = record.get("headRefOid")
     if state is None or not isinstance(head, str) or not _COMMIT_RE.match(head):
@@ -263,16 +319,21 @@ def _derive(record: dict) -> dict:
     reviews = record.get("reviews") or []
     if not isinstance(reviews, list):
         raise ForgeUnparseableError("reviews is not a list")
-    requested = [r for r in reviews if isinstance(r, dict) and r.get("state") == "CHANGES_REQUESTED"]
+    counted = _counted_reviews(reviews, owner_type)
+    requested = [r for r in counted if r.get("state") == "CHANGES_REQUESTED"]
     findings = requested[-1].get("body") if requested else None
     decision = record.get("reviewDecision") or None
     if decision is not None and decision not in _DECISIONS:
         raise ForgeUnparseableError(f"unknown reviewDecision {decision!r}")
-    # The latest review that carries the decision, so a later COMMENTED review
-    # neither makes an approval of an earlier head current nor re-keys a
-    # changes request; with no such review, the latest review of any kind.
-    carrying = [r for r in reviews if isinstance(r, dict) and r.get("state") == decision]
-    latest = carrying[-1] if carrying else (reviews[-1] if reviews else None)
+    # Only the latest counted review whose state is the decision sets
+    # review_id and reviewed_head, so a later COMMENTED review neither makes an
+    # approval of an earlier head current nor re-keys a changes request. With
+    # no such review (no decision, REVIEW_REQUIRED, or a decision no counted
+    # review carries) both stay null, and the pull request is neither approved
+    # nor objected to at any head. A review that does not count never sets
+    # review_id, reviewed_head or findings.
+    carrying = [r for r in counted if r.get("state") == decision] if decision is not None else []
+    latest = carrying[-1] if carrying else None
     reviewed_head = review_id = None
     if isinstance(latest, dict):
         commit = latest.get("commit") or {}
@@ -292,13 +353,14 @@ NO_PULL_REQUEST = {"pr": None, "state": "none", "head": None, "review_decision":
                    "checks": {"state": "pending", "failing": []}, "review_id": None, "findings": None}
 
 
-def parse_forge_raw(raw: str, repository: str, queried_commit: str) -> dict:
+def parse_forge_raw(raw: str, repository: str, queried_commit: str, owner_type=None) -> dict:
     """The single parser both sources use: derives the fact from the verbatim
     stdout of the fixed query. A full page (200 or more records) and more than
     one open pull request are `forge_undecidable`; unparseable input is
     `forge_unparseable`. With no open record the newest closed or merged one
     stands; with none at all the fact is `state: none`. Nothing the reporter
-    derived is read."""
+    derived is read. `owner_type` (`User`, `Organization` or None for
+    unknown) decides whose reviews count (`_counted_reviews`)."""
     if not _REPOSITORY_RE.match(repository or ""):
         raise ForgeRepositoryMismatchError(f"repository {repository!r} is not <owner>/<name>")
     if not _COMMIT_RE.match(queried_commit or ""):
@@ -317,25 +379,37 @@ def parse_forge_raw(raw: str, repository: str, queried_commit: str) -> dict:
         raise ForgeUndecidableError(
             f"{len(opened)} open pull requests carry {queried_commit}: {sorted(r.get('number') for r in opened)}")
     if opened:
-        return _derive(opened[0])
+        return _derive(opened[0], owner_type)
     if not records:
         return json.loads(json.dumps(NO_PULL_REQUEST))
     numbered = [r for r in records if isinstance(r.get("number"), int)]
     if len(numbered) != len(records):
         raise ForgeUnparseableError("a pull request record has no number")
-    return _derive(max(numbered, key=lambda r: r["number"]))
+    return _derive(max(numbered, key=lambda r: r["number"]), owner_type)
 
 
 def query_forge_pr_facts(repo_root: Path, queried_commit: str, *, run=_default_run, resolve=None) -> dict:
-    """Runs the fixed query for `queried_commit` and returns `{facts, raw,
-    raw_sha256, repository, queried_commit, gh_path, gh_sha256}`. `run(argv,
+    """Runs the fixed query for `queried_commit`, then the owner-type query,
+    and returns `{facts, raw, raw_sha256, repository, queried_commit, gh_path,
+    gh_sha256, owner_argv, owner_type, owner_raw_sha256}`. `run(argv,
     timeout) -> stdout` is the test seam (the module's own default runs the
     absolute path, no shell, 30 seconds); `resolve` defaults to `resolve_gh`.
+    A failed or unparseable owner-type query never fails the query: the owner
+    type is then None (unknown) and only the owner's reviews count; its
+    `owner_raw_sha256` is None when it printed nothing usable to digest.
     Writes nothing and raises a `ForgeError` that names its code."""
     repository = origin_repository(Path(repo_root))
     gh = (resolve or resolve_gh)(Path(repo_root))
     raw = run(gh_argv(repository, queried_commit, gh["path"]), FORGE_TIMEOUT_SECONDS)
-    facts = parse_forge_raw(raw, repository, queried_commit)
+    owner_query = owner_argv(repository, gh["path"])
+    try:
+        owner_raw = run(owner_query, FORGE_TIMEOUT_SECONDS)
+    except (ForgeError, ValueError):  # a refusal, a timeout, or stdout that is not UTF-8
+        owner_raw = None
+    owner_type = parse_owner_raw(owner_raw) if isinstance(owner_raw, str) else None
+    owner_raw_sha256 = hashlib.sha256(owner_raw.encode("utf-8")).hexdigest() if isinstance(owner_raw, str) else None
+    facts = parse_forge_raw(raw, repository, queried_commit, owner_type)
     return {"facts": facts, "raw": raw, "raw_sha256": hashlib.sha256(raw.encode("utf-8")).hexdigest(),
             "repository": repository, "queried_commit": queried_commit,
-            "gh_path": gh["path"], "gh_sha256": gh["sha256"]}
+            "gh_path": gh["path"], "gh_sha256": gh["sha256"],
+            "owner_argv": owner_query, "owner_type": owner_type, "owner_raw_sha256": owner_raw_sha256}

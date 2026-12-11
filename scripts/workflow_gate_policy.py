@@ -1642,7 +1642,8 @@ def store_workflow_pr_fact(repo_root: Path, state: dict, work_item_id: str, quer
                            run_ref: str | None = None) -> tuple[dict, dict]:
     """Stores the Workflow's own query result (`query_forge_pr_facts`'s dict)
     as the `gate_evidence.pr` fact, provenance `workflow_gh` with the `gh`
-    path and sha256 that answered. A query that found no pull request stores
+    path and sha256 that answered and the owner-type query (`owner_argv`, the
+    `owner_type` it established or null, `owner_raw_sha256`). A query that found no pull request stores
     `state: none`. Replacing `pr` never touches `pr_keys.reopened_for` or
     `applied`. It does not reopen: reopening is `reopen_work_item`'s."""
     work_item = _work_item(state, work_item_id)
@@ -1651,7 +1652,9 @@ def store_workflow_pr_fact(repo_root: Path, state: dict, work_item_id: str, quer
     evidence = gate_evidence_of(work_item)
     provenance = {"source": SOURCE_WORKFLOW_GH, "fetched_by": {"name": "workflow-gh", "version": forge.FORGE_QUERY_NAME},
                   "fetched_at": now, "raw_sha256": query["raw_sha256"], "run_ref": run_ref,
-                  "gh_path": query["gh_path"], "gh_sha256": query["gh_sha256"]}
+                  "gh_path": query["gh_path"], "gh_sha256": query["gh_sha256"],
+                  "owner_argv": query.get("owner_argv"), "owner_type": query.get("owner_type"),
+                  "owner_raw_sha256": query.get("owner_raw_sha256")}
     fact = _build_fact(repo_root, work_item_id, work_item, derived, source=SOURCE_WORKFLOW_GH,
                        provenance=provenance, repository=query["repository"],
                        queried_commit=query["queried_commit"], now=now, seq=_next_seq(evidence))

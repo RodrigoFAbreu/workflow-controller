@@ -520,6 +520,60 @@ fi
 DIFF_FILE="$BUNDLE_DIR/DIFF.patch"
 git diff "$BASE_SHA" -- . > "$DIFF_FILE"
 
+# --- copy containment (workflow-2.29.18): a review bundle is sent to
+# reviewers outside this machine, so files/ only ever holds bytes of files
+# that live inside this repository, outside its .git directory, and that Git
+# tracks. The helpers below are the checks the two copy loops share; a path
+# that fails one is skipped with a warning naming the rule, never copied.
+
+# True when $1 (a repository-relative path) or one of its parent
+# directories is a symlink in the working tree.
+path_has_symlink_component() {
+  local rest=$1 prefix=""
+  while [[ "$rest" == */* ]]; do
+    prefix+="${rest%%/*}"
+    rest=${rest#*/}
+    [[ -L "$prefix" ]] && return 0
+    prefix+="/"
+  done
+  [[ -L "$prefix$rest" ]]
+}
+
+# Prints the repository-relative real path of $1 (every symlink followed,
+# from the repository root). Fails, printing the rule it broke instead, when
+# that real path lies outside the repository root or inside a .git directory.
+resolve_inside_repository() {
+  python3 -I -c '
+import os
+import sys
+
+root = os.path.realpath(sys.argv[1])
+rel = os.path.relpath(os.path.realpath(os.path.join(root, sys.argv[2])), root)
+if rel in (os.curdir, os.pardir) or rel.startswith(os.pardir + os.sep) or os.path.isabs(rel):
+    sys.stdout.write("its real path lies outside the repository")
+    sys.exit(1)
+if ".git" in rel.split(os.sep):
+    sys.stdout.write("its real path lies inside .git")
+    sys.exit(1)
+sys.stdout.write(rel)
+' "$REPO_ROOT" "$1"
+}
+
+# True when Git's index lists exactly the path $1 (a literal pathspec, so a
+# glob character names itself). With "tracked-only", one of this run's own
+# intent-to-add entries (an untracked file, marked above) does not count.
+git_lists_path() {
+  local listed untracked
+  IFS= read -r -d '' listed < <(git --literal-pathspecs ls-files -z -- "$1" < /dev/null) || return 1
+  [[ "$listed" == "$1" ]] || return 1
+  if [[ "${2:-}" == "tracked-only" ]] && ((${#UNTRACKED_FILES[@]} > 0)); then
+    for untracked in "${UNTRACKED_FILES[@]}"; do
+      [[ "$untracked" == "$1" ]] && return 1
+    done
+  fi
+  return 0
+}
+
 # --- generated: files/ (final copies of changed files, excluding deletions) ---
 rm -rf "$FILES_DIR"
 mkdir -p "$FILES_DIR"
@@ -547,6 +601,23 @@ while IFS= read -r -d '' status && IFS= read -r -d '' path; do
   case "$path" in
     .ai-review/source/*) continue ;;
   esac
+  # A tracked symlink (or a path under a symlinked directory) is copied by
+  # content, as before, only when it resolves to a file Git lists inside the
+  # repository; `[[ -f ]]` and `cp` follow symlinks, so one pointing outside
+  # the repository would otherwise copy that outside file into the bundle
+  # (workflow-2.29.18). files/ never holds a symlink itself: bundle_id
+  # refuses one. A path that resolves to no regular file is skipped below,
+  # silently, as before.
+  if [[ -f "$path" ]] && path_has_symlink_component "$path"; then
+    if ! real_rel=$(resolve_inside_repository "$path"); then
+      echo "warning: skipping changed path ($real_rel): $path" >&2
+      continue
+    fi
+    if ! git_lists_path "$real_rel"; then
+      echo "warning: skipping changed path (it resolves to a path Git does not track): $path" >&2
+      continue
+    fi
+  fi
   if [[ -f "$path" ]]; then
     mkdir -p "$FILES_DIR/$(dirname -- "$path")"
     cp -- "$path" "$FILES_DIR/$path"
@@ -584,12 +655,47 @@ if [[ -s "$CONTEXT_FILES_LIST" ]]; then
         continue
         ;;
     esac
-    if [[ -f "$ctx_path" ]]; then
-      mkdir -p "$FILES_DIR/$(dirname -- "$ctx_path")"
-      cp -- "$ctx_path" "$FILES_DIR/$ctx_path"
-    else
-      echo "warning: context file listed but not found: $ctx_path" >&2
+    # Containment (workflow-2.29.18): CONTEXT_FILES.txt is written by an
+    # author or an agent, so a listed path is copied only when it is a
+    # normalized repository-relative path outside any .git directory, names a
+    # regular file (not a symlink) that Git tracks, and its real path lies
+    # inside the repository. Anything else is skipped with a warning naming
+    # the rule it broke -- never copied, and never a path that would make the
+    # copy write outside files/.
+    ctx_refusal=""
+    case "$ctx_path" in
+      /*) ctx_refusal="an absolute path" ;;
+      "~"*) ctx_refusal="a path starting with ~" ;;
+    esac
+    if [[ -z "$ctx_refusal" ]]; then
+      case "/$ctx_path/" in
+        */../*) ctx_refusal="a .. path component" ;;
+        */.git/*) ctx_refusal="inside .git" ;;
+        */./* | *//*) ctx_refusal="not a normalized repository-relative path" ;;
+      esac
     fi
+    if [[ -n "$ctx_refusal" ]]; then
+      echo "warning: skipping context file in CONTEXT_FILES.txt ($ctx_refusal): $ctx_path" >&2
+      continue
+    fi
+    if [[ -L "$ctx_path" ]]; then
+      echo "warning: skipping context file in CONTEXT_FILES.txt (a symlink): $ctx_path" >&2
+      continue
+    fi
+    if [[ ! -f "$ctx_path" ]]; then
+      echo "warning: context file listed but not found: $ctx_path" >&2
+      continue
+    fi
+    if ! git_lists_path "$ctx_path" tracked-only; then
+      echo "warning: skipping context file in CONTEXT_FILES.txt (not a file Git tracks): $ctx_path" >&2
+      continue
+    fi
+    if ! ctx_refusal=$(resolve_inside_repository "$ctx_path"); then
+      echo "warning: skipping context file in CONTEXT_FILES.txt ($ctx_refusal): $ctx_path" >&2
+      continue
+    fi
+    mkdir -p "$FILES_DIR/$(dirname -- "$ctx_path")"
+    cp -P -- "$ctx_path" "$FILES_DIR/$ctx_path"
   done < "$CONTEXT_FILES_LIST"
 fi
 

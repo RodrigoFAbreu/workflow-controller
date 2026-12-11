@@ -5534,7 +5534,7 @@ class TestProtocolSchemaAndDescribe(unittest.TestCase):
         body, code = call("describe")
         self.assertEqual(code, wp.EXIT_OK)
         result = body["result"]
-        self.assertEqual((result["protocol_version"], result["workflow_release"]), ("1.5", "2.29.3"))
+        self.assertEqual((result["protocol_version"], result["workflow_release"]), ("1.5", "2.29.22"))
         caps = result["capabilities"]
         self.assertEqual(sorted(set(NEW_ACTION_IDS + NEW_1_2_ACTION_IDS) - set(caps["action_ids"])), [])
         self.assertEqual(caps["reserved_result_kinds"], [])
@@ -5544,7 +5544,7 @@ class TestProtocolSchemaAndDescribe(unittest.TestCase):
         self.assertIn("validation", caps["dispositions"])
 
     def test_the_release_constant_and_the_protocol_version(self):
-        self.assertEqual((wp.WORKFLOW_RELEASE, wp.PROTOCOL_VERSION, wp.PROTOCOL_MAJOR), ("2.29.3", "1.5", 1))
+        self.assertEqual((wp.WORKFLOW_RELEASE, wp.PROTOCOL_VERSION, wp.PROTOCOL_MAJOR), ("2.29.22", "1.5", 1))
         self.assertIn("validator", wp.WORKER_ROLES)
         self.assertEqual(wp.ACTIONS["acceptance.satisfy"]["role"], "validator")
         self.assertEqual(wp.ACTIONS["pr.apply_review"]["role"], "applier")
@@ -6345,6 +6345,7 @@ class _AutoLifecycle(_Lifecycle):
         self.pr = {"checks": "success", "review": None}
         self.review_seq = 0
         self.forge_calls = []
+        self.owner_calls = []
         self.refusals = []
         self.begun = []
         self.acceptances = []
@@ -6369,6 +6370,9 @@ class _AutoLifecycle(_Lifecycle):
         return [gpt.pr_record(head, **kwargs)]
 
     def run_forge(self, argv, timeout):
+        if argv[1:3] == ["repo", "view"]:  # the owner-type query that follows each pull-request query
+            self.owner_calls.append(argv)
+            return '{"isInOrganization":false}\n'
         self.forge_calls.append(argv)
         return json.dumps(self.records())
 
@@ -6797,6 +6801,7 @@ class TestAllHumanLifecycle(unittest.TestCase):
                               decision["action"]["id"]), ("38d", "automatic", "pr_query_due", "pr.apply_review"))
             decision = run.run(decision)
             self.assertEqual(len(run.forge_calls), 1, "the Workflow's own query ran")
+            self.assertEqual(run.owner_calls, [gpt.forge.owner_argv("o/r", gpt.FAKE_GH["path"])])
             self.assertEqual(run.begun[-1]["result"], "reopened")
             fact = run.item()["gate_evidence"]["pr"]
             self.assertEqual((fact["provenance"]["source"], fact["review_decision"]),

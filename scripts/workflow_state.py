@@ -3144,6 +3144,34 @@ def rollback_plan_approval_write(
 PLAN_APPROVAL_JOURNAL_PATH = Path(".ai-review/runtime/PLAN_APPROVAL_JOURNAL.json")
 PLAN_APPROVAL_JOURNAL_SCHEMA_VERSION = 3
 
+#: The bytes of randomness in a plan-approval `owner_token`: the journal's
+#: opening and a takeover's rotation mint it as `secrets.token_hex` of this
+#: many bytes, so a token is exactly twice as many lowercase hexadecimal
+#: characters. A token names the takeover's claim file and the owner's
+#: progress record, so only that exact shape is accepted
+#: (`plan_approval_owner_token_ok`).
+PLAN_APPROVAL_OWNER_TOKEN_BYTES = 16
+_PLAN_APPROVAL_OWNER_TOKEN_RE = re.compile(r"[0-9a-f]{%d}" % (2 * PLAN_APPROVAL_OWNER_TOKEN_BYTES))
+
+
+def plan_approval_owner_token_ok(token: object) -> bool:
+    """Whether `token` has the exact shape the Workflow mints for a
+    plan-approval `owner_token`: a `str` of 32 lowercase hexadecimal
+    characters, nothing else."""
+    return isinstance(token, str) and _PLAN_APPROVAL_OWNER_TOKEN_RE.fullmatch(token) is not None
+
+
+def _require_plan_approval_owner_token(token: object, source: str) -> str:
+    """`token` when it has the minted shape; otherwise
+    `PlanApprovalJournalUnavailableError` naming `source`. Called before a
+    token is used in any file name."""
+    if not plan_approval_owner_token_ok(token):
+        raise PlanApprovalJournalUnavailableError(
+            f"{source} carries an owner_token {token!r} that is not "
+            f"{2 * PLAN_APPROVAL_OWNER_TOKEN_BYTES} lowercase hexadecimal characters, the only shape "
+            f"the Workflow mints -- refusing to use it")
+    return token
+
 PLAN_APPROVAL_OUTCOME_COMMITTED = "COMMITTED"
 PLAN_APPROVAL_OUTCOME_NOT_COMMITTED = "NOT_COMMITTED"
 PLAN_APPROVAL_OUTCOME_AMBIGUOUS = "AMBIGUOUS"
@@ -3287,7 +3315,7 @@ def open_plan_approval_journal(
     expected_post_state_bytes = _serialize_state(expected_post_state)
     journal = {
         "schema_version": PLAN_APPROVAL_JOURNAL_SCHEMA_VERSION,
-        "owner_token": secrets.token_hex(16),
+        "owner_token": secrets.token_hex(PLAN_APPROVAL_OWNER_TOKEN_BYTES),
         "takeover_count": 0,
         "previous_owner_tokens": [],
         "quiescence_authorization": quiescence_authorization,
@@ -3353,7 +3381,9 @@ def read_plan_approval_journal(repo_root: Path, path: Path = PLAN_APPROVAL_JOURN
     """Reads and validates the journal, or returns `None` if none is
     open. Fails closed (`PlanApprovalJournalUnavailableError`) on any
     unreadable, unparseable, or malformed record -- an undecidable
-    journal must never be mistaken for "no transaction in progress"."""
+    journal must never be mistaken for "no transaction in progress".
+    The `owner_token` must have the minted shape
+    (`plan_approval_owner_token_ok`), since it names files."""
     full_path = plan_approval_journal_path(repo_root, path)
     try:
         raw = full_path.read_bytes()
@@ -3394,6 +3424,7 @@ def read_plan_approval_journal(repo_root: Path, path: Path = PLAN_APPROVAL_JOURN
         missing.append("previous_owner_tokens")
     if missing:
         raise PlanApprovalJournalUnavailableError(f"{full_path} is missing/malformed fields {missing}")
+    _require_plan_approval_owner_token(journal["owner_token"], str(full_path))
     return journal
 
 
@@ -3814,27 +3845,36 @@ def _acquire_plan_approval_guard_locked(
                 "the plan-approval mutation guard", held, guard_file))
         reclaim = True
     elif role == "takeover":
-        if held.get("step_class") == DESTRUCTIVE:
-            raise PlanApprovalTakeoverRefusedError(
-                f"the owner is inside destructive step {held.get('step')!r} (lease "
-                f"{held.get('lease_id')!r}) -- no takeover authorization breaks that window; "
-                f"resume in the owning session, or, if it is genuinely gone, remove "
-                f"{plan_approval_guard_path(repo_root, guard_path)} by hand once that is "
-                f"independently established"
-            )
-        if authorized_lease_id is not None and authorized_lease_id == held.get("lease_id"):
-            reclaim = True                 # the authorized break, exactly as quoted
-        else:
-            raise PlanApprovalTakeoverRefusedError(
-                f"the mutation guard is held (lease {held.get('lease_id')!r}, step "
-                f"{held.get('step')!r}) and does not match the authorized lease "
-                f"{authorized_lease_id!r} -- the owner is live; refusing to break it"
-            )
+        _refuse_unless_takeover_may_break_plan_approval_guard(
+            repo_root, held, authorized_lease_id, guard_path,
+        )
+        reclaim = True                     # the authorized break, exactly as quoted
     if not reclaim:
+        if held.get("step") == "takeover":
+            next_step = (
+                f"that guard is a takeover's: let a running takeover finish, or, if it died, "
+                f"re-run it: `workflow_state.plan_approval_takeover_evidence`, then "
+                f"`workflow_state.take_over_plan_approval_transaction` with the takeover literal "
+                f"and the guard-release literal "
+                f"{plan_approval_guard_release_authorization_literal(held)!r}")
+        elif held.get("step_class") == DESTRUCTIVE:
+            next_step = (
+                f"let the owning session finish (no takeover authorization breaks a destructive "
+                f"window); if that session is genuinely gone, remove "
+                f"{plan_approval_guard_path(repo_root, guard_path)} by hand once that is "
+                f"independently established; then run this again")
+        else:
+            next_step = (
+                f"let the owning session finish, or, if that session is gone, take the "
+                f"transaction over: `workflow_state.plan_approval_takeover_evidence`, then "
+                f"`workflow_state.take_over_plan_approval_transaction` with the takeover literal "
+                f"and the guard-release literal "
+                f"{plan_approval_guard_release_authorization_literal(held)!r}; then run this again")
         raise PlanApprovalGuardHeldError(
             f"the plan-approval mutation guard is held by lease {held.get('lease_id')!r} "
             f"(step {held.get('step')!r}, class {held.get('step_class')!r}) -- refusing to "
-            f"mutate the transaction concurrently with its owner"
+            f"mutate the transaction concurrently with its owner; this session presents a token "
+            f"that is not the owner's, so it is not the holder: {next_step}"
         )
 
     _release_plan_approval_guard_locked(repo_root, held.get("lease_id"), guard_path)
@@ -3846,6 +3886,29 @@ def _acquire_plan_approval_guard_locked(
             "reclamation -- refusing, having mutated nothing"
         ) from exc
     return body
+
+
+def _refuse_unless_takeover_may_break_plan_approval_guard(
+    repo_root: Path, held: dict, authorized_lease_id: str | None, guard_path: Path,
+) -> None:
+    """A takeover's rule for a guard of the current epoch, read by the
+    guard acquisition and by the takeover's own check before it claims
+    anything: a `"destructive"` guard is never broken, and an ordinary one
+    only when its `lease_id` is exactly the one the authorization quoted."""
+    if held.get("step_class") == DESTRUCTIVE:
+        raise PlanApprovalTakeoverRefusedError(
+            f"the owner is inside destructive step {held.get('step')!r} (lease "
+            f"{held.get('lease_id')!r}) -- no takeover authorization breaks that window; "
+            f"resume in the owning session, or, if it is genuinely gone, remove "
+            f"{plan_approval_guard_path(repo_root, guard_path)} by hand once that is "
+            f"independently established"
+        )
+    if authorized_lease_id is None or authorized_lease_id != held.get("lease_id"):
+        raise PlanApprovalTakeoverRefusedError(
+            f"the mutation guard is held (lease {held.get('lease_id')!r}, step "
+            f"{held.get('step')!r}) and does not match the authorized lease "
+            f"{authorized_lease_id!r} -- the owner is live; refusing to break it"
+        )
 
 
 def _release_plan_approval_guard_locked(repo_root: Path, lease_id: str, path: Path) -> None:
@@ -3882,6 +3945,10 @@ def release_plan_approval_guard(
 
 
 def plan_approval_owner_progress_path(repo_root: Path, owner_token: str) -> Path:
+    """The owner's progress record, named by its token; a token without the
+    minted shape is refused (`PlanApprovalJournalUnavailableError`) before
+    any path is built from it."""
+    _require_plan_approval_owner_token(owner_token, "the owner progress record's caller")
     return repo_root / f".ai-review/runtime/PLAN_APPROVAL_OWNER.{owner_token}.json"
 
 
@@ -4057,6 +4124,19 @@ def take_over_plan_approval_transaction(
        its `lease_id`/`step`/`step_class` is required too, and a
        `"destructive"` guard is refused outright -- no wording of an
        authorization changes that.
+    2a. **Check, before touching anything** -- the presented evidence is
+       checked against a fresh read of the live state before the claim
+       and the guard, whatever owner token it carries, so evidence that
+       does not match it is refused having mutated nothing: the live
+       journal must exist and carry the presented `owner_token` (else
+       `PlanApprovalTakeoverRefusedError`, or
+       `PlanApprovalTakeoverInProgressError` when a journal carrying
+       another token is open and a claim on the presented epoch is already
+       on disk; with no journal open it is the former); step 4's two binding checks (work item,
+       then the journal field for field) and its progress check must
+       hold; and a guard of that epoch on disk must be one the
+       authorization may break (step 3a's rule: never a `"destructive"`
+       one, an ordinary one only with the quoted `lease_id`).
     3. **Claim, exclusively** -- `os.link` the journal onto
        `PLAN_APPROVAL_JOURNAL.claim.<T>`, scoping this attempt to the one
        observed epoch; a live concurrent takeover of the same epoch
@@ -4068,7 +4148,18 @@ def take_over_plan_approval_transaction(
     4. **Re-verify under the guard** -- the journal's `owner_token` and
        the progress record's `step_seq`/`updated_at` must be exactly the
        values the authorization quoted; either having advanced proves the
-       owner is live: refuse, mutate nothing.
+       owner is live: refuse, without rotating. The live journal must also
+       belong to the caller's `work_item_id`
+       (`PlanApprovalTakeoverWorkItemMismatchError`, naming both) and
+       equal the presented evidence's journal, field for field, compared
+       by canonical serialization so that types count
+       (`PlanApprovalTakeoverRefusedError`): the takeover acts only on the
+       journal the evidence presented. These are the authoritative
+       checks; they refuse here only when the journal or the progress
+       record changed after step 2a, and such a refusal leaves the journal unchanged,
+       leaves this attempt's claim until the next takeover of the epoch
+       clears it, and leaves an observed guard whose release was
+       authorized released.
     5. **Rotate, still under the guard** -- every journal field carried
        over byte-identically except `owner_token` (fresh), `takeover_count`
        (incremented), `previous_owner_tokens` (`T` appended).
@@ -4079,6 +4170,9 @@ def take_over_plan_approval_transaction(
         raise NoPlanApprovalTransactionError(
             "no plan-approval transaction is open -- nothing to take over"
         )
+    # The observed token names the claim file and the progress record read
+    # below: only the minted shape is accepted, before any file is touched.
+    _require_plan_approval_owner_token(evidence.get("owner_token"), "the takeover evidence")
     journal_work_item_id = evidence["journal"]["work_item_id"]
     if journal_work_item_id != work_item_id:
         raise PlanApprovalTakeoverWorkItemMismatchError(
@@ -4115,6 +4209,13 @@ def take_over_plan_approval_transaction(
     T = evidence["owner_token"]
     full_journal_path = plan_approval_journal_path(repo_root, journal_path)
     claim_path = full_journal_path.parent / f"PLAN_APPROVAL_JOURNAL.claim.{T}"
+    # Step 2a: the presented evidence against a fresh read of the live
+    # state, whatever owner token it carries, before the claim and the
+    # guard -- evidence that does not match is refused here, having
+    # changed nothing.
+    _refuse_unless_takeover_evidence_is_current(
+        repo_root, evidence, work_item_id, claim_path, journal_path, guard_path,
+    )
     try:
         os.link(full_journal_path, claim_path)
     except FileExistsError:
@@ -4146,17 +4247,18 @@ def take_over_plan_approval_transaction(
     )
     try:
         current_journal = read_plan_approval_journal(repo_root, journal_path)
-        current_progress = read_plan_approval_owner_progress(repo_root, T)
-        observed_progress = evidence.get("progress")
         if (current_journal is None or current_journal.get("owner_token") != T
-                or (current_progress or {}).get("step_seq") != (observed_progress or {}).get("step_seq")
-                or (current_progress or {}).get("updated_at") != (observed_progress or {}).get("updated_at")):
+                or not _plan_approval_takeover_progress_unchanged(
+                    read_plan_approval_owner_progress(repo_root, T), evidence.get("progress"))):
             raise PlanApprovalTakeoverRefusedError(
-                "the transaction changed between the evidence the user authorized and this "
-                "takeover -- refusing, having mutated nothing; present fresh evidence and "
-                "obtain a fresh authorization"
+                f"the transaction changed between the evidence the user authorized and this "
+                f"takeover -- {_TAKEOVER_REFUSED_UNDER_GUARD}; present fresh evidence and "
+                f"obtain a fresh authorization"
             )
-        new_token = secrets.token_hex(16)
+        _refuse_unless_takeover_evidence_is_live(
+            current_journal, evidence, work_item_id, _TAKEOVER_REFUSED_UNDER_GUARD,
+        )
+        new_token = secrets.token_hex(PLAN_APPROVAL_OWNER_TOKEN_BYTES)
         rotated = dict(current_journal)
         rotated["owner_token"] = new_token
         rotated["takeover_count"] = current_journal["takeover_count"] + 1
@@ -4165,6 +4267,95 @@ def take_over_plan_approval_transaction(
         return new_token
     finally:
         release_plan_approval_guard(repo_root, lease, guard_path)
+
+
+#: What a takeover refusal under the guard leaves (step 4).
+_TAKEOVER_REFUSED_UNDER_GUARD = (
+    "refusing; the journal is unchanged, this attempt's claim on the epoch stays until the "
+    "next takeover of it, and an observed guard whose release was authorized stays released"
+)
+
+
+def _plan_approval_takeover_progress_unchanged(current: dict | None, observed: dict | None) -> bool:
+    """The owner progress record still has the `step_seq` and `updated_at`
+    the evidence observed (both absent counts as unchanged)."""
+    return ((current or {}).get("step_seq") == (observed or {}).get("step_seq")
+            and (current or {}).get("updated_at") == (observed or {}).get("updated_at"))
+
+
+def _refuse_unless_takeover_evidence_is_current(
+    repo_root: Path, evidence: dict, work_item_id: str, claim_path: Path,
+    journal_path: Path, guard_path: Path,
+) -> None:
+    """The takeover's step 2a: the presented evidence against a fresh read
+    of the live journal, progress record and guard, before the claim and
+    the guard, whatever owner token the evidence carries. Every refusal
+    here mutates nothing; steps 3a and 4 repeat these checks as the
+    authoritative ones."""
+    T = evidence["owner_token"]
+    live_journal = read_plan_approval_journal(repo_root, journal_path)
+    if live_journal is None or live_journal.get("owner_token") != T:
+        if live_journal is not None and os.path.lexists(claim_path):
+            raise PlanApprovalTakeoverInProgressError(
+                "another session is already taking over this same plan-approval transaction "
+                "epoch, or the transaction has already moved on"
+            )
+        raise PlanApprovalTakeoverRefusedError(
+            "the transaction changed between the evidence the user authorized and this "
+            "takeover -- refusing, having mutated nothing; present fresh evidence and "
+            "obtain a fresh authorization"
+        )
+    _refuse_unless_takeover_evidence_is_live(
+        live_journal, evidence, work_item_id, "refusing, having mutated nothing",
+    )
+    if not _plan_approval_takeover_progress_unchanged(
+            read_plan_approval_owner_progress(repo_root, T), evidence.get("progress")):
+        raise PlanApprovalTakeoverRefusedError(
+            "the transaction changed between the evidence the user authorized and this "
+            "takeover -- refusing, having mutated nothing; present fresh evidence and "
+            "obtain a fresh authorization"
+        )
+    held = read_plan_approval_guard(repo_root, guard_path)
+    if held is not None and held.get("holder_owner_token") == T:
+        observed_guard = evidence.get("guard")
+        _refuse_unless_takeover_may_break_plan_approval_guard(
+            repo_root, held, observed_guard.get("lease_id") if observed_guard else None,
+            guard_path,
+        )
+
+
+def _plan_approval_journal_canonical(journal) -> bytes | None:
+    """The canonical serialization (`_canonical_json_bytes`) the takeover
+    compares journals by: type-strict (`0`, `False` and `0.0` differ) and independent of key
+    order. `None` when the value has no JSON serialization."""
+    try:
+        return _canonical_json_bytes(journal)
+    except (TypeError, ValueError):
+        return None
+
+
+def _refuse_unless_takeover_evidence_is_live(
+    live_journal: dict, evidence: dict, work_item_id: str, refusal: str,
+) -> None:
+    """The takeover's binding checks (steps 2a and 4): the live journal
+    must belong to the invoking `work_item_id`, and the presented
+    evidence's journal must equal it field for field, compared by
+    canonical serialization. `refusal` states what the refusal leaves."""
+    live_work_item_id = live_journal["work_item_id"]
+    if live_work_item_id != work_item_id:
+        raise PlanApprovalTakeoverWorkItemMismatchError(
+            f"the live plan-approval journal belongs to work item {live_work_item_id!r}, "
+            f"but this invocation resolved {work_item_id!r} as its target -- the takeover "
+            f"requires the presented evidence to match the live journal, including its "
+            f"work item; {refusal}; re-run the command targeting {live_work_item_id!r} "
+            f"with fresh evidence if that transaction is the one that should be resumed"
+        )
+    live_bytes = _plan_approval_journal_canonical(live_journal)
+    if live_bytes is None or live_bytes != _plan_approval_journal_canonical(evidence["journal"]):
+        raise PlanApprovalTakeoverRefusedError(
+            f"the presented evidence's journal does not match the live journal -- {refusal}; "
+            f"present fresh evidence and obtain a fresh authorization"
+        )
 
 
 def _replace_plan_approval_journal(
@@ -6902,7 +7093,21 @@ def _acquire_guard_locked(repo_root: Path, work_item_id: str, *, body: dict,
             f"{held.get('holder_worktree_git_dir')!r} (lease {held.get('lease_id')!r}, step "
             f"{held.get('step')!r}, class {held.get('step_class')!r}); this worktree is "
             f"{_worktree_git_dir(repo_root)!r} -- presenting the claim's token is not being the "
-            f"holder, and no worktree breaks another worktree's window here")
+            f"holder, and no worktree breaks another worktree's window here"
+            + (f"; that guard is a takeover's: let a running takeover finish, or, if it died, "
+               f"re-run it: `workflow_state.takeover_evidence`, then `workflow_state.take_over_claim` "
+               f"with the takeover literal and the guard-release literal "
+               f"{guard_release_authorization_literal(held)!r}"
+               if held.get("step") == "takeover" else
+               "; let that worktree finish its step, or, if its session died, resume there (its next "
+               "entry reclaims its own leftover guard), or, if that worktree is gone, use the "
+               "abandoned-guard recovery; then run this again"
+               if held.get("step_class") == DESTRUCTIVE else
+               f"; let that worktree finish its step, or, if its session died, resume there (its next "
+               f"entry reclaims its own leftover guard), or, if that worktree is gone, take the claim "
+               f"over: `workflow_state.takeover_evidence`, then `workflow_state.take_over_claim` with "
+               f"the takeover literal and the guard-release literal "
+               f"{guard_release_authorization_literal(held)!r}; then run this again"))
     elif role == "takeover":
         if held.get("step_class") == DESTRUCTIVE:
             raise CheckpointClaimTakeoverRefusedError(
@@ -14832,9 +15037,10 @@ def _release_start_next_step(
     work_item_id: str, checkpoint_id: object, *, entry_may_be_unclaimed: bool = False,
 ) -> str:
     """The next step the amendment refusals name (`D-Amendment-Message`). It is
-    the step for a start that was never committed, not for every case, and the
-    release has two refusals the raise sites cannot see: an `IN_PROGRESS` entry
-    with no claim, and a claim held by another worktree. The `IN_PROGRESS` raise
+    the step for a start that was never committed, not for every case: the
+    release has three cases, and this step is the first. The other two are
+    refusals the raise sites cannot see: an `IN_PROGRESS` entry with no claim,
+    and a claim held by another worktree. The `IN_PROGRESS` raise
     site does not read the claim, so it passes `entry_may_be_unclaimed` to state
     both facts under the condition each holds."""
     step = (f"If the checkpoint's own approved plan forbids completing it and its start was "
@@ -18887,7 +19093,7 @@ def promote_legacy_work_item(
     protected_paths, protected_prefixes, excluded_paths, excluded_prefixes = (
         fingerprint.load_implementation_stage_classification(repo_root, artifacts_path)
     )
-    with fingerprint.naming_work_item(work_item_id):
+    with fingerprint.naming_work_item(work_item_id, declaration=Path(artifacts_path).as_posix()):
         changed_since_review = any_protected_path_changed_since(
             repo_root, technical_approval["reviewed_content_commit"], "HEAD",
             protected_paths, protected_prefixes, excluded_paths, excluded_prefixes,
@@ -20298,11 +20504,27 @@ def _acceptance_reachability_blocker(repo_root: Path, work_item_id: str, work_it
         return {"code": "registry_unresolvable",
                 "detail": f"the item's own registry cannot be resolved: {type(exc).__name__}: {exc}"}
     if not milestone_complete_gate_reachable(phase=phase, is_terminal=is_terminal):
-        detail = f"the phase is {phase}; the acceptance stage needs AWAITING_FUNCTIONAL_REVIEW"
-        if not is_terminal:
-            detail += f" and every checkpoint complete (outstanding: {outstanding})"
+        if not is_terminal and phase in ("AWAITING_FUNCTIONAL_REVIEW", "AWAITING_USER_ACCEPTANCE"):
+            detail = (f"the phase is {phase}, which the acceptance stage accepts, "
+                      f"but not every checkpoint is complete (outstanding: {outstanding})")
+        else:
+            detail = f"the phase is {phase}; the acceptance stage needs AWAITING_FUNCTIONAL_REVIEW"
+            if not is_terminal:
+                detail += f" and every checkpoint complete (outstanding: {outstanding})"
         return {"code": "phase_not_reachable", "detail": detail}
     return None
+
+
+def _absent_stored_pr_head(repo_root: Path, work_item: dict) -> str | None:
+    """The stored pull-request fact's head when the repository lacks that commit, else `None`
+    (so an ambiguity from another commit is never reported as an absent head)."""
+    fact = gate_policy.gate_evidence_of(work_item).get("pr")
+    head = fact.get("head") if isinstance(fact, dict) else None
+    if not isinstance(head, str) or not head:
+        return None
+    probe = subprocess.run(["git", "cat-file", "-e", f"{head}^{{commit}}"], cwd=repo_root,
+                           capture_output=True, text=True, check=False)
+    return head if probe.returncode != 0 else None
 
 
 def acceptance_gate_report(repo_root: Path, state: dict, work_item_id: str) -> dict:
@@ -20312,8 +20534,26 @@ def acceptance_gate_report(repo_root: Path, state: dict, work_item_id: str) -> d
     see refuses the stage; `not_checked` names what it does not claim."""
     work_item = state["work_items"][work_item_id]
     phase = work_item.get("phase")
-    gate = gate_policy.evaluate_gate(repo_root, state, work_item_id, "acceptance")
+    unresolvable_head = None
+    try:
+        gate = gate_policy.evaluate_gate(repo_root, state, work_item_id, "acceptance")
+    except fingerprint.AmbiguousBaseError:
+        # A stored pull-request fact whose head this repository lacks: report it, never an error object.
+        # The library keeps raising; the three blocking requirements are evaluated on a copy with no stored fact.
+        unresolvable_head = _absent_stored_pr_head(repo_root, work_item)
+        if unresolvable_head is None:
+            raise
+        hidden = copy.deepcopy(state)
+        hidden["work_items"][work_item_id].setdefault("gate_evidence", {})["pr"] = None
+        gate = gate_policy.evaluate_gate(repo_root, hidden, work_item_id, "acceptance")
     requirements = gate.get("requirements") or []
+    unresolvable_detail = None
+    if unresolvable_head is not None:
+        unresolvable_detail = (f"the stored pull-request fact is for head {unresolvable_head}, which this repository "
+                               f"does not have; fetch it (git fetch) and run this report again")
+        requirements = [dict(r, detail=unresolvable_detail) if r["id"] in _ACCEPTANCE_REPORT_PR_REQUIREMENTS else r
+                        for r in requirements]
+        gate = dict(gate, requirements=requirements)
     blockers: list[dict] = []
     reachability = _acceptance_reachability_blocker(repo_root, work_item_id, work_item)
     if reachability is not None:
@@ -20324,6 +20564,8 @@ def acceptance_gate_report(repo_root: Path, state: dict, work_item_id: str) -> d
         blockers += [{"code": "requirement_unmet", "detail": f"{r['id']}: {r['detail']}"}
                      for r in requirements
                      if r["id"] in _ACCEPTANCE_REPORT_BLOCKING_REQUIREMENTS and not r["met"]]
+    if unresolvable_detail is not None:
+        blockers.append({"code": "stored_pr_fact_unresolvable", "detail": unresolvable_detail})
     invalid = None
     missing: list[dict] = []
     skeleton = None
@@ -20338,15 +20580,22 @@ def acceptance_gate_report(repo_root: Path, state: dict, work_item_id: str) -> d
         if pending:
             skeleton = finding_dispositions_skeleton(report, work_item_id)
         blockers += [{"code": "disposition_missing", "detail": item["key"]} for item in pending]
+    if unresolvable_detail is None:
+        stored_pr_fact = {
+            "unmet": [{"id": r["id"], "detail": r["detail"]} for r in requirements
+                      if r["id"] in _ACCEPTANCE_REPORT_PR_REQUIREMENTS and not r["met"]],
+            "note": "information only: the stage's own query replaces the stored fact before it decides",
+        }
+    else:
+        stored_pr_fact = {
+            "unmet": [{"id": "pr_fact_current", "detail": unresolvable_detail}],
+            "note": "the stored fact cannot be read here, so this report cannot say what the stage's query would decide",
+        }
     return {
         "work_item_id": work_item_id,
         "phase": phase,
         "gate": gate,
-        "stored_pr_fact": {
-            "unmet": [{"id": r["id"], "detail": r["detail"]} for r in requirements
-                      if r["id"] in _ACCEPTANCE_REPORT_PR_REQUIREMENTS and not r["met"]],
-            "note": "information only: the stage's own query replaces the stored fact before it decides",
-        },
+        "stored_pr_fact": stored_pr_fact,
         "dispositions": {"missing": missing, "invalid": invalid, "skeleton": skeleton},
         "blockers": blockers,
         "query_pending": bool(gate.get("pending_query")) and not gate.get("satisfiable"),

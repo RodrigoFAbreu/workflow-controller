@@ -73,6 +73,7 @@ import argparse  # noqa: E402
 import datetime  # noqa: E402
 import errno  # noqa: E402
 import fcntl  # noqa: E402
+import functools  # noqa: E402
 import hashlib  # noqa: E402
 import json  # noqa: E402
 import os  # noqa: E402
@@ -213,11 +214,13 @@ def _open_review_root(repo_root: Path, errors: dict[str, str]) -> int | None:
         return None
 
 
-def _can_fail_walk(name: str, dirfd: int) -> bool:
+def _can_fail_walk(name: str, dirfd: int) -> bool | None:
     """Whether `os.fwalk` can still report `name` (a sub-directory it listed)
     to `onerror`: a real directory, an entry that cannot be examined, or a
-    symlink whose open fails the way the walk opens it. A symlink that opens
-    is dropped silently by the walk."""
+    symlink whose open fails the way the walk opens it (False when it cannot).
+    A symlink that opens is dropped silently by the walk: None, which the
+    caller keeps as a `silent` entry (it can still be named by a failure of a
+    same-name sibling, so it must stay on the stack)."""
     try:
         info = os.stat(name, dir_fd=dirfd, follow_symlinks=False)
     except OSError:
@@ -230,7 +233,26 @@ def _can_fail_walk(name: str, dirfd: int) -> bool:
         os.close(os.open(name, os.O_RDONLY | os.O_NONBLOCK, dir_fd=dirfd))
     except OSError:
         return True
-    return False
+    return None
+
+
+def _is_link(name: str, dirfd: int) -> bool:
+    try:
+        return stat.S_ISLNK(os.stat(name, dir_fd=dirfd, follow_symlinks=False).st_mode)
+    except OSError:
+        return False
+
+
+def _guard_walk(walk, handle):
+    """`yield from walk`, where an `OSError` from the walk itself (the first
+    open of `os.fwalk` happens outside its `onerror`) goes to `handle(exc)`:
+    it raises what that returns, or ends the walk when it returns None."""
+    try:
+        yield from walk
+    except OSError as exc:
+        error = handle(exc)
+        if error is not None:
+            raise error from None
 
 
 def _review_folder(ai_fd: int | None, repo_root: Path, item_id: str, tracked: dict[str, int],
@@ -250,9 +272,13 @@ def _review_folder(ai_fd: int | None, repo_root: Path, item_id: str, tracked: di
                 complete = False
     if present:
         # The walk reports a failed sub-directory by its base name only, so
-        # `pending` mirrors its pre-order, as (path, name) pairs, to find the
-        # parent of the one that failed.
-        pending: list[tuple[str, str]] = []
+        # `pending` mirrors its pre-order, as [path, name, silent, ambiguous, link]
+        # entries, to find the parent of the one that failed. `silent` marks a
+        # link whose probe opened: the walk drops such a link without a word,
+        # so a failure for its name may be the link's or a same-name sibling's
+        # below it (nothing the report can see afterwards tells them apart).
+        pending: list[list] = []
+        yielded = False
 
         def walk_failed(exc: OSError) -> None:
             nonlocal complete
@@ -260,22 +286,50 @@ def _review_folder(ai_fd: int | None, repo_root: Path, item_id: str, tracked: di
             where = folder
             if name is not None:
                 for index in range(len(pending) - 1, -1, -1):
-                    if pending[index][1] == name:
-                        where = repo_root / ".ai-review" / pending[index][0]
+                    path, _, silent, ambiguous, link = pending[index]
+                    if pending[index][1] != name:
+                        continue
+                    lower = next((low for low in range(index - 1, -1, -1)
+                                  if pending[low][1] == name and not pending[low][2]),
+                                 None) if (link or silent) else None
+                    if silent or (link and lower is not None):
+                        # A link is only possibly the failed one while a
+                        # same-name sibling lies below it (the probe of a link
+                        # is no proof of what the walk's own open will do):
+                        # only the link is passed, the nearest real sibling
+                        # stays, flagged, so the stack keeps mirroring the walk.
+                        del pending[index]
+                        if lower is not None:
+                            pending[lower][3] = True
+                    else:
+                        if not ambiguous:
+                            where = repo_root / ".ai-review" / path
                         del pending[index:]
-                        break
+                    break
             _unreadable(errors, where, exc)
             complete = False
 
-        for directory, dirs, names, dirfd in os.fwalk(item_id, dir_fd=ai_fd, follow_symlinks=False,
-                                                       onerror=walk_failed):
-            for index, (path, _) in enumerate(pending):
-                if path == directory:
+        def top_failed(exc: OSError) -> OSError | None:
+            nonlocal present, complete
+            if not yielded and exc.errno in (errno.ENOENT, errno.ENOTDIR):
+                present = False
+                return None
+            _unreadable(errors, folder, exc)
+            complete = False
+            return None
+
+        for directory, dirs, names, dirfd in _guard_walk(
+                os.fwalk(item_id, dir_fd=ai_fd, follow_symlinks=False, onerror=walk_failed), top_failed):
+            yielded = True
+            for index, entry in enumerate(pending):
+                if entry[0] == directory:
                     del pending[index:]
                     break
             for sub in reversed(dirs):
-                if _can_fail_walk(sub, dirfd):
-                    pending.append((os.path.join(directory, sub), sub))
+                can_fail = _can_fail_walk(sub, dirfd)
+                if can_fail is not False:
+                    pending.append([os.path.join(directory, sub), sub, can_fail is None, False,
+                                    can_fail is None or _is_link(sub, dirfd)])
             for name in names:
                 try:
                     info = os.stat(name, dir_fd=dirfd, follow_symlinks=False)
@@ -411,7 +465,10 @@ def build_report(repo_root, *, archive_root, ttl_days: int = DEFAULT_TTL_DAYS, n
                          ttl_days, now)
     finally:
         if own_fd is not None:
-            os.close(own_fd)
+            try:
+                os.close(own_fd)
+            except OSError:
+                pass
 
 
 def _removing_ids(archive_dir: Path, errors: dict[str, str]) -> list[str]:
@@ -510,9 +567,40 @@ def _refuse(code: str, message: str, next_step: str) -> RetentionError:
     return RetentionError(code, message, next_step)
 
 
-def _entry_error(path: str, kind: str) -> RetentionError:
+def _stray_message(command: str, exc: OSError) -> str:
+    """The cause text of the backstop's refusal for an unexpected `OSError`."""
+    name = errno.errorcode.get(exc.errno, "OSError") if exc.errno else "OSError"
+    detail = f"{name} {exc.strerror or exc}" + (f" ({exc.filename})" if exc.filename else "")
+    return f"{command} stopped on an unexpected I/O error: {detail}"
+
+
+def _stray_io(command: str, next_step: str):
+    """The backstop of `archive_item`, `remove_item` and `prune_archives`: an
+    `OSError` that no site maps (a bare descriptor call failing on `EIO`,
+    `EMFILE` and the like) becomes the refusal `unreadable`, never a traceback.
+    It is the outermost layer, so the descriptors are closed, the lock is
+    released and `archive`'s undo has run before it speaks."""
+    def decorate(function):
+        @functools.wraps(function)
+        def wrapper(*args, **kwargs):
+            try:
+                return function(*args, **kwargs)
+            except OSError as exc:
+                item = args[1] if len(args) > 1 else kwargs.get("item_id")
+                raise _refuse("unreadable", _stray_message(command, exc),
+                              next_step.replace("<id>", item) if isinstance(item, str) else next_step) from None
+        return wrapper
+    return decorate
+
+
+def _leave_step(command: str) -> str:
+    """The "leave it" alternative of a walk refusal, true for the running command."""
+    return "leave the review folder where it is" if command == "remove" else "leave the item unarchived"
+
+
+def _entry_error(path: str, kind: str, command: str = "archive") -> RetentionError:
     return _refuse("unsupported_entry", f"{path} is {kind}, which the archive does not store",
-                   "move it out of the review folder by hand, or leave the item unarchived")
+                   f"move it out of the review folder by hand, or {_leave_step(command)}")
 
 
 def _kind_of(mode: int) -> str | None:
@@ -525,14 +613,14 @@ def _kind_of(mode: int) -> str | None:
     return None
 
 
-def _walk_folder(ai_fd: int, item_id: str):
+def _walk_folder(ai_fd: int, item_id: str, command: str = "archive"):
     """Yields `(rel, dirfd, dir_stat, others)` per directory, topdown, sorted:
     `others` is the sorted list of `(name, lstat, kind)` of everything that is
     not a real subdirectory (a symlink to a directory included, never
     descended). Everything is read through descriptors; a link is never followed."""
     def failed(exc: OSError) -> None:
         raise _refuse("unreadable", f"{exc.filename or item_id} cannot be read: {exc.strerror or exc}",
-                      "grant read access to the review folder, or leave the item unarchived")
+                      f"grant read access to the review folder, or {_leave_step(command)}")
 
     try:
         top = os.stat(item_id, dir_fd=ai_fd, follow_symlinks=False)
@@ -540,9 +628,16 @@ def _walk_folder(ai_fd: int, item_id: str):
         raise _refuse("folder_changed", f"the review folder vanished: {exc}", "run it again") from None
     if not stat.S_ISDIR(top.st_mode):
         raise _refuse("folder_changed", "the review folder is no longer a directory", "run it again")
+    def top_failed(exc: OSError) -> RetentionError:
+        if exc.errno in (errno.ENOENT, errno.ENOTDIR):
+            return _refuse("folder_changed", f"{item_id} vanished while the folder was read",
+                           "run it again when nothing writes to the review folder")
+        return _refuse("unreadable", f"{exc.filename or item_id} cannot be read: {exc.strerror or exc}",
+                       f"grant read access to the review folder, or {_leave_step(command)}")
+
     seen = False
-    for dirpath, dirnames, filenames, dirfd in os.fwalk(item_id, dir_fd=ai_fd, follow_symlinks=False,
-                                                         onerror=failed):
+    for dirpath, dirnames, filenames, dirfd in _guard_walk(
+            os.fwalk(item_id, dir_fd=ai_fd, follow_symlinks=False, onerror=failed), top_failed):
         seen = True
         rel = dirpath[len(item_id) + 1:]
         others, real_dirs = [], []
@@ -555,9 +650,9 @@ def _walk_folder(ai_fd: int, item_id: str):
                               "run it again when nothing writes to the review folder") from None
             kind = _kind_of(info.st_mode)
             if kind is None:
-                raise _entry_error(shown, "a socket, FIFO or device")
+                raise _entry_error(shown, "a socket, FIFO or device", command)
             if kind == "file" and info.st_nlink > 1:
-                raise _entry_error(shown, "a file with more than one hard link")
+                raise _entry_error(shown, "a file with more than one hard link", command)
             if kind == "dir":
                 real_dirs.append(name)
             else:
@@ -590,10 +685,10 @@ def _readlink_at(name: str, dirfd: int, shown: str, *, fail=_refuse) -> str:
                    "partial view") from None
 
 
-def _scan(ai_fd: int, item_id: str) -> list[dict]:
+def _scan(ai_fd: int, item_id: str, command: str = "archive") -> list[dict]:
     """The stat-only walk: one record per entry, root included (path '')."""
     records = []
-    for rel, dirfd, dir_info, others in _walk_folder(ai_fd, item_id):
+    for rel, dirfd, dir_info, others in _walk_folder(ai_fd, item_id, command):
         records.append(_record(rel, "dir", dir_info))
         for name, info, kind in others:
             shown = f"{rel}/{name}" if rel else name
@@ -602,7 +697,7 @@ def _scan(ai_fd: int, item_id: str) -> list[dict]:
     return records
 
 
-def _open_file(name: str, dirfd: int, shown: str) -> int:
+def _open_file(name: str, dirfd: int, shown: str, command: str = "archive") -> int:
     flags = os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0)
     noatime = getattr(os, "O_NOATIME", 0)
     try:
@@ -615,8 +710,8 @@ def _open_file(name: str, dirfd: int, shown: str) -> int:
     except OSError as exc:
         if exc.errno in (errno.EACCES, errno.EPERM):
             raise _refuse("unreadable", f"{shown} cannot be read ({exc.strerror or exc})",
-                          "grant read access to the review folder; the engine does not archive from a partial view"
-                          ) from None
+                          f"grant read access to the review folder; the engine does not {command} from a partial "
+                          "view") from None
         raise _refuse("folder_changed", f"{shown} changed while the folder was read ({exc.strerror or exc})",
                       "run it again when nothing writes to the review folder") from None
 
@@ -945,7 +1040,14 @@ def _open_index(adir_fd: int, *, write: bool, create: bool = False) -> tuple[int
                           "check its permissions and the free space, then run it again") from None
         raise _refuse("unreadable", f"{_INDEX_NAME} cannot be read: {exc.strerror or exc}",
                       "grant read access to it") from None
-    info = os.fstat(fd)
+    try:
+        info = os.fstat(fd)
+    except BaseException:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+        raise
     if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
         os.close(fd)
         raise _index_unsafe("is not an ordinary file with exactly one link")
@@ -1090,6 +1192,8 @@ def _select_finished(repo_root, item_id: str, archive_root, now, run, resolve, f
     return root, ai_fd, report, record, resolved, adir_fd
 
 
+@_stray_io("archive", "the review folder was not touched; `report` shows whether the archive was placed; repair the "
+                      "cause, then run it again")
 def archive_item(repo_root, item_id: str, *, apply: bool = False, archive_root=DEFAULT_ARCHIVE_ROOT,
                  now: datetime.datetime, run=None, resolve=None, zstd: str | None = None) -> dict:
     """Packs the untracked review folder of a finished item into a verified
@@ -1376,14 +1480,14 @@ def _hash_folder(dir_fd: int, item_id: str) -> list[dict]:
     SHA-256 for every file (one read each; the same size and link checks as the
     pack)."""
     records = []
-    for rel, dirfd, dir_info, others in _walk_folder(dir_fd, item_id):
+    for rel, dirfd, dir_info, others in _walk_folder(dir_fd, item_id, "remove"):
         records.append(_record(rel, "dir", dir_info))
         for name, info, kind in others:
             shown = f"{rel}/{name}" if rel else name
             if kind == "symlink":
                 records.append(_record(shown, kind, info, _readlink_at(name, dirfd, shown)))
                 continue
-            fd = _open_file(name, dirfd, shown)
+            fd = _open_file(name, dirfd, shown, "remove")
             try:
                 opened = os.fstat(fd)
                 if not stat.S_ISREG(opened.st_mode) or opened.st_nlink > 1 or \
@@ -1473,8 +1577,13 @@ def _remove_tree(removing_fd: int, item_id: str, records: list[dict], *, place: 
     def fail(code: str, message: str, _step: str) -> RetentionError:
         return _stopped(code, message, deleted, place, item_id)
 
-    for dirpath, dirnames, filenames, dirfd in os.fwalk(item_id, topdown=False, dir_fd=removing_fd,
-                                                         follow_symlinks=False):
+    def top_failed(exc: OSError) -> RetentionError:
+        if exc.errno in (errno.ENOENT, errno.ENOTDIR):
+            return fail("folder_changed", f"{item_id} vanished", "")
+        return fail("remove_failed", f"{item_id} cannot be read ({exc.strerror or exc})", "")
+
+    for dirpath, dirnames, filenames, dirfd in _guard_walk(
+            os.fwalk(item_id, topdown=False, dir_fd=removing_fd, follow_symlinks=False), top_failed):
         rel = dirpath[len(item_id) + 1:]
         for name in sorted(set(dirnames) | set(filenames)):
             shown = f"{rel}/{name}" if rel else name
@@ -1605,6 +1714,16 @@ def _leftover_note(resolved: str, item_id: str) -> str:
             f"resolved, run `remove {item_id} --apply` again")
 
 
+_NOTHING_RENAMED = ("this run renamed nothing: the review folder is where it was before it started; repair the "
+                    "cause, then run the same command again")
+
+
+def _before_the_rename(exc: OSError) -> RetentionError:
+    """The refusal for an unexpected I/O error that `remove` meets before the rename: the
+    backstop's "renamed aside" would be false there."""
+    return _refuse("unreadable", _stray_message("remove", exc), _NOTHING_RENAMED)
+
+
 def _has_leftover(adir_fd: int | None, item_id: str) -> bool:
     if adir_fd is None:
         return False
@@ -1621,12 +1740,21 @@ def _has_leftover(adir_fd: int | None, item_id: str) -> bool:
     return info is not None and stat.S_ISDIR(info.st_mode)
 
 
+def _add_leftover_note(exc: RetentionError, adir_fd: int | None, resolved: str, item_id: str) -> RetentionError:
+    """Names an earlier run's leftover once: a refusal that already carries the note keeps one."""
+    if _has_leftover(adir_fd, item_id) and exc.code != "leftover_conflict" and \
+            _leftover_note(resolved, item_id) not in exc.next_step:
+        exc.next_step += "; " + _leftover_note(resolved, item_id)
+    return exc
+
+
 def _select_removal(repo_root, item_id, archive_root, now, run, resolve, zstd, fds) -> dict:
     """D-Selection 1 to 11 for `remove`; nothing is written. Returns the facts the
     dry run and the flow share."""
-    root, ai_fd, report, record, resolved, adir_fd = _select_finished(
-        repo_root, item_id, archive_root, now, run, resolve, fds, "remove", needs=("rename",))
+    adir_fd = resolved = None
     try:
+        root, ai_fd, report, record, resolved, adir_fd = _select_finished(
+            repo_root, item_id, archive_root, now, run, resolve, fds, "remove", needs=("rename",))
         archive_bytes = _judge_removal_archive(adir_fd, item_id, resolved)                       # 6
         if _git_tracked(root, item_id):                                                # 7
             raise _refuse("tracked_files", f"Git tracks an entry at or under .ai-review/{item_id}",
@@ -1654,24 +1782,29 @@ def _select_removal(repo_root, item_id, archive_root, now, run, resolve, zstd, f
                 if _underneath(entry["path"], folder_path):
                     raise _refuse("unreadable", f"{entry['path']} cannot be read ({entry['error']})",
                                   "repair it; the engine does not remove from a partial view")
-        entries = _scan(folder_fd, item_id)
+        entries = _scan(folder_fd, item_id, "remove")
         if state == "L0" and not _same_device(ai_fd, adir_fd):                         # 10
             raise _refuse("cross_device", ".ai-review and the archive directory are on different file systems",
-                          "keep the archive store on the repository's file system (--archive-root), or leave the "
-                          "folder; nothing was moved")
+                          "run the engine by hand with an --archive-root on the repository's file system (archive "
+                          "there, then remove), or leave the folder; nothing was moved")
         program = zstd or shutil.which("zstd")                                         # 11
         if not program:
             raise _refuse("zstd_missing", "the zstd program was not found on PATH",
                           "install zstd so that it is on the PATH")
     except RetentionError as exc:
-        if _has_leftover(adir_fd, item_id) and exc.code != "leftover_conflict":
-            exc.next_step += "; " + _leftover_note(resolved, item_id)
+        _add_leftover_note(exc, adir_fd, resolved, item_id)
         raise
+    except OSError as exc:
+        raise _add_leftover_note(_before_the_rename(exc), adir_fd, resolved, item_id) from None
     return {"root": root, "ai_fd": ai_fd, "adir_fd": adir_fd, "removing_fd": removing_fd, "report": report,
             "record": record, "resolved": resolved, "state": state, "folder_fd": folder_fd,
             "folder_path": folder_path, "entries": entries, "program": program, "archive_bytes": archive_bytes}
 
 
+@_stray_io("remove", "the review folder may be in the archive directory's `.removing/<id>`, renamed aside and not yet "
+                     "compared with the archive, so it may hold files the archive does not: keep it, never delete "
+                     "it as clutter; repair the cause, then run `remove <id> --apply` again, which compares it "
+                     "before deleting anything")
 def remove_item(repo_root, item_id: str, *, apply: bool = False, archive_root=DEFAULT_ARCHIVE_ROOT,
                 now: datetime.datetime, run=None, resolve=None, zstd: str | None = None) -> dict:
     """Removes the untracked review folder of a finished, archived item: one
@@ -1688,9 +1821,7 @@ def remove_item(repo_root, item_id: str, *, apply: bool = False, archive_root=DE
         leftover = sel["state"] == "L1"
 
         def note(exc: RetentionError) -> RetentionError:
-            if _has_leftover(sel["adir_fd"], item_id) and exc.code != "leftover_conflict":
-                exc.next_step += "; " + _leftover_note(resolved, item_id)
-            return exc
+            return _add_leftover_note(exc, sel["adir_fd"], resolved, item_id)
 
         if not apply:
             try:                                                                       # 12
@@ -1701,6 +1832,8 @@ def remove_item(repo_root, item_id: str, *, apply: bool = False, archive_root=DE
                     raise _mismatch(diffs, missing, archive)
             except RetentionError as exc:
                 raise note(exc) from None
+            except OSError as exc:
+                raise note(_before_the_rename(exc)) from None
             removed, folder = {"removed": False}, sel["entries"]
         else:
             removed, folder = _flow(sel, item_id, name, archive, removing_place, ai_place, note, fds, repo_root,
@@ -1742,9 +1875,14 @@ def _flow(sel, item_id, name, archive, removing_place, ai_place, note, fds, repo
         again = _select_removal(repo_root, item_id, archive_root, now, run, resolve, zstd, fds)
         held = os.fstat(adir_fd)
         now_adir = os.fstat(again["adir_fd"])
-        if (held.st_dev, held.st_ino) != (now_adir.st_dev, now_adir.st_ino) or again["state"] != sel["state"]:
-            raise _refuse("place_failed", "the archive directory or the leftover changed while the lock was taken",
-                          "run it again")
+        changed = None
+        if (held.st_dev, held.st_ino) != (now_adir.st_dev, now_adir.st_ino):
+            changed = "the archive directory was replaced while the lock was taken"
+        elif again["state"] != sel["state"]:
+            changed = (f"{removing_place} appeared while the lock was taken" if again["state"] == "L1" else
+                       f"{removing_place} is gone while the lock was taken, the folder is in {ai_place} again")
+        if changed is not None:
+            raise _refuse("folder_changed", changed, "nothing was moved or deleted; run it again")
         sel = again
         removing_fd = sel["removing_fd"]                                               # 2
         if removing_fd is None:
@@ -1756,6 +1894,8 @@ def _flow(sel, item_id, name, archive, removing_place, ai_place, note, fds, repo
         if created:
             _drop_container(adir_fd)
         raise note(exc) from None
+    except OSError as exc:
+        raise note(_before_the_rename(exc)) from None
     ai_fd = sel["ai_fd"]
 
     def leave_in_place(exc: RetentionError) -> RetentionError:
@@ -1783,8 +1923,9 @@ def _flow(sel, item_id, name, archive, removing_place, ai_place, note, fds, repo
         except OSError as exc:
             if exc.errno == errno.EXDEV:
                 raise leave_in_place(_refuse("cross_device", ".ai-review and the archive directory are on different "
-                                             "file systems", "keep the archive store on the repository's file system "
-                                             "(--archive-root); nothing was moved")) from None
+                                             "file systems", "run the engine by hand with an --archive-root on the "
+                                             "repository's file system (archive there, then remove), or leave the "
+                                             "folder; nothing was moved")) from None
             raise leave_in_place(_refuse("place_failed", f"the folder could not be moved: {exc.strerror or exc}",
                                          "nothing was moved")) from None
         where = (f"the rename is done: the folder is whole in {removing_place}, not confirmed durable, nothing was "
@@ -1808,7 +1949,7 @@ def _flow(sel, item_id, name, archive, removing_place, ai_place, note, fds, repo
         compared = True
         if diffs:
             raise _mismatch(diffs, missing, archive)
-        if [_comparable(r) for r in _scan(removing_fd, item_id)] != [_comparable(r) for r in records]:
+        if [_comparable(r) for r in _scan(removing_fd, item_id, "remove")] != [_comparable(r) for r in records]:
             raise _refuse("folder_changed", "the folder changed while it was verified",
                           "nothing was deleted; run it again when nothing writes to the folder")
     except RetentionError as exc:                                                      # 6, a refusal
@@ -1961,6 +2102,7 @@ def _prune_delete(entries: list[dict], seen: dict, adir_fd: int, resolved: str, 
     return removed
 
 
+@_stray_io("prune", "run `prune` again for a fresh preview")
 def prune_archives(repo_root, ids, *, apply: bool = False, archive_root=DEFAULT_ARCHIVE_ROOT,
                    ttl_days: int = DEFAULT_TTL_DAYS, now: datetime.datetime, run=None, resolve=None) -> dict:
     """Removes the named archives `<id>.tar.zst` that the report lists as past

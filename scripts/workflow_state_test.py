@@ -31,6 +31,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import select
 import signal
 import subprocess
@@ -1252,19 +1253,23 @@ class TestStateValidation(unittest.TestCase):
     def test_repo_root_check_rejects_dot_dot_traversal_registry_path(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            outside = root.parent / "foreign.json"
-            outside.write_text(json.dumps({"work_item_id": "a", "plan_revision": 3, "checkpoints": []}))
+            # A uniquely named file of this test's own: the file exists, so the refusal comes from the
+            # traversal, and nothing of anyone else's in the parent directory is overwritten or deleted.
+            descriptor, outside_name = tempfile.mkstemp(dir=root.parent, prefix="foreign-", suffix=".json")
+            outside = Path(outside_name)
+            with os.fdopen(descriptor, "w") as handle:
+                handle.write(json.dumps({"work_item_id": "a", "plan_revision": 3, "checkpoints": []}))
             try:
                 (root / "registry").mkdir(parents=True, exist_ok=True)
                 state = _base_state(
                     a=_base_work_item(
-                        work_item_id="a", registry_path="registry/../../foreign.json", plan_revision=3,
+                        work_item_id="a", registry_path=f"registry/../../{outside.name}", plan_revision=3,
                     ),
                 )
                 with self.assertRaises(ws.MissingRegistryForPlanRevisionMirrorCheckError):
                     ws.validate_state(state, repo_root=root)
             finally:
-                outside.unlink()
+                outside.unlink(missing_ok=True)
 
     def test_repo_root_check_rejects_symlinked_registry_path(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -2107,6 +2112,29 @@ class TestLegacyPromotion(unittest.TestCase):
         )
         kwargs.update(overrides)
         return ws.promote_legacy_work_item(state, repo.root, **kwargs)
+
+    def test_t9_the_refusal_names_the_declaration_file_that_was_read(self):
+        """W52: an explicit `artifacts_path` is named; the templated path gives the 2.29.4 text."""
+        state = {"work_items": {"demo-item": {"phase": "LEGACY_READY",
+                                              "technical_approval": {"reviewed_content_commit": "c" * 40}}}}
+
+        def promote(artifacts_path):
+            with mock.patch.object(ws, "verify_legacy_branch_reconciliation"), \
+                    mock.patch.object(fingerprint, "load_implementation_stage_classification",
+                                      return_value=(frozenset(), {}, {}, {})), \
+                    mock.patch.object(ws, "any_protected_path_changed_since",
+                                      side_effect=fingerprint.UnclassifiedPathError("raw", "other/x.txt", "implementation")):
+                with self.assertRaises(fingerprint.UnclassifiedPathError) as ctx:
+                    ws.promote_legacy_work_item(
+                        state, Path("."), work_item_id="demo-item", required_active_milestone_substring="s",
+                        artifacts_path=artifacts_path, now="t")
+            return str(ctx.exception)
+
+        explicit = promote(Path("docs/ai-workflow/registry/legacy-core-artifacts.json"))
+        self.assertIn("work item demo-item, docs/ai-workflow/registry/legacy-core-artifacts.json. ", explicit)
+        self.assertNotIn("demo-item-artifacts.json", explicit)
+        templated = promote(Path("docs/ai-workflow/registry/demo-item-artifacts.json"))
+        self.assertEqual(templated, fingerprint.unclassified_path_message("other/x.txt", "demo-item", stage="implementation"))
 
     def test_promotion_activates_and_transitions_version_and_phase(self):
         with ScratchRepo() as repo:
@@ -9678,6 +9706,16 @@ class TestTakeoverGuardIsNotTheOwnersToReclaim(unittest.TestCase):
             self.assertIn("take_over_claim", message)
             self.assertIn(ws.guard_release_authorization_literal(dead), message)
             self.assertEqual(ws.read_guard(repo.root, "wi")["lease_id"], dead["lease_id"])
+            # While the claim's epoch cannot be decided, the takeover's guard is still never
+            # the owner's to reclaim: the same refusal, nothing run, the guard untouched.
+            guard_file = ws.guard_path(repo.root, "wi")
+            guard_bytes = guard_file.read_bytes()
+            with mock.patch.object(ws, "_current_owner_token", return_value=(None, False)):
+                with self.assertRaises(ws.CheckpointOwnershipUnavailableError) as undecided:
+                    self._enter(repo, token, "1d", ws.ORDINARY, ran)
+            self.assertIn("take_over_claim", str(undecided.exception))
+            self.assertEqual(ran, [])
+            self.assertEqual(guard_file.read_bytes(), guard_bytes)
             record = self._takeover(repo, now="t3")
             self.assertIsNone(ws.read_guard(repo.root, "wi"))
             self.assertNotEqual(record["owner_token"], token)
@@ -9690,20 +9728,39 @@ class TestTakeoverGuardIsNotTheOwnersToReclaim(unittest.TestCase):
             lease = ws.acquire_guard(repo.root, "wi", holder_owner_token=token, checkpoint_id="CP",
                                      step="takeover", step_class=ws.ORDINARY, now="t2",
                                      role="takeover")
-            wt2 = repo.worktree("b")
-            with self.assertRaises(ws.CheckpointOwnershipUnavailableError) as ctx:
-                ws.acquire_guard(wt2, "wi", holder_owner_token=token, checkpoint_id="CP",
-                                 step="1d", step_class=ws.ORDINARY, now="t3")
-            self.assertIn("presenting the claim's token is not being the holder", str(ctx.exception))
-            ws.release_guard(repo.root, "wi", lease)
+            try:
+                wt2 = repo.worktree("b")
+                guard_bytes = ws.guard_path(repo.root, "wi").read_bytes()
+                held = ws.read_guard(repo.root, "wi")
+                with self.assertRaises(ws.CheckpointOwnershipUnavailableError) as ctx:
+                    ws.acquire_guard(wt2, "wi", holder_owner_token=token, checkpoint_id="CP",
+                                     step="1d", step_class=ws.ORDINARY, now="t3")
+                self.assertIn("presenting the claim's token is not being the holder",
+                              str(ctx.exception))
+                self.assertTrue(str(ctx.exception).endswith(
+                    "; that guard is a takeover's: let a running takeover finish, or, if it died, "
+                    "re-run it: `workflow_state.takeover_evidence`, then "
+                    "`workflow_state.take_over_claim` with the takeover literal and the "
+                    "guard-release literal "
+                    f"{ws.guard_release_authorization_literal(held)!r}"))
+                self.assertEqual(ws.guard_path(repo.root, "wi").read_bytes(), guard_bytes)
+            finally:
+                # a failed assertion must not leave the guard held: a held guard
+                # makes every later test of the process raise LifecycleLockOrderError
+                ws.release_guard(repo.root, "wi", lease)
 
     def test_non_takeover_guard_of_the_same_token_is_still_reclaimed(self):
         with ScratchRepo() as repo:
             token = ws.claim_checkpoint(repo.root, "wi", "CP", now="t1")["owner_token"]
-            ws.acquire_guard(repo.root, "wi", holder_owner_token=token, checkpoint_id="CP",
-                             step="1d", step_class=ws.ORDINARY, now="t2")
+            first = ws.acquire_guard(repo.root, "wi", holder_owner_token=token, checkpoint_id="CP",
+                                     step="1d", step_class=ws.ORDINARY, now="t2")
             again = ws.acquire_guard(repo.root, "wi", holder_owner_token=token, checkpoint_id="CP",
                                      step="1f-commit", step_class=ws.DESTRUCTIVE, now="t3")
+            held = ws.read_guard(repo.root, "wi")
+            self.assertEqual(held["lease_id"], again["lease_id"])
+            self.assertNotEqual(held["lease_id"], first["lease_id"])
+            self.assertEqual(held["step"], "1f-commit")
+            self.assertEqual(held["step_class"], ws.DESTRUCTIVE)
             ws.release_guard(repo.root, "wi", again)
 
 
@@ -10543,15 +10600,39 @@ class TestLiveGuardVisibility(LiveGuardWorkerMixin, unittest.TestCase):
             self.assertIn("take_over_claim", str(ctx.exception))
             self.assertNotIn("still running", str(ctx.exception))
             self._end_window(proc)
-        with self.subTest("the same-token other-worktree refusal"), ScratchRepo() as repo:
-            token = self._claim(repo)
-            proc, lease = self._hold(repo.root, token, "1d", ws.ORDINARY)
-            wt2 = repo.worktree("b")
-            with self.assertRaises(ws.CheckpointOwnershipUnavailableError) as ctx:
-                ws.acquire_guard(wt2, "wi", holder_owner_token=token, checkpoint_id="CP",
-                                 step="1d", step_class=ws.ORDINARY, now="t3")
-            self.assertIn("presenting the claim's token is not being the holder", str(ctx.exception))
-            self._end_window(proc)
+        for step, klass in (("1d", ws.ORDINARY), ("1f-commit", ws.DESTRUCTIVE)):
+            with self.subTest(f"the same-token other-worktree refusal, {klass} guard"), \
+                    ScratchRepo() as repo:
+                token = self._claim(repo)
+                proc, lease = self._hold(repo.root, token, step, klass)
+                try:
+                    wt2 = repo.worktree("b")
+                    guard_bytes = ws.guard_path(repo.root, "wi").read_bytes()
+                    held = ws.read_guard(repo.root, "wi")
+                    with self.assertRaises(ws.CheckpointOwnershipUnavailableError) as ctx:
+                        ws.acquire_guard(wt2, "wi", holder_owner_token=token, checkpoint_id="CP",
+                                         step="1d", step_class=ws.ORDINARY, now="t3")
+                    message = str(ctx.exception)
+                    self.assertIn("presenting the claim's token is not being the holder", message)
+                    head = ("; let that worktree finish its step, or, if its session died, resume "
+                            "there (its next entry reclaims its own leftover guard), or, if that "
+                            "worktree is gone, ")
+                    if klass == ws.DESTRUCTIVE:
+                        # only the abandoned-guard recovery breaks a destructive window
+                        self.assertTrue(message.endswith(
+                            head + "use the abandoned-guard recovery; then run this again"))
+                        self.assertNotIn("take_over_claim", message)
+                    else:
+                        # the recovery refuses an ordinary guard: name the takeover
+                        self.assertTrue(message.endswith(
+                            head + "take the claim over: `workflow_state.takeover_evidence`, then "
+                            "`workflow_state.take_over_claim` with the takeover literal and the "
+                            "guard-release literal "
+                            f"{ws.guard_release_authorization_literal(held)!r}; then run this again"))
+                        self.assertNotIn("abandoned-guard recovery", message)
+                    self.assertEqual(ws.guard_path(repo.root, "wi").read_bytes(), guard_bytes)
+                finally:
+                    self._end_window(proc)
 
     def _adopt_orphans(self):
         """Make this process a child subreaper for the rest of the test, so the
@@ -11688,14 +11769,26 @@ class TestReleaseCheckpointStartCommand(LiveGuardWorkerMixin, unittest.TestCase)
             self._amend(repo, state)
         return str(ctx.exception)
 
-    def _unclaimed_in_progress(self, repo, current):
+    # The pointer cases both tests below run: (name, current_checkpoint_id, status of the
+    # existing entry `CP1` the pointer names, or None when it names no entry).
+    _POINTER_CASES = (
+        ("no pointer", None, None),
+        ("a pointer naming no entry", "CP9", None),
+        ("a pointer naming an existing checkpoint that is not IN_PROGRESS", "CP1", "COMPLETE"),
+    )
+
+    def _unclaimed_in_progress(self, repo, current, other_status=None):
         """The committed state, no claim, and an uncommitted `IN_PROGRESS` entry for `self.CP`
-        whose pointer `current_checkpoint_id` is `current`."""
+        whose pointer `current_checkpoint_id` is `current`; `other_status` adds `CP1` as an
+        existing entry of that status."""
         self._start(repo, claim=False)
 
         def mutate(s):
             s = ws.transition_checkpoint_in_progress(
                 s, self.WI, self.CP, start_commit=repo.head(), now="t2")
+            if other_status is not None:
+                s["work_items"][self.WI]["checkpoints"]["CP1"] = {
+                    "status": other_status, "start_commit": repo.head()}
             s["work_items"][self.WI]["current_checkpoint_id"] = current
             return s
 
@@ -11749,14 +11842,17 @@ class TestReleaseCheckpointStartCommand(LiveGuardWorkerMixin, unittest.TestCase)
             self.assertNotIn("release that checkpoint instead", message)
 
     def test_m1_epr001_adoption_is_promised_only_when_the_pointer_names_the_entry(self):
-        for name, current in (("no pointer", None), ("a pointer naming another checkpoint", "CP9")):
+        for name, current, other_status in self._POINTER_CASES:
             with self.subTest(name), ScratchRepo() as repo:
-                self._unclaimed_in_progress(repo, current)
+                self._unclaimed_in_progress(repo, current, other_status)
                 self._assert_fresh(repo)
                 state, _ = TestRequestPlanAmendment._state_with_approved_plan(
                     repo, work_item_id=self.WI)
                 state["work_items"][self.WI]["checkpoints"] = {
                     self.CP: {"status": "IN_PROGRESS", "start_commit": repo.base}}
+                if other_status is not None:
+                    state["work_items"][self.WI]["checkpoints"]["CP1"] = {
+                        "status": other_status, "start_commit": repo.base}
                 state["work_items"][self.WI]["current_checkpoint_id"] = current
                 with self.assertRaises(ws.AmendmentCheckpointActiveError) as ctx:
                     self._amend(repo, state)
@@ -11791,9 +11887,9 @@ class TestReleaseCheckpointStartCommand(LiveGuardWorkerMixin, unittest.TestCase)
             self.assertEqual(self._observe(repo, "CP2")["kind"], "entry")
 
     def test_m1b_the_unclaimed_release_refusal_states_the_pointer_condition(self):
-        for name, current in (("no pointer", None), ("a pointer naming another checkpoint", "CP9")):
+        for name, current, other_status in self._POINTER_CASES:
             with self.subTest(name), ScratchRepo() as repo:
-                self._unclaimed_in_progress(repo, current)
+                self._unclaimed_in_progress(repo, current, other_status)
                 self._assert_fresh(repo)
                 with self.assertRaises(ws.CheckpointOwnershipStateMismatchError) as ctx:
                     self._plain_release(repo)
@@ -12365,6 +12461,26 @@ class TestAbandonedDestructiveGuardRecovery(unittest.TestCase):
             ws.release_guard(repo.root, "wi", new_lease)
 
 
+_ESCAPE_RE = re.compile(r"\\(?:u([0-9a-fA-F]{4})|[^u])")
+
+
+def _escaped_non_ascii_sequences(text):
+    """The `\\uXXXX` escape sequences in `text` whose code point is 0x80 or
+    more, in order -- what `json.dumps(..., ensure_ascii=True)` writes for
+    non-ASCII content and the canonical serialization never does. The
+    expression consumes a backslash together with the one character after
+    it, so the pair `\\\\` is one token and a `u0000` after it is plain text:
+    only an escape whose backslash is itself unescaped is a sequence. A
+    canonical control-character escape (`\\u0000`) is below 0x80 and a
+    literal backslash-u in recorded text is an escaped backslash, so
+    neither is flagged."""
+    return [
+        match.group(0)
+        for match in _ESCAPE_RE.finditer(text)
+        if match.group(1) is not None and int(match.group(1), 16) >= 0x80
+    ]
+
+
 class TestCanonicalStateSerialization(unittest.TestCase):
     """`WFR-63` item 353 (`GPT-R73-002`): `_serialize_state` is the single
     source of truth for `WORKFLOW_STATE.json` bytes, `ensure_ascii=False`,
@@ -12426,11 +12542,62 @@ class TestCanonicalStateSerialization(unittest.TestCase):
         free of `ensure_ascii=True`-style escaped sequences -- the
         historical-bug regression guard: had the prior, wrong
         `ensure_ascii=True` ever actually round-tripped non-ASCII content
-        through a real write, this would catch it."""
+        through a real write, this would catch it. It reads escape
+        sequences, not substrings, so a recorded text that quotes a literal
+        backslash-u is accepted."""
         live_path = Path(__file__).resolve().parent.parent / "docs/ai-workflow/WORKFLOW_STATE.json"
         text = live_path.read_text(encoding="utf-8")
-        self.assertNotIn("\\u00", text)
-        self.assertNotIn("\\u20", text)
+        self.assertEqual(_escaped_non_ascii_sequences(text), [])
+
+    def test_a_literal_backslash_u_in_recorded_text_is_not_an_escaped_sequence(self):
+        """A canonical state whose recorded text quotes a literal backslash-u
+        (a finding about an escape, as the Settle repository's) is accepted;
+        the old substring guard rejected it. It also holds a real NUL because
+        the canonical serializer writes a real control character as a
+        backslash-u-0000 escape: the real NUL is the case that tells a
+        literal backslash-u text apart from a canonical control-character
+        escape (a helper that flags every code point fails here)."""
+        state = {
+            "schema_version": 1,
+            "work_items": {
+                "wi": {
+                    "notes": [
+                        "A\\u0000B",
+                        "\\u00e9 \\u2192",
+                        "A\x00B",
+                        "real \u00e9",
+                    ]
+                }
+            },
+        }
+        text = ws._serialize_state(state).decode("utf-8")
+        self.assertIn("\\u00", text)
+        self.assertEqual(_escaped_non_ascii_sequences(text), [])
+        self.assertEqual(json.loads(text), state)
+
+    def test_ensure_ascii_true_output_of_non_ascii_content_is_still_caught(self):
+        """The guard stays precise both ways: every escaped non-ASCII
+        character is flagged (a surrogate pair as two sequences), the
+        canonical form of the same content is not, a literal backslash-u
+        text beside a real non-ASCII character yields exactly the real
+        one, and the same mutation applied to the live state is caught."""
+        content = "\u00e9\u2192\u2014\U0001F600"
+        escaped = json.dumps({"note": content}, ensure_ascii=True)
+        self.assertEqual(
+            _escaped_non_ascii_sequences(escaped),
+            ["\\u00e9", "\\u2192", "\\u2014", "\\ud83d", "\\ude00"],
+        )
+        canonical = ws._serialize_state({"note": content}).decode("utf-8")
+        self.assertEqual(_escaped_non_ascii_sequences(canonical), [])
+        pair = json.dumps({"literal": "\\u00e9", "real": "\u00e9"}, ensure_ascii=True)
+        self.assertEqual(_escaped_non_ascii_sequences(pair), ["\\u00e9"])
+        live_path = Path(__file__).resolve().parent.parent / "docs/ai-workflow/WORKFLOW_STATE.json"
+        live_text = live_path.read_text(encoding="utf-8")
+        live = json.loads(live_text)
+        live["mutation_note"] = "\u2192"
+        mutated = json.dumps(live, indent=2, ensure_ascii=True)
+        self.assertNotEqual(_escaped_non_ascii_sequences(mutated), [])
+        self.assertEqual(_escaped_non_ascii_sequences(live_text), [])
 
     def test_publish_state_file_uses_the_canonical_serialization(self):
         with ScratchRepo() as repo:
@@ -19787,7 +19954,7 @@ class TestPlanApprovalClosureUnits(unittest.TestCase):
         journal.update({
             "schema_version": ws.PLAN_APPROVAL_JOURNAL_SCHEMA_VERSION,
             "applicable_paths": ["a.md"], "fifth_member_applies": False,
-            "takeover_count": 0, "previous_owner_tokens": [],
+            "takeover_count": 0, "previous_owner_tokens": [], "owner_token": "0" * 32,
         })
         journal.update(overrides)
         return journal
@@ -23200,7 +23367,7 @@ class TestUnclassifiedPathMessageCallers(unittest.TestCase):
                           r"revision: the user runs /request-plan-amendment demo-item, then "
                           r"/milestone-plan demo-item, plan review and the plan approval "
                           r"\(/approve-review plan, or /satisfy-gate when the plan gate is automatic\); "
-                          r"at any other phase neither command is admitted, so tell the user\.", text)
+                          r"at any other phase of a two-stage item neither command is admitted, so tell the user\.", text)
         self.assertIsNotNone(match)
         self.assertEqual(set(match.group(1).split(" or ")), set(ws._AMENDMENT_REQUEST_ALLOWED_PHASES))
         # the user runs it; it is never offered bare, and /apply-plan-review is never named
@@ -23251,7 +23418,10 @@ class TestUnclassifiedPathMessageCallers(unittest.TestCase):
     def test_t8_legacy_promotion_names_the_item(self):
         with self.assertRaises(fingerprint.UnclassifiedPathError) as ctx:
             gate_case(ws, "promote_legacy_work_item")
-        self.assertEqual(str(ctx.exception), _upm_impl_text("other/mystery.txt", "milestone-8") + _UPM_IMPL_ROUTE)
+        # W52: the promotion names the declaration file it really read (the scratch `artifacts.json`)
+        expected = _upm_impl_text("other/mystery.txt", "milestone-8").replace(
+            "docs/ai-workflow/registry/milestone-8-artifacts.json", "artifacts.json")
+        self.assertEqual(str(ctx.exception), expected + _UPM_IMPL_ROUTE)
 
 
 if __name__ == "__main__":

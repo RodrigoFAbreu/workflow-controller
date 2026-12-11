@@ -110,7 +110,21 @@ and the bounded fix, in this order:
    `IMPLEMENTATION_SUMMARY.md`'s `implementation_revision:` line and
    `REVIEW_REQUEST.md`'s `review_content_id:` line, and publish the bundle with
    the `post-fix` generator run, exactly as `/apply-functional-review`'s bounded
-   branch step 4 does. Assert
+   branch step 4 does. Before that generator run, write the record in the
+   form `docs/ai-workflow/REVIEW_PROTOCOL.md` states once: append a section
+   headed `## Implementation revision <N>` to `TEST_RESULTS.md` (`- commit:`,
+   `- commands:`, `- result:`, written fresh at this round's commit with the
+   full suite re-run) and an entry headed `## Round <N>` to
+   `IMPLEMENTATION_SUMMARY.md`, carry every earlier section and entry forward
+   unchanged, and read "for this round" as section and entry `N` only. This
+   command records every round with the ordinary outcome
+   (`record_bundle_generation` is called without an outcome), so `N` advances
+   and section and entry `N` are new: no round here adds to an earlier entry
+   or rewrites an earlier section. When the generator stubbed both files empty
+   after a withdrawal, restore sections 1 to `N-1` and entries 1 to `N-1` byte
+   for byte from the newest `current.rejected-*` sibling (by modification time)
+   whose files hold them, checking they run from 1 to `N-1`; never rewrite
+   them from memory, and with no quarantine say so in the entry. Assert
    `workflow_fingerprint.assert_bundle_not_rejected(repo_root, work_item_id)`
    immediately before `record_bundle_generation`.
 

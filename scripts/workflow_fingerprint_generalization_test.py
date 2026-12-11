@@ -3575,32 +3575,34 @@ def _upm_plan_route(item: str = "") -> str:
     return (
         "Add the path to plan_stage of that file as excluded, an exact path in excluded_paths or "
         "a directory prefix in excluded_prefixes (it is protected only if it is one of the plan's "
-        "own documents; a deliverable is excluded here and protected at the implementation stage). "
+        "own documents; a deliverable is excluded here and protected at the implementation stage).\n"
         "At PLANNING, REVISING_PLAN, AMENDING_PLAN, AWAITING_LOCAL_PLAN_REVIEW, "
         "AWAITING_MANUAL_EXTERNAL_PLAN_REVIEW or AWAITING_PLAN_APPROVAL, whether or not an "
-        f"amendment is open: edit the file and run /milestone-plan{item} again. "
+        f"amendment is open: edit the file and run /milestone-plan{item} again.\n"
         "At IMPLEMENTING or SELF_REVIEWING_IMPLEMENTATION the plan is approved and the edit needs "
         f"a new plan revision: the user runs /request-plan-amendment{item}, then "
         f"/milestone-plan{item}, plan review and the plan approval (/approve-review plan, or "
-        "/satisfy-gate when the plan gate is automatic); at any other phase neither command is "
-        "admitted, so tell the user. " + _UPM_REVIEW_PROTOCOL
+        "/satisfy-gate when the plan gate is automatic); at any other phase of a two-stage item "
+        "neither command is admitted, so tell the user.\n" + _UPM_REVIEW_PROTOCOL
     )
 
 
 def _upm_known(path: str, item: str, stage: str) -> str:
     route = _upm_plan_route(f" {item}") if stage == "plan" else _UPM_IMPL_ROUTE
+    sep = "\n" if stage == "plan" else " "
     return (
         f"{path} is not classified by the {stage} stage of the artifact declaration of work item "
-        f"{item}, docs/ai-workflow/registry/{item}-artifacts.json. {route}"
+        f"{item}, docs/ai-workflow/registry/{item}-artifacts.json.{sep}{route}"
     )
 
 
 def _upm_unknown(path: str, stage: str) -> str:
     route = _upm_plan_route() if stage == "plan" else _UPM_IMPL_ROUTE
+    sep = "\n" if stage == "plan" else " "
     return (
         f"{path} is not classified by the {stage} stage of the artifact declaration of the work "
         "item being worked, docs/ai-workflow/registry/<work_item_id>-artifacts.json (the work "
-        "item is not known where this path was classified, so <work_item_id> stands for its id). "
+        f"item is not known where this path was classified, so <work_item_id> stands for its id).{sep}"
         f"{route}"
     )
 
@@ -3678,6 +3680,43 @@ class TestUnclassifiedPathMessage(unittest.TestCase):
                     call()
                 self.assertEqual(str(ctx.exception), expected)
 
+    def test_t6_the_message_and_the_helper_share_one_template(self):
+        self.assertEqual(fingerprint.ARTIFACTS_PATH_TEMPLATE, "docs/ai-workflow/registry/{work_item_id}-artifacts.json")
+        for item in ("demo-item", "acceptance-gate-robustness", "a1"):
+            with self.subTest(item=item):
+                named = fingerprint.artifacts_path_for_work_item(item).as_posix()
+                self.assertIn(f"work item {item}, {named}.", fingerprint.unclassified_path_message("p", item))
+        self.assertIn("work item being worked, docs/ai-workflow/registry/<work_item_id>-artifacts.json (",
+                      fingerprint.unclassified_path_message("p"))
+
+    def test_t7_declaration_replaces_the_named_file_in_the_known_form_only(self):
+        default = fingerprint.unclassified_path_message("p", "demo-item", stage="implementation")
+        named = fingerprint.unclassified_path_message(
+            "p", "demo-item", stage="implementation", declaration="docs/other/legacy.json")
+        self.assertEqual(named, default.replace("docs/ai-workflow/registry/demo-item-artifacts.json",
+                                                "docs/other/legacy.json"))
+        self.assertEqual(fingerprint.unclassified_path_message("p", "demo-item", declaration=None),
+                         fingerprint.unclassified_path_message("p", "demo-item"))
+        self.assertEqual(fingerprint.unclassified_path_message("p", None, declaration="docs/other/legacy.json"),
+                         fingerprint.unclassified_path_message("p"))
+        with self.assertRaises(fingerprint.UnclassifiedPathError) as ctx:
+            with fingerprint.naming_work_item("demo-item", declaration="docs/other/legacy.json"):
+                raise fingerprint.UnclassifiedPathError("raw", "p", "plan")
+        self.assertIn("docs/other/legacy.json", str(ctx.exception))
+
+    def test_t8_the_plan_stage_text_is_five_lines_and_the_same_words(self):
+        text = fingerprint.unclassified_path_message(_UPM_PATH, "demo-item", stage="plan")
+        lines = text.split("\n")
+        self.assertEqual(len(lines), 5)
+        self.assertTrue(all(len(line) < 400 for line in lines), [len(line) for line in lines])
+        self.assertEqual(text, _upm_known(_UPM_PATH, "demo-item", "plan"))
+        old = " ".join(lines).replace("of a two-stage item ", "")
+        self.assertNotIn("\n", old)
+        self.assertIn("at any other phase neither command is admitted, so tell the user. See REVIEW_PROTOCOL.md", old)
+        for stage in ("implementation",):
+            self.assertNotIn("\n", fingerprint.unclassified_path_message(_UPM_PATH, "demo-item", stage=stage))
+        self.assertNotIn("\n", fingerprint.unclassified_path_message(_UPM_PATH, "demo-item", stage="implementation", interval=True))
+
     def test_t5_nothing_changes_where_nothing_is_refused(self):
         self.assertEqual(fingerprint.classify_path("src/a.txt", *_UPM_PLAN_SETS), "protected")
         self.assertEqual(
@@ -3736,6 +3775,209 @@ class TestUnclassifiedPathMessage(unittest.TestCase):
         self.assertEqual(classify(deliverable, {}, {}, {deliverable: "t"}, {}), "excluded")
         self.assertEqual(classify(deliverable, {}, {}, {}, {"payload/": "t"}), "excluded")
 
+
+class TestPrepareAiReviewShCopyContainment(unittest.TestCase):
+    """workflow-2.29.18: a review bundle leaves this machine, so
+    `prepare-ai-review.sh` copies into `files/` only files that live inside
+    the repository, outside `.git`, and that Git tracks. A path
+    `CONTEXT_FILES.txt` lists is copied only when it is a normalized
+    repository-relative path, a regular file (not a symlink) Git tracks, and
+    its real path lies inside the repository; a changed path that is (or sits
+    under) a symlink is copied by content only when it resolves to a file Git
+    lists inside the repository. Every refusal is a warning naming the rule;
+    the run still succeeds. The repository is `<outer>/work/repo`, so
+    `<outer>/work/secret.txt` is `../secret.txt` from it; the outside files
+    hold dummy text only."""
+
+    MARKER = "dummy-outside-content-0f3c"
+    IGNORE = ".ai-review/\n__pycache__/\n.env\nignored/\nvendor\n"
+
+    def setUp(self):
+        self.outer = Path(tempfile.mkdtemp(prefix="wf-copy-containment-"))
+        self.addCleanup(shutil.rmtree, self.outer, ignore_errors=True)
+        self.root = self.outer / "work" / "repo"
+        self.root.mkdir(parents=True)
+        self.secret = self.outer / "work" / "secret.txt"
+        self.secret.write_text(self.MARKER + "\n")
+        (self.outer / "elsewhere").mkdir()
+        (self.outer / "elsewhere" / "secret.txt").write_text(self.MARKER + " elsewhere\n")
+        self.git("init", "-q")
+        self.git("config", "user.email", "test@example.com")
+        self.git("config", "user.name", "Test")
+        (self.root / ".gitignore").write_text(self.IGNORE)
+        scripts = self.root / "scripts"
+        scripts.mkdir()
+        for name in ("prepare-ai-review.sh", "workflow_fingerprint.py", "workflow_state.py",
+                     "workflow_gate_policy.py", "workflow_forge.py", "workflow_backlog.py"):
+            shutil.copy(_REAL_SCRIPTS_DIR / name, scripts / name)
+        (self.root / "kept.md").write_text("kept\n")
+
+    def git(self, *args):
+        return subprocess.run(["git", *args], cwd=self.root, check=True,
+                              capture_output=True, text=True).stdout
+
+    def commit_all(self, subject):
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", subject)
+        return self.git("rev-parse", "HEAD").strip()
+
+    def outside_tree(self):
+        """Every path under `<outer>` outside the repository, with its bytes."""
+        out = {}
+        for path in sorted(self.outer.rglob("*")):
+            if path == self.root or self.root in path.parents:
+                continue
+            out[str(path.relative_to(self.outer))] = (
+                ("link", os.readlink(path)) if path.is_symlink()
+                else path.read_bytes() if path.is_file() else "dir")
+        return out
+
+    def generate(self, base, context_lines=None):
+        bundle = self.root / ".ai-review" / "current"
+        bundle.mkdir(parents=True, exist_ok=True)
+        if context_lines is not None:
+            (bundle / "CONTEXT_FILES.txt").write_text("".join(line + "\n" for line in context_lines))
+        before = self.outside_tree()
+        done = subprocess.run(["bash", "scripts/prepare-ai-review.sh", base, "implementation"],
+                              cwd=self.root, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.outside_tree(), before, "nothing is written outside the repository")
+        self.assertEqual(sorted(p.name for p in bundle.iterdir()),
+                         ["CHANGED_FILES.txt", "COMMITS.txt", "CONTEXT_FILES.txt", "DIFF.patch",
+                          "IMPLEMENTATION_SUMMARY.md", "PLAN.md", "REVIEW_REQUEST.md",
+                          "TEST_RESULTS.md", "files"],
+                         "nothing is written in the bundle outside files/")
+        self.assertEqual(sorted(p.name for p in (self.root / ".ai-review").iterdir()),
+                         ["current", "review-bundle.tar.gz"])
+        files = bundle / "files"
+        copied = {}
+        for path in sorted(files.rglob("*")):
+            rel = str(path.relative_to(files))
+            self.assertFalse(path.is_symlink(), f"files/ never holds a symlink: {rel}")
+            if path.is_file():
+                copied[rel] = path.read_text()
+        # The outside text reaches neither the bundle nor its archive.
+        for path in bundle.rglob("*"):
+            if path.is_file():
+                self.assertNotIn(self.MARKER.encode(), path.read_bytes(), str(path))
+        with tarfile.open(self.root / ".ai-review" / "review-bundle.tar.gz") as archive:
+            for member in archive.getmembers():
+                self.assertFalse(member.issym() or member.islnk(), member.name)
+                if member.isfile():
+                    self.assertNotIn(self.MARKER.encode(), archive.extractfile(member).read(), member.name)
+        warnings = [line for line in done.stderr.splitlines() if line.startswith("warning:")]
+        return copied, warnings
+
+    def test_context_files_copy_only_tracked_regular_files_inside_the_repository(self):
+        (self.root / "dir with space").mkdir()
+        (self.root / "dir with space" / "[a]*?.md").write_text("glob named\n")
+        (self.root / "glob").mkdir()
+        (self.root / "glob" / "x.md").write_text("glob target\n")
+        os.symlink(self.secret, self.root / "out-link")
+        os.symlink("kept.md", self.root / "in-link")
+        (self.root / "linkdir").mkdir()
+        (self.root / "linkdir" / "secret.txt").write_text("tracked\n")
+        (self.root / "vendor").mkdir()
+        (self.root / "vendor" / "t.md").write_text("tracked\n")
+        self.git("add", "-f", "vendor/t.md")
+        base = self.commit_all("base")
+        # After the commit: two tracked directories replaced by a symlink to
+        # an outside directory -- linkdir (the generator's intent-to-add of the
+        # untracked link drops linkdir/secret.txt from the index) and the
+        # ignored vendor (the index still lists vendor/t.md, so the real-path
+        # rule refuses it) -- an ignored .env and ignored file, an untracked
+        # file whose name is a glob matching a tracked one, an untracked
+        # unignored file, and a nested .git directory.
+        shutil.rmtree(self.root / "linkdir")
+        os.symlink(self.outer / "elsewhere", self.root / "linkdir")
+        shutil.rmtree(self.root / "vendor")
+        os.symlink(self.outer / "elsewhere", self.root / "vendor")
+        (self.outer / "elsewhere" / "t.md").write_text(self.MARKER + " t\n")
+        (self.root / ".env").write_text("DUMMY_KEY=not-a-secret\n")
+        (self.root / "ignored").mkdir()
+        (self.root / "ignored" / "u.txt").write_text("ignored\n")
+        (self.root / "glob" / "[x].md").write_text("untracked glob name\n")
+        (self.root / "notes.txt").write_text("untracked\n")
+        (self.root / "x" / ".git").mkdir(parents=True)
+        (self.root / "x" / ".git" / "y").write_text("nested\n")
+        listed = ["kept.md", "dir with space/[a]*?.md", str(self.secret), "../secret.txt",
+                  "work/../../secret.txt", ".git/config", ".git", "x/.git/y", ".env",
+                  "ignored/u.txt", "glob/[x].md", "notes.txt", "out-link", "in-link",
+                  "linkdir/secret.txt", "vendor/t.md", "./kept.md", "glob//x.md", "~/secret.txt", "missing.md",
+                  ".ai-review/source/x"]
+        copied, warnings = self.generate(base, listed)
+        skip = "warning: skipping context file in CONTEXT_FILES.txt"
+        self.assertEqual(warnings, [
+            f"{skip} (an absolute path): {self.secret}",
+            f"{skip} (a .. path component): ../secret.txt",
+            f"{skip} (a .. path component): work/../../secret.txt",
+            f"{skip} (inside .git): .git/config",
+            f"{skip} (inside .git): .git",
+            f"{skip} (inside .git): x/.git/y",
+            f"{skip} (not a file Git tracks): .env",
+            f"{skip} (not a file Git tracks): ignored/u.txt",
+            f"{skip} (not a file Git tracks): glob/[x].md",
+            f"{skip} (not a file Git tracks): notes.txt",
+            f"{skip} (a symlink): out-link",
+            f"{skip} (a symlink): in-link",
+            f"{skip} (not a file Git tracks): linkdir/secret.txt",
+            f"{skip} (its real path lies outside the repository): vendor/t.md",
+            f"{skip} (not a normalized repository-relative path): ./kept.md",
+            f"{skip} (not a normalized repository-relative path): glob//x.md",
+            f"{skip} (a path starting with ~): ~/secret.txt",
+            "warning: context file listed but not found: missing.md",
+            "warning: skipping source-proposal path in CONTEXT_FILES.txt (WFR-16): .ai-review/source/x",
+        ])
+        # kept.md and the glob-named file are copied as listed. The untracked,
+        # unignored files are part of the change itself (the generator's
+        # intent-to-add), so they arrive through the changed files, not the list.
+        self.assertEqual(copied, {
+            "kept.md": "kept\n", "dir with space/[a]*?.md": "glob named\n",
+            "notes.txt": "untracked\n", "glob/[x].md": "untracked glob name\n",
+        })
+
+    def test_changed_symlinks_are_copied_only_when_they_resolve_inside_the_repository(self):
+        base = self.commit_all("base")
+        (self.root / ".env").write_text("DUMMY_KEY=not-a-secret\n")
+        (self.root / "changed.md").write_text("changed\n")
+        os.symlink(self.secret, self.root / "leak")
+        os.symlink("../secret.txt", self.root / "rel-leak")
+        os.symlink("kept.md", self.root / "in-link")
+        os.symlink(".env", self.root / "env-link")
+        os.symlink(".git/config", self.root / "git-link")
+        (self.root / "sub").mkdir()
+        os.symlink("../../../elsewhere", self.root / "sub" / "dirlink")
+        self.commit_all("add symlinks")
+        os.symlink(self.outer / "elsewhere", self.root / "worktree-only-link")
+        copied, warnings = self.generate(base)
+        self.assertEqual(warnings, [
+            "warning: skipping changed path (it resolves to a path Git does not track): env-link",
+            "warning: skipping changed path (its real path lies inside .git): git-link",
+            "warning: skipping changed path (its real path lies outside the repository): leak",
+            "warning: skipping changed path (its real path lies outside the repository): rel-leak",
+        ])
+        # An in-repository symlink is still copied by its target's content, as
+        # before; a symlink to a directory is skipped silently, as before.
+        self.assertEqual(copied, {"changed.md": "changed\n", "in-link": "kept\n"})
+
+    def test_a_tracked_file_under_a_symlinked_directory_is_not_copied_from_the_changed_files(self):
+        base = self.commit_all("base")
+        (self.root / "vendor").mkdir()
+        (self.root / "vendor" / "page.md").write_text("tracked\n")
+        self.git("add", "-f", "vendor/page.md")
+        self.commit_all("add a tracked file in an ignored directory")
+        # The index still lists vendor/page.md (and, assumed unchanged, the
+        # diff still reports it), but the working tree now reaches an outside
+        # file of that name through the ignored, never intent-to-add `vendor`.
+        shutil.rmtree(self.root / "vendor")
+        os.symlink(self.outer / "elsewhere", self.root / "vendor")
+        (self.outer / "elsewhere" / "page.md").write_text(self.MARKER + " page\n")
+        self.git("update-index", "--assume-unchanged", "vendor/page.md")
+        copied, warnings = self.generate(base)
+        self.assertEqual(warnings, [
+            "warning: skipping changed path (its real path lies outside the repository): vendor/page.md",
+        ])
+        self.assertEqual(copied, {})
 
 if __name__ == "__main__":
     unittest.main()

@@ -74,18 +74,28 @@ _STDERR_TAIL_CHARS = 4000
 # ---------------------------------------------------------------------------
 
 
+#: The one managed file that is not a Python source: Workflow's native
+#: executable (Linux x86-64). It qualifies by this exact name only.
+NATIVE_EXECUTABLE_KEY = "scripts/workflow"
+_SHA256_RE = re.compile(r"[0-9a-f]{64}")
+
+
 def qualifying_script_keys(managed: Any) -> list[str]:
     """The keys of ``managed`` that belong to the Workflow's script set,
     sorted. A key qualifies only when it is exactly ``scripts/<name>.py``:
     one path segment, so a ``scripts/pkg/mod.py`` or a traversal key
     (``scripts/../x.py``) never does, and ``<name>`` does not end in
-    ``_test``. The rule is structural, never a glob. A ``managed`` that is
-    absent or not an object lists nothing."""
+    ``_test``; or when it is exactly :data:`NATIVE_EXECUTABLE_KEY`, and no
+    near name is. The rule is structural, never a glob. A ``managed`` that
+    is absent or not an object lists nothing."""
     if not isinstance(managed, dict):
         return []
     keys = []
     for key in managed:
         if not isinstance(key, str):
+            continue
+        if key == NATIVE_EXECUTABLE_KEY:
+            keys.append(key)
             continue
         parts = key.split("/")
         if len(parts) != 2 or parts[0] != "scripts":
@@ -134,10 +144,29 @@ def read_managed(root: Path) -> Any:
     return managed if isinstance(managed, dict) else None
 
 
-def script_set(root: Path, managed: Any) -> ScriptSet:
+def _check_executable_record(managed: Any, key: str, digest: str) -> None:
+    """Hold the native executable's observed ``digest`` to the installation
+    record's ``sha256`` for it (the Python files are not compared)."""
+    entry = managed.get(key) if isinstance(managed, dict) else None
+    recorded = entry.get("sha256") if isinstance(entry, dict) else None
+    if not isinstance(recorded, str) or not _SHA256_RE.fullmatch(recorded):
+        raise _failed(f"the installation record has no valid sha256 for {key}; nothing was run",
+                      reason="protocol_executable_record_invalid", path=key)
+    if recorded != digest:
+        raise _failed(f"the Workflow script {key} differs from the installation record "
+                      f"(record {recorded}, file {digest}); nothing was run",
+                      reason="protocol_script_modified", path=key,
+                      recorded_sha256=recorded, observed_sha256=digest)
+
+
+def script_set(root: Path, managed: Any, *, verify_record: bool = True) -> ScriptSet:
     """Read, once each, the qualifying files of ``managed`` from ``root`` and
     digest them. Refuses naming the path when a listed file is missing or is
-    not a regular file (a symlink, a directory); examines nothing else."""
+    not a regular file (a symlink, a directory); examines nothing else.
+    With ``verify_record`` (the default, for the consumers that run the
+    bytes) the native executable's digest must equal the record's; the
+    read-only readers of the map pass ``False`` and get the observed
+    digest."""
     sources: dict[str, bytes] = {}
     digests: dict[str, str] = {}
     for key in qualifying_script_keys(managed):
@@ -155,8 +184,11 @@ def script_set(root: Path, managed: Any) -> ScriptSet:
             raise _modified(key, f"cannot be read ({exc.strerror or exc})") from exc
         finally:
             os.close(fd)
+        digest = hashlib.sha256(data).hexdigest()
+        if verify_record and key == NATIVE_EXECUTABLE_KEY:
+            _check_executable_record(managed, key, digest)
         sources[key] = data
-        digests[key] = hashlib.sha256(data).hexdigest()
+        digests[key] = digest
     return ScriptSet(sources, digests)
 
 
@@ -167,7 +199,7 @@ def managed_digests(root: Path) -> dict[str, str] | None:
     record or a managed file cannot be read (nothing then equals a recorded
     map)."""
     try:
-        return dict(script_set(root, read_managed(root)).digests)
+        return dict(script_set(root, read_managed(root), verify_record=False).digests)
     except WorkflowProtocolFailedError:
         return None
 

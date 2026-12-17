@@ -819,7 +819,10 @@ class WorkflowProtocolFailedError(ControllerError):
     Controller may act on, or gave a refusal (exit ``20``, fail closed).
 
     ``evidence['reason']`` names the step: ``protocol_script_modified`` (a
-    managed script is missing or not a regular file; nothing ran),
+    managed script is missing or not a regular file, or the native
+    executable ``scripts/workflow`` differs from the installation record;
+    nothing ran), ``protocol_executable_record_invalid`` (the record has no
+    valid ``sha256`` for ``scripts/workflow``),
     ``protocol_private_copy_failed``, ``protocol_git_not_isolated``,
     ``protocol_launch_failed``, ``protocol_timeout``,
     ``protocol_no_document`` (the script printed no single JSON document,

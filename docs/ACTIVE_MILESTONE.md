@@ -1,6 +1,12 @@
 # Active Milestone
 
-## Latest milestone (FT2)
+## Latest milestone (NX1)
+
+**In progress: IMPLEMENTING.** Plan `docs/ai-workflow/CONTROLLER_NX1_PLAN.md` (revision 3, approved by policy at `850f8a0`), four checkpoints. The Controller learns Workflow's one extra managed file, the native executable `scripts/workflow`: it is selected, digest-checked against the installation record, copied with mode `0700` and handed to the launchers.
+
+- **CP1 complete (verified state).** `controller/protocol.py`: `NATIVE_EXECUTABLE_KEY = "scripts/workflow"`, which `qualifying_script_keys` takes by exact name only (no near name qualifies). `script_set(root, managed, *, verify_record=True)` reads the executable once and compares its digest with the record's `sha256`: a difference is `protocol_script_modified` (evidence names `path`, `recorded_sha256`, `observed_sha256`), a missing, malformed or non-hex record entry is `protocol_executable_record_invalid`. Python files are not compared with the record. `protocol.run`, `protocol.identity` and the recorder keep the default; `protocol.managed_digests` and `codex_carry.verified_sources` pass `verify_record=False`, so an in-place edit is a difference of the key, never a `None`. The reason list in `controller/errors.py` names the new reason. Tests: `QualifyingKeysTest` (exact-name cases), `NativeExecutableScriptSetTest` in `tests/test_protocol.py`, three admission cases in `tests/test_managed_repo.py` and `VerifiedSourcesNativeExecutableTest` in `tests/test_codex_carry.py`. Verified with `tests.test_protocol`, `tests.test_managed_repo`, `tests.test_codex_carry`, `tests.test_package_structure` and `tests.test_write_containment` (227 tests, 2 shards, exact coverage, passing).
+
+## Previous milestone (FT2)
 
 **Complete: accepted by policy (`MILESTONE_COMPLETE`).** Accepted after the functional review passed (all five flows passed at the approved content; PR #397, checks green at the approved head). Fifteen Optional findings are dispositioned in `docs/milestones/completed/workflow-controller-ft2-findings.md` (follow-ups #398 and #399). Plan `docs/ai-workflow/CONTROLLER_FT2_PLAN.md` (revision 3, approved by policy at `4e4befe`), three checkpoints. The host rerun reads a flow's commands only from an explicit `host-rerun` fenced block, and the shared setup only from one `host-setup` block in the checklist's section. A flow with no well-formed block fails closed at `flows_not_runnable`, and the prose reader is deleted. GitHub issue #395.
 

@@ -59,6 +59,17 @@ class QualifyingKeysTest(unittest.TestCase):
         self.assertEqual(protocol.qualifying_script_keys(managed),
                          ["scripts/workflow_protocol.py", "scripts/workflow_state.py"])
 
+    def test_the_native_executable_qualifies_by_its_exact_name_only(self) -> None:
+        near = ("scripts/workflow.sh", "scripts/workflow_x", "scripts/Workflow", "scripts/pkg/workflow",
+                "scripts/workflow/", "scripts/workflow.py.bak", "workflow", "other/scripts/workflow",
+                "scripts/workflow\x00", "scripts/../workflow")
+        self.assertEqual(protocol.qualifying_script_keys(managed_of(*near)), [])
+        self.assertEqual(protocol.NATIVE_EXECUTABLE_KEY, "scripts/workflow")
+        keys = protocol.qualifying_script_keys(
+            managed_of("scripts/workflow_state.py", "scripts/workflow", "scripts/a.py", *near))
+        self.assertEqual(keys, ["scripts/a.py", "scripts/workflow", "scripts/workflow_state.py"])
+        self.assertEqual(keys, sorted(keys))
+
     def test_an_absent_or_non_object_managed_lists_nothing(self) -> None:
         for managed in (None, [], "scripts/workflow_protocol.py", 3, ["scripts/workflow_protocol.py"]):
             with self.subTest(managed=managed):
@@ -226,6 +237,200 @@ class ScriptSetTest(_TargetCase):
         self.assertEqual(argv[5:], ["--protocol-major", "1", "--repo-root", str(self.root), "next-action",
                                     "--work-item", "wi"])
         self.assertEqual(seen[-1]["cwd"], self.root)
+
+
+class NativeExecutableScriptSetTest(_TargetCase):
+    """NX1 D1-D3: the native executable is read once, held to the record, and
+    part of the identity; a release without it is unchanged."""
+
+    BODY = b"#!/bin/sh\necho native\n"
+
+    def install_executable(self, body: bytes | None = None, record_sha: object = ...) -> None:
+        data = self.BODY if body is None else body
+        (self.root / "scripts" / "workflow").write_bytes(data)
+        record = self.record()
+        entry: dict = {"executable": True}
+        if record_sha is ...:
+            import hashlib
+            entry["sha256"] = hashlib.sha256(self.BODY).hexdigest()
+        elif record_sha is not None:
+            entry["sha256"] = record_sha
+        record["managed"]["scripts/workflow"] = entry
+        self.write_record(record)
+
+    def digest(self, data: bytes) -> str:
+        import hashlib
+        return hashlib.sha256(data).hexdigest()
+
+    def test_a_matching_executable_is_in_sources_and_digests(self) -> None:
+        self.install_executable()
+        scripts = protocol.script_set(self.root, self.record()["managed"])
+        self.assertEqual(scripts.sources["scripts/workflow"], self.BODY)
+        self.assertEqual(scripts.digests["scripts/workflow"], self.digest(self.BODY))
+        self.assertIn("scripts/workflow_protocol.py", scripts.sources)
+
+    def test_a_record_digest_that_differs_is_refused_naming_key_and_both_digests(self) -> None:
+        self.install_executable(b"#!/bin/sh\necho edited\n", record_sha=self.digest(self.BODY))
+        with self.assertRaises(WorkflowProtocolFailedError) as raised:
+            protocol.script_set(self.root, self.record()["managed"])
+        evidence = raised.exception.evidence
+        self.assertEqual(evidence["reason"], "protocol_script_modified")
+        self.assertEqual(evidence["path"], "scripts/workflow")
+        self.assertEqual(evidence["recorded_sha256"], self.digest(self.BODY))
+        self.assertEqual(evidence["observed_sha256"], self.digest(b"#!/bin/sh\necho edited\n"))
+        self.assertIn(evidence["recorded_sha256"], raised.exception.message)
+        self.assertIn(evidence["observed_sha256"], raised.exception.message)
+
+    def test_a_missing_malformed_or_non_hex_record_digest_is_invalid(self) -> None:
+        for bad in (None, "", "abc", "G" * 64, "A" * 64, 5, ["0" * 64], "0" * 63, "0" * 65):
+            with self.subTest(sha256=bad):
+                self.install_executable(record_sha=bad)
+                with self.assertRaises(WorkflowProtocolFailedError) as raised:
+                    protocol.script_set(self.root, self.record()["managed"])
+                self.assertEqual(raised.exception.evidence["reason"], "protocol_executable_record_invalid")
+                self.assertEqual(raised.exception.evidence["path"], "scripts/workflow")
+
+    def test_an_entry_that_is_not_an_object_is_invalid(self) -> None:
+        self.install_executable()
+        for entry in ("0" * 64, None, ["x"], 3):
+            with self.subTest(entry=entry):
+                managed = self.record()["managed"]
+                managed["scripts/workflow"] = entry
+                with self.assertRaises(WorkflowProtocolFailedError) as raised:
+                    protocol.script_set(self.root, managed)
+                self.assertEqual(raised.exception.evidence["reason"], "protocol_executable_record_invalid")
+
+    def test_a_missing_file_symlink_directory_and_unreadable_file_keep_the_modified_refusal(self) -> None:
+        path = self.root / "scripts" / "workflow"
+        self.install_executable()
+        for name, prepare in (
+                ("missing", lambda: None),
+                ("symlink", lambda: ((self.root / "scripts" / "real.bin").write_bytes(self.BODY),
+                                     path.symlink_to("real.bin"))),
+                ("directory", lambda: path.mkdir()),
+        ):
+            with self.subTest(case=name):
+                if path.is_symlink() or path.is_file():
+                    path.unlink()
+                elif path.is_dir():
+                    path.rmdir()
+                prepare()
+                with self.assertRaises(WorkflowProtocolFailedError) as raised:
+                    protocol.script_set(self.root, self.record()["managed"])
+                self.assertEqual(raised.exception.evidence["reason"], "protocol_script_modified")
+                self.assertEqual(raised.exception.evidence["path"], "scripts/workflow")
+                self.assertNotIn("recorded_sha256", raised.exception.evidence)
+
+    def test_an_unreadable_file_and_a_read_error_keep_the_modified_refusal(self) -> None:
+        self.install_executable()
+        path = self.root / "scripts" / "workflow"
+        path.chmod(0)
+        try:
+            if os.access(path, os.R_OK):
+                self.skipTest("running as a user that ignores file modes")
+            with self.assertRaises(WorkflowProtocolFailedError) as raised:
+                protocol.script_set(self.root, self.record()["managed"])
+            self.assertEqual(raised.exception.evidence["reason"], "protocol_script_modified")
+            self.assertEqual(raised.exception.evidence["path"], "scripts/workflow")
+        finally:
+            path.chmod(0o644)
+        real_fdopen = os.fdopen
+
+        def failing(fd, *args, **kwargs):
+            raise OSError(5, "Input/output error")
+
+        with mock.patch.object(protocol.os, "fdopen", failing), self.assertRaises(WorkflowProtocolFailedError) as raised:
+            protocol.script_set(self.root, self.record()["managed"])
+        self.assertEqual(raised.exception.evidence["reason"], "protocol_script_modified")
+        self.assertEqual(real_fdopen, os.fdopen)
+
+    def test_python_files_are_not_compared_with_the_record(self) -> None:
+        self.install_executable()
+        record = self.record()
+        record["managed"]["scripts/workflow_state.py"]["sha256"] = "f" * 64
+        self.write_record(record)
+        scripts = protocol.script_set(self.root, record["managed"])
+        self.assertNotEqual(scripts.digests["scripts/workflow_state.py"], "f" * 64)
+        self.assertEqual(protocol.script_set(self.root, record["managed"], verify_record=False).digests,
+                         scripts.digests)
+
+    def test_a_release_without_the_executable_is_unchanged(self) -> None:
+        managed = self.record()["managed"]
+        scripts = protocol.script_set(self.root, managed)
+        self.assertNotIn("scripts/workflow", scripts.sources)
+        self.assertNotIn("scripts/workflow", scripts.digests)
+        self.assertEqual(sorted(scripts.sources), sorted(scripts.digests))
+        self.assertEqual(protocol.script_set(self.root, managed, verify_record=False).digests, scripts.digests)
+        self.assertEqual(sorted(scripts.digests), [
+            "scripts/workflow_fingerprint.py", "scripts/workflow_protocol.py",
+            "scripts/workflow_state.py", "scripts/workflow_test_harness.py"])
+
+    def test_run_refuses_a_coherent_change_of_record_and_bytes_and_a_removed_executable(self) -> None:
+        describe = envelope("describe", DESCRIBE)
+        self.install_executable()
+        with self.fake(completed(describe)):
+            expected = dict(protocol.run(self.root, "describe").digests)
+        self.assertEqual(expected["scripts/workflow"], self.digest(self.BODY))
+        seen: list = []
+        with self.fake(completed(describe), seen):
+            protocol.run(self.root, "describe", expected_digests=expected)
+            self.install_executable(b"#!/bin/sh\necho swapped\n", record_sha=self.digest(b"#!/bin/sh\necho swapped\n"))
+            with self.assertRaises(WorkflowReleaseChangedError) as raised:
+                protocol.run(self.root, "describe", expected_digests=expected)
+            self.assertEqual(raised.exception.evidence["changed_scripts"], ["scripts/workflow"])
+            record = self.record()
+            del record["managed"]["scripts/workflow"]
+            self.write_record(record)
+            (self.root / "scripts" / "workflow").unlink()
+            with self.assertRaises(WorkflowReleaseChangedError) as raised:
+                protocol.run(self.root, "describe", expected_digests=expected)
+            self.assertEqual(raised.exception.evidence["changed_scripts"], ["scripts/workflow"])
+        self.assertEqual(len(seen), 1, "nothing ran under bytes other than the expected ones")
+
+    def test_run_and_identity_refuse_an_in_place_edit_with_the_record_unchanged(self) -> None:
+        self.install_executable()
+        (self.root / "scripts" / "workflow").write_bytes(b"#!/bin/sh\necho edited\n")
+        with self.fake(completed(envelope("describe", DESCRIBE))):
+            with self.assertRaises(WorkflowProtocolFailedError) as raised:
+                protocol.run(self.root, "describe")
+            self.assertEqual(raised.exception.evidence["reason"], "protocol_script_modified")
+            with self.assertRaises(WorkflowProtocolFailedError) as raised:
+                protocol.identity(self.root)
+            self.assertEqual(raised.exception.evidence["reason"], "protocol_script_modified")
+
+    def test_the_read_only_readers_report_the_observed_digest(self) -> None:
+        self.install_executable()
+        admitted = protocol.managed_digests(self.root)
+        edited = b"#!/bin/sh\necho edited\n"
+        (self.root / "scripts" / "workflow").write_bytes(edited)
+        observed = protocol.managed_digests(self.root)
+        self.assertIsNotNone(observed)
+        self.assertEqual(observed["scripts/workflow"], self.digest(edited))
+        self.assertNotEqual(observed, admitted)
+        scripts = protocol.script_set(self.root, self.record()["managed"], verify_record=False)
+        self.assertEqual(scripts.digests["scripts/workflow"], self.digest(edited))
+        self.assertEqual(scripts.sources["scripts/workflow"], edited)
+
+    def test_the_read_only_readers_still_return_none_for_read_errors(self) -> None:
+        self.install_executable()
+        path = self.root / "scripts" / "workflow"
+        path.unlink()
+        self.assertIsNone(protocol.managed_digests(self.root))
+        (self.root / "scripts" / "real.bin").write_bytes(self.BODY)
+        path.symlink_to("real.bin")
+        self.assertIsNone(protocol.managed_digests(self.root))
+        path.unlink()
+        path.mkdir()
+        self.assertIsNone(protocol.managed_digests(self.root))
+        path.rmdir()
+        path.write_bytes(self.BODY)
+        with mock.patch.object(protocol.os, "fdopen", side_effect=OSError(5, "Input/output error")):
+            self.assertIsNone(protocol.managed_digests(self.root))
+
+    def test_an_invalid_record_entry_does_not_stop_the_read_only_readers(self) -> None:
+        self.install_executable(record_sha=None)
+        digests = protocol.managed_digests(self.root)
+        self.assertEqual(digests["scripts/workflow"], self.digest(self.BODY))
 
 
 class EnvelopeHandlingTest(_TargetCase):

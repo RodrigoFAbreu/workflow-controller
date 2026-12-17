@@ -509,6 +509,46 @@ class ProtocolAdmissionTest(unittest.TestCase):
             result = managed_repo.inspect(root, manager_bin=str(stub))
             self.assertIn("scripts/workflow_extra.py", result.script_digests)
 
+    def test_a_release_without_the_executable_has_an_unchanged_identity(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root, stub = _protocol_target(td)
+            result = managed_repo.inspect(root, manager_bin=str(stub))
+            self.assertNotIn("scripts/workflow", result.script_digests)
+            self.assertEqual(sorted(result.script_digests), [
+                "scripts/workflow_fingerprint.py", "scripts/workflow_protocol.py",
+                "scripts/workflow_state.py", "scripts/workflow_test_harness.py"])
+
+    def test_a_candidate_release_with_the_executable_is_admitted_with_its_digest_in_the_identity(self) -> None:
+        import hashlib
+        body = b"#!/bin/sh\necho native\n"
+
+        def edit(root: Path) -> None:
+            (root / "scripts" / "workflow").write_bytes(body)
+            record = root / ".workflow-manager" / "installation.json"
+            data = json.loads(record.read_text())
+            data["managed"]["scripts/workflow"] = {"sha256": hashlib.sha256(body).hexdigest(), "executable": True}
+            record.write_text(json.dumps(data))
+        with tempfile.TemporaryDirectory() as td:
+            root, stub = _protocol_target(td, edit=edit)
+            result = managed_repo.inspect(root, manager_bin=str(stub))
+            self.assertEqual(result.script_digests["scripts/workflow"], hashlib.sha256(body).hexdigest())
+            self.assertEqual(result.target_protocol["release"], "2.7.0")
+            self.assertEqual(protocol.identity(root).digests, result.script_digests)
+
+    def test_a_candidate_whose_executable_differs_from_the_record_is_refused(self) -> None:
+        def edit(root: Path) -> None:
+            (root / "scripts" / "workflow").write_bytes(b"#!/bin/sh\necho edited\n")
+            record = root / ".workflow-manager" / "installation.json"
+            data = json.loads(record.read_text())
+            data["managed"]["scripts/workflow"] = {"sha256": "0" * 64, "executable": True}
+            record.write_text(json.dumps(data))
+        with tempfile.TemporaryDirectory() as td:
+            root, stub = _protocol_target(td, edit=edit)
+            with self.assertRaises(WorkflowProtocolFailedError) as ctx:
+                managed_repo.inspect(root, manager_bin=str(stub))
+            self.assertEqual(ctx.exception.evidence["reason"], "protocol_script_modified")
+            self.assertEqual(ctx.exception.evidence["path"], "scripts/workflow")
+
     def test_a_missing_sibling_module_is_refused_naming_it(self) -> None:
         def edit(root: Path) -> None:
             (root / "scripts" / "workflow_fingerprint.py").unlink()

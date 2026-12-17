@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "work_item_id": "workflow-controller-nx1",
+  "requirements": {
+    "R1": {
+      "description": "Exact-name selection of scripts/workflow, single read checked against the record, identity map includes it",
+      "checkpoint_ids": [
+        "CP1",
+        "CP3"
+      ]
+    },
+    "R2": {
+      "description": "Private copy mode 0700, WORKFLOW_PRIVATE_EXECUTABLE set only from a prepared copy, noexec refused, inherited value removed in every shared entry point",
+      "checkpoint_ids": [
+        "CP2"
+      ]
+    },
+    "R3": {
+      "description": "Generator tree checks cover the executable and its in-place launchers reach the verified executable through the handoff; recorder map agrees with admission and receives no handoff",
+      "checkpoint_ids": [
+        "CP2",
+        "CP3"
+      ]
+    },
+    "R4": {
+      "description": "A release with no scripts/workflow behaves exactly as today",
+      "checkpoint_ids": [
+        "CP1",
+        "CP2",
+        "CP3"
+      ]
+    },
+    "R5": {
+      "description": "Diagnostics wording and live pages updated; item page records owner points",
+      "checkpoint_ids": [
+        "CP3",
+        "CP4"
+      ]
+    }
+  }
+}

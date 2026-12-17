@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "active_work_item_id": null,
+  "active_work_item_id": "workflow-controller-nx1",
   "work_items": {
     "workflow-controller-generation-1": {
       "work_item_type": "product",
@@ -90097,6 +90097,234 @@
         },
         "evaluated_at": "2026-12-03T04:45:19Z",
         "workflow_release": "2.29.3"
+      }
+    },
+    "workflow-controller-nx1": {
+      "work_item_type": "product",
+      "work_item_kind": "product",
+      "work_item_id": "workflow-controller-nx1",
+      "parent_work_item_id": null,
+      "plan_path": "docs/ai-workflow/CONTROLLER_NX1_PLAN.md",
+      "registry_path": "docs/ai-workflow/registry/workflow-controller-nx1-registry.json",
+      "mapping_path": "docs/ai-workflow/requirements/workflow-controller-nx1-mapping.json",
+      "governing_workflow_version": "2.2",
+      "phase": "IMPLEMENTING",
+      "plan_revision": 3,
+      "implementation_revision": null,
+      "functional_review_round": null,
+      "base_commit": "e1c7e9ddca081a99999a756e07a15ba2cba0d0a3",
+      "reviewed_implementation_head": null,
+      "current_checkpoint_id": null,
+      "last_completed_checkpoint_id": null,
+      "checkpoints": {},
+      "current_bundle_id": "7e92aaa407ff4e1012521760588ad2cee64a8e916bb65955be82db83af5d1684",
+      "plan_approval": {
+        "status": "CURRENT",
+        "basis": "POLICY_SATISFIED",
+        "reviewed_bundle_id": "7e92aaa407ff4e1012521760588ad2cee64a8e916bb65955be82db83af5d1684",
+        "approved_review_content_id": "1f95fa5bd2244a0a6f10ef8c2c8f084c6f674d13fb282ce5df9f74bfbc6fd897",
+        "review_content_manifest": [
+          {
+            "path": "docs/ai-workflow/CONTROLLER_NX1_PLAN.md",
+            "exists": true,
+            "mode": "100644",
+            "blob": "ee043b8f43f0de822eb9344d7c06b9bf9fa014c2"
+          },
+          {
+            "path": "docs/ai-workflow/registry/workflow-controller-nx1-registry.json",
+            "exists": true,
+            "mode": "100644",
+            "blob": "1b40f7889bfd5ef107d428e3451f0832f96600db"
+          },
+          {
+            "path": "docs/ai-workflow/requirements/workflow-controller-nx1-mapping.json",
+            "exists": true,
+            "mode": "100644",
+            "blob": "57eaf2c91851fb090030e30c2f5bdcfbbea83e64"
+          }
+        ],
+        "reviewed_content_commit": null,
+        "legacy_evidence": null,
+        "user_confirmation": "policy:bae758b4f4ce132042f656ca8ff42d47634c2abae3b005efbb3aa2c9513e56a3",
+        "waived_guarantees": [],
+        "recorded_at": "2026-12-17T22:23:34Z",
+        "policy_evidence": {
+          "policy_digest": "bae758b4f4ce132042f656ca8ff42d47634c2abae3b005efbb3aa2c9513e56a3",
+          "policy_source": "default",
+          "file_digest": null,
+          "adopted_digest": null,
+          "adopted_at": null,
+          "requirements": [
+            {
+              "id": "gate_reachable",
+              "met": true,
+              "detail": "the approval gate is reachable"
+            },
+            {
+              "id": "verdict_approve_bound",
+              "met": true,
+              "detail": "the latest verdict is APPROVE and names the current bundle"
+            },
+            {
+              "id": "distinct_reviewer_models",
+              "met": true,
+              "detail": "families 'anthropic' and 'openai' differ"
+            },
+            {
+              "id": "review_evidence_audited",
+              "met": true,
+              "detail": "both stages carry the audit keys"
+            }
+          ],
+          "inputs": {
+            "review_content_id": "1f95fa5bd2244a0a6f10ef8c2c8f084c6f674d13fb282ce5df9f74bfbc6fd897",
+            "ledger": {
+              "local": {
+                "bundle_id": "7e92aaa407ff4e1012521760588ad2cee64a8e916bb65955be82db83af5d1684",
+                "verdict": "APPROVE",
+                "round": 3,
+                "verdict_sha256": "5f0f35fe9acde5100ce0c89c30b1f306a418747e78940c107cc8df1e69d4b94d",
+                "ledger_entry_sha256": "c4ccafdcb26aeed085bffd9ea2114b826896e636a43deb19e88263e356487238",
+                "run_ref": "session:local /home/rodrigo/Workspace/workflow-controller/.ai-review/workflow-controller-nx1/feedback/REVIEW_FEEDBACK.md",
+                "reviewer_model": "anthropic/claude-opus-5-5"
+              },
+              "manual": {
+                "bundle_id": "7e92aaa407ff4e1012521760588ad2cee64a8e916bb65955be82db83af5d1684",
+                "verdict": "APPROVE",
+                "round": 3,
+                "verdict_sha256": "6664ed717d75f3d56c64c81bd050f389f65d36e69bc0dbf22b4cb772b675e14d",
+                "ledger_entry_sha256": "4187d1c3101d38883570429ca8b11a553aaeba036ef9b414fb1e1f5fb8ce8c11",
+                "run_ref": "codex:20261217T221959Z-09c39ab2",
+                "reviewer_model": "openai/gpt-6.1-sol"
+              }
+            },
+            "gate_status_digest": "208019226c6b1f204dc9cf40421b18bfb7dcdd87f3fee052ed0d7e6aa156165f"
+          },
+          "floor_digest": null,
+          "trust": {
+            "review_verdicts": "orchestrator"
+          },
+          "evaluated_at": "2026-12-17T22:23:34Z",
+          "workflow_release": "2.29.22"
+        }
+      },
+      "technical_approval": null,
+      "technical_review_block_pins": [],
+      "plan_review_stages": {
+        "review_content_id": "1f95fa5bd2244a0a6f10ef8c2c8f084c6f674d13fb282ce5df9f74bfbc6fd897",
+        "LOCAL_MODEL_PLAN_REVIEW": {
+          "bundle_id": "7e92aaa407ff4e1012521760588ad2cee64a8e916bb65955be82db83af5d1684",
+          "verdict": "APPROVE",
+          "round": 3,
+          "completed_at": "2026-12-17T20:17:44Z",
+          "verdict_sha256": "5f0f35fe9acde5100ce0c89c30b1f306a418747e78940c107cc8df1e69d4b94d",
+          "run_ref": "session:local /home/rodrigo/Workspace/workflow-controller/.ai-review/workflow-controller-nx1/feedback/REVIEW_FEEDBACK.md",
+          "reviewer_model": "anthropic/claude-opus-5-5"
+        },
+        "MANUAL_EXTERNAL_PLAN_REVIEW": {
+          "bundle_id": "7e92aaa407ff4e1012521760588ad2cee64a8e916bb65955be82db83af5d1684",
+          "verdict": "APPROVE",
+          "round": 3,
+          "completed_at": "2026-12-17T22:21:46Z",
+          "verdict_sha256": "6664ed717d75f3d56c64c81bd050f389f65d36e69bc0dbf22b4cb772b675e14d",
+          "run_ref": "codex:20261217T221959Z-09c39ab2",
+          "reviewer_model": "openai/gpt-6.1-sol"
+        }
+      },
+      "functional_acceptance_status": null,
+      "blocking_decisions": [],
+      "review_round_counts": {
+        "plan": {
+          "local": 3,
+          "external": 1
+        },
+        "implementation": {
+          "local": 0,
+          "external": 0
+        }
+      },
+      "state_revision": 12,
+      "last_transition": "2026-12-17T22:23:34Z",
+      "feedback_layout": "scoped",
+      "plan_review_binding": {
+        "status": "BOUND",
+        "at": "2026-12-17T20:16:33Z",
+        "consumed": {
+          "review_content_id": "2e59f55f658e37696c5f57d5fb2ef410dcd0a91cef61847e8e8b2b8e24e4dc19",
+          "plan_revision": 2,
+          "legacy": false
+        },
+        "published": {
+          "review_content_id": "1f95fa5bd2244a0a6f10ef8c2c8f084c6f674d13fb282ce5df9f74bfbc6fd897",
+          "plan_revision": 3
+        },
+        "bound": {
+          "review_content_id": "1f95fa5bd2244a0a6f10ef8c2c8f084c6f674d13fb282ce5df9f74bfbc6fd897",
+          "bundle_id": "7e92aaa407ff4e1012521760588ad2cee64a8e916bb65955be82db83af5d1684",
+          "plan_revision": 3
+        }
+      },
+      "consumed_plan_review_content_ids": [
+        "2e59f55f658e37696c5f57d5fb2ef410dcd0a91cef61847e8e8b2b8e24e4dc19",
+        "650d8ce84aea77a58fb898173a5d4885617ae66457cc8be32839c3a878898a5e"
+      ],
+      "optional_findings": {
+        "F-e5fabe3aa026": {
+          "digest": "e5fabe3aa02689ad2137d0a88b4da1c158d81bbef58e6c01a312023ee882435b",
+          "text": "**O1. Declare the conditional files now.** CP3 says `controller/generator_run.py` \"changes only if a test finds a gap\" and that a golden under `tests/golden/` is edited \"only if a golden moves\". Neither path is in a **Files:** paragraph or the artifact declaration, so either event would need a plan amendment mid-checkpoint. Declaring both (`controller/generator_run.py`, and `tests/golden/protocol_vs_legacy_differences.json` with its generator) costs nothing if they stay untouched.",
+          "raised": [
+            {
+              "stage": "plan",
+              "role": "LOCAL_MODEL_PLAN_REVIEW",
+              "round": 1,
+              "review_content_id": "650d8ce84aea77a58fb898173a5d4885617ae66457cc8be32839c3a878898a5e",
+              "verdict": "REVISE",
+              "at": "2026-12-17T20:12:06Z"
+            }
+          ]
+        },
+        "F-533c89b40581": {
+          "digest": "533c89b4058134542320edeafb873349d2cdc881205382e46b7903a07ef3c36a",
+          "text": "**O2. Evidence key name.** D4 says each failure reports \"its own evidence `step`\". `_private_copy_failed` (`controller/workflow_contract.py:1172`) records the step under `action`. Say `action` (with the new `chmod the private copy of scripts/workflow` value), or the CP2 tests will look for a key that does not exist.",
+          "raised": [
+            {
+              "stage": "plan",
+              "role": "LOCAL_MODEL_PLAN_REVIEW",
+              "round": 1,
+              "review_content_id": "650d8ce84aea77a58fb898173a5d4885617ae66457cc8be32839c3a878898a5e",
+              "verdict": "REVISE",
+              "at": "2026-12-17T20:12:06Z"
+            }
+          ]
+        },
+        "F-0ea82b4f4cde": {
+          "digest": "0ea82b4f4cde8ffa15222c68f16b481ea18bea3197b2ffbcd0e6821494e80207",
+          "text": "**O1. Say where the I1 job test finds the key.** An executable edited in place with the record unchanged reaches the job through two paths. (a) The drift ending (`controller/job.py:3128`) uses `managed_digests`, which now returns the observed map, so `evidence.changed_scripts` names `scripts/workflow`. (b) The non-drift check `_protocol_release_change` (`controller/job.py:2943`) calls `protocol.identity`, which keeps `verify_record=True`. It therefore ends at `workflow_release_changed` with `evidence.protocol_error` (reason `protocol_script_modified`, `path` the key) and no `changed_scripts`. Both paths end correctly. CP3's test should say which path it drives and which field names `scripts/workflow`, so it does not assert `changed_scripts` on path (b).",
+          "raised": [
+            {
+              "stage": "plan",
+              "role": "LOCAL_MODEL_PLAN_REVIEW",
+              "round": 2,
+              "review_content_id": "2e59f55f658e37696c5f57d5fb2ef410dcd0a91cef61847e8e8b2b8e24e4dc19",
+              "verdict": "REVISE",
+              "at": "2026-12-17T20:15:13Z"
+            }
+          ]
+        },
+        "F-a42286854a19": {
+          "digest": "a42286854a19dac4b1027c7c31a60ce8dc7b6916e85dbd0b1e4d4a243f723bd5",
+          "text": "D10 excludes execution outside the private runner, while D6 explicitly supports the generator’s verified in-place executable. Update D10 to acknowledge that exception.",
+          "raised": [
+            {
+              "stage": "plan",
+              "role": "MANUAL_EXTERNAL_PLAN_REVIEW",
+              "round": 3,
+              "review_content_id": "1f95fa5bd2244a0a6f10ef8c2c8f084c6f674d13fb282ce5df9f74bfbc6fd897",
+              "verdict": "APPROVE",
+              "at": "2026-12-17T22:21:46Z"
+            }
+          ]
+        }
       }
     }
   }

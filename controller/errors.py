@@ -750,9 +750,10 @@ class WorkflowQueryError(ControllerError):
       was executed;
     - ``query_private_copy_failed``: the private directory could not be
       created, written, made executable (the ``chmod the private copy of
-      scripts/workflow`` action) or removed. Nothing was executed after a
-      creation, write or chmod failure, and a removal failure discards the
-      answer;
+      scripts/workflow`` action), checked for a ``noexec`` mount (the
+      ``check that the private directory allows execution`` action) or
+      removed. Nothing was executed after a creation, write, chmod or check
+      failure, and a removal failure discards the answer;
     - ``query_private_dir_noexec``: the release carries the native
       executable ``scripts/workflow`` and the private directory is on a
       ``noexec`` filesystem; nothing was executed (point ``TMPDIR`` at an

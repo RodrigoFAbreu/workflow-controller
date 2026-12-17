@@ -1742,6 +1742,8 @@ class NativeExecutableHandoffTest(unittest.TestCase):
                       "write the private copy of scripts/workflow"),
             "chmod": (mock.patch.object(runtime, "make_executable", side_effect=OSError(errno.EPERM, "no")),
                       "chmod the private copy of scripts/workflow"),
+            "noexec check": (mock.patch.object(workflow_contract.os, "statvfs", side_effect=OSError(errno.EIO, "no")),
+                             "check that the private directory allows execution"),
             "cleanup": (mock.patch.object(tempfile.TemporaryDirectory, "cleanup",
                                           side_effect=OSError(errno.EBUSY, "busy")),
                         "remove the private directory"),

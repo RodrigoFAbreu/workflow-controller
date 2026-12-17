@@ -337,9 +337,14 @@ the way the queries above do: from a private copy of the Workflow's
 script set, with the Controller's own interpreter, under the same Git
 isolation and its refusals, and within `timeouts.workflow_query_seconds`.
 The script set is every `scripts/<name>.py` the installation record's
-`managed` map lists (a `*_test.py` excepted), and its digests are derived
-afresh for every call; a file in `scripts/` that the map does not list is
-never copied. Every answer is validated against the protocol schema the
+`managed` map lists (a `*_test.py` excepted), plus the exact name
+`scripts/workflow` (Workflow's native executable) when the map lists it, and
+its digests are derived afresh for every call; a file in `scripts/` that the
+map does not list is never copied. The executable's digest must equal the
+record's, it is copied with mode `0700`, and the launcher reaches it through
+`WORKFLOW_PRIVATE_EXECUTABLE` (an inherited value is removed). The private
+directory must not be on a `noexec` mount: point `TMPDIR` at an executable
+filesystem (see [troubleshooting](troubleshooting.md#workflow_protocol_failed-and-workflow_protocol_unsupported)). Every answer is validated against the protocol schema the
 Controller vendors (`controller/protocol_schema.json`). An operation that
 fails, or an answer that does not validate, is `WORKFLOW_PROTOCOL_FAILED`;
 an answer for a protocol major the Controller does not speak is

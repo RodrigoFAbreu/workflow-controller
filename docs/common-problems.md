@@ -241,6 +241,10 @@ Only the Controller stopped. The worker keeps running headless and keeps the wor
 
 Workflow Manager must verify the installation, and the Controller must admit its Workflow release. Run `workflow-manager verify <repo>` to see what is wrong with the installation, and check [compatibility](compatibility.md) for the release. See [troubleshooting](guide/troubleshooting.md#the-repository-is-refused-as-unmanaged-or-unsupported).
 
+## A protocol step refuses with `protocol_script_modified` or `protocol_private_dir_noexec` (exit 20)
+
+For a release that carries Workflow's native executable `scripts/workflow`, `protocol_script_modified` means the file differs from the installation record: reinstall or update the release with Workflow Manager. `protocol_private_dir_noexec` means the temporary directory is on a `noexec` mount: set `TMPDIR` to a directory on an executable filesystem and run again. See [troubleshooting](guide/troubleshooting.md#workflow_protocol_failed-and-workflow_protocol_unsupported).
+
 ## A step refuses with WORKFLOW_RELEASE_CHANGED
 
 The repository's Workflow release changed after the command started, usually because Workflow Manager's `update` ran. Nothing was launched; run again and the new release is admitted if the Controller supports it. See [troubleshooting](guide/troubleshooting.md#workflow_release_changed-and-workflow_release_changed).

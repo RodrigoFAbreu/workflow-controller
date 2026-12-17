@@ -90108,14 +90108,14 @@
       "registry_path": "docs/ai-workflow/registry/workflow-controller-nx1-registry.json",
       "mapping_path": "docs/ai-workflow/requirements/workflow-controller-nx1-mapping.json",
       "governing_workflow_version": "2.2",
-      "phase": "IMPLEMENTING",
+      "phase": "SELF_REVIEWING_IMPLEMENTATION",
       "plan_revision": 3,
       "implementation_revision": null,
       "functional_review_round": null,
       "base_commit": "e1c7e9ddca081a99999a756e07a15ba2cba0d0a3",
       "reviewed_implementation_head": null,
       "current_checkpoint_id": null,
-      "last_completed_checkpoint_id": "CP3",
+      "last_completed_checkpoint_id": "CP4",
       "checkpoints": {
         "CP1": {
           "status": "COMPLETE",
@@ -90128,6 +90128,10 @@
         "CP3": {
           "status": "COMPLETE",
           "start_commit": "22e11cfd7fbd4a5ddec6e54ae683f6710e81f984"
+        },
+        "CP4": {
+          "status": "COMPLETE",
+          "start_commit": "f66a91225a298107e068d6ae0f18c519bebfaa10"
         }
       },
       "current_bundle_id": "7e92aaa407ff4e1012521760588ad2cee64a8e916bb65955be82db83af5d1684",
@@ -90256,8 +90260,8 @@
           "external": 0
         }
       },
-      "state_revision": 18,
-      "last_transition": "2026-12-17T22:40:09Z",
+      "state_revision": 20,
+      "last_transition": "2026-12-17T22:41:51Z",
       "feedback_layout": "scoped",
       "plan_review_binding": {
         "status": "BOUND",

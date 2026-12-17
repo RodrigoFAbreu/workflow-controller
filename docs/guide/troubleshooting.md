@@ -295,7 +295,8 @@ manifest is restored.
 
 **In protocol mode** the identity is wider than the release number: it is
 the release `describe` reports and the sha256 of every script the
-installation record's `managed` map lists under `scripts/`. Before a
+installation record's `managed` map lists under `scripts/` (the native
+executable `scripts/workflow` included, when the map lists it). Before a
 decision, a changed digest, or a protocol script that no longer answers,
 is the same `WORKFLOW_RELEASE_CHANGED` refusal, with `changed_scripts` (or
 `protocol_error`) in the evidence. At a job's outcome it is checked first,
@@ -369,8 +370,17 @@ by a rule of the Controller's own:
   evidence.
 
 The evidence's `reason` names the step: `protocol_script_modified` (a
-managed script is missing or not a regular file; nothing ran),
-`protocol_private_copy_failed`, `protocol_git_not_isolated` (as
+managed script is missing or not a regular file, or the native executable
+`scripts/workflow` differs from the installation record; nothing ran: the
+installation was changed after it was recorded, so reinstall or update the
+release with Workflow Manager),
+`protocol_executable_record_invalid` (the record has no valid `sha256` for
+`scripts/workflow`: reinstall the release),
+`protocol_private_copy_failed`,
+`protocol_private_dir_noexec` (the temporary directory is on a `noexec`
+mount, so the executable's private copy cannot run: set `TMPDIR` to a
+directory on an executable filesystem and run again),
+`protocol_git_not_isolated` (as
 `query_git_not_isolated` above, with the same remedies),
 `protocol_launch_failed`, `protocol_timeout`
 (`timeouts.workflow_query_seconds`), `protocol_no_document` (no single JSON

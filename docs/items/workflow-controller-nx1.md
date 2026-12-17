@@ -2,7 +2,11 @@
 
 Item id: `workflow-controller-nx1`.
 
-Not yet planned. Owner decision 2026-12-17. Priority: high (the next item; the Controller must ship this compatibility release before Workflow ships its first release that contains a native executable). Complexity: medium. May need splitting in planning.
+**Status: implemented, awaiting review.** Plan: [`CONTROLLER_NX1_PLAN.md`](../ai-workflow/CONTROLLER_NX1_PLAN.md) (revision 3, approved by policy). Four checkpoints: selection and digest check (CP1), private copy and handoff (CP2), admission, identity, carry and generator checks (CP3), and these pages (CP4).
+
+Still to show: the integration with the real native artifact and its launcher (Manager verify and status, the generator checks, and a change to the target after the copy is prepared); the checkpoints used a Python script standing in for the executable. Owner points of the plan's open decisions: a `noexec` private directory is refused with `protocol_private_dir_noexec` and no other directory is tried (the operator points `TMPDIR` at an executable filesystem), and the record-digest check covers only the executable, not the Python files of current releases (that needs a separate decision).
+
+Owner decision 2026-12-17. Priority: high (the next item; the Controller must ship this compatibility release before Workflow ships its first release that contains a native executable). Complexity: medium. May need splitting in planning.
 
 ## Why
 

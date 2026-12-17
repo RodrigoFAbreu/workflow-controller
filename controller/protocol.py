@@ -80,6 +80,13 @@ NATIVE_EXECUTABLE_KEY = "scripts/workflow"
 _SHA256_RE = re.compile(r"[0-9a-f]{64}")
 
 
+def managed_word(keys: Any) -> str:
+    """``managed files`` when ``keys`` (a map or list of managed keys) names the native executable, else the older
+    ``managed scripts``: the wording changes only where the old word would be wrong (``workflow-controller-nx1``, D9),
+    so a Python-only release's diagnostics stay as they were."""
+    return "managed files" if NATIVE_EXECUTABLE_KEY in keys else "managed scripts"
+
+
 def qualifying_script_keys(managed: Any) -> list[str]:
     """The keys of ``managed`` that belong to the Workflow's script set,
     sorted. A key qualifies only when it is exactly ``scripts/<name>.py``:

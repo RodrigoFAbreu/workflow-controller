@@ -35,6 +35,7 @@ from controller.errors import (  # noqa: E402
     UnsupportedWorkflowVersionError,
     WorkflowManagerUnavailableError,
     WorkflowProtocolFailedError,
+    WorkflowReleaseChangedError,
 )
 from tests import fixtures  # noqa: E402
 
@@ -534,6 +535,22 @@ class ProtocolAdmissionTest(unittest.TestCase):
             self.assertEqual(result.script_digests["scripts/workflow"], hashlib.sha256(body).hexdigest())
             self.assertEqual(result.target_protocol["release"], "2.7.0")
             self.assertEqual(protocol.identity(root).digests, result.script_digests)
+
+    def test_a_coherent_change_of_record_and_executable_after_admission_moves_the_identity(self) -> None:
+        import hashlib
+
+        def edit(root: Path) -> None:
+            fixtures.install_native_candidate(root)
+        with tempfile.TemporaryDirectory() as td:
+            root, stub = _protocol_target(td, edit=edit)
+            admitted = managed_repo.inspect(root, manager_bin=str(stub))
+            fixtures.install_native_candidate(root, body=b"#!/bin/sh\necho coherent\n")
+            now = protocol.identity(root).digests
+            self.assertNotEqual(now, admitted.script_digests)
+            self.assertEqual(now["scripts/workflow"], hashlib.sha256(b"#!/bin/sh\necho coherent\n").hexdigest())
+            with self.assertRaises(WorkflowReleaseChangedError) as ctx:
+                protocol.run(root, "next-action", [], expected_digests=admitted.script_digests)
+            self.assertEqual(ctx.exception.evidence["changed_scripts"], ["scripts/workflow"])
 
     def test_a_candidate_whose_executable_differs_from_the_record_is_refused(self) -> None:
         def edit(root: Path) -> None:

@@ -30,7 +30,7 @@ from typing import Any
 
 from controller import (
     claude_build, codex_build, codex_verify, evidence, functional_review, handoff, identity, job, lock, managed_repo, milestone_branch, model_discovery, notify,
-    observe, protocol_decision, review, review_mode, review_rounds, route_select, routing, runtime, settings, target_state,
+    observe, protocol, protocol_decision, review, review_mode, review_rounds, route_select, routing, runtime, settings, target_state,
     telemetry, usage, usage_probe, worker,
 )
 from controller.decision import Decision, decide_no_work_item, phase_to_wire
@@ -1061,7 +1061,8 @@ def _print_repository_line(target: managed_repo.ManagedRepository) -> None:
     print(f"repository: {target.root} (Workflow {target.workflow_version}, profile {target.profile})")
     if target.target_protocol is not None:
         print(f"workflow mode: protocol (protocol {target.target_protocol['version']}, "
-              f"{len(target.script_digests or {})} managed scripts)")
+              f"{len(target.script_digests or {})} "
+              f"{protocol.managed_word(target.script_digests or {})})")
         unknown = protocol_decision.unknown_action_ids(target.protocol_action_ids)
         if unknown:
             print(f"advisory: the Workflow lists action ids this Controller release cannot launch: "

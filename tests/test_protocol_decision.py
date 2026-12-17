@@ -293,6 +293,17 @@ class ActionTableTest(_Case):
         self.assertIn("advisory: the Workflow lists action ids this Controller release cannot launch: "
                       "forge.open_pr, gate.policy", out.getvalue())
 
+    def test_the_repository_line_says_managed_files_only_when_the_native_executable_is_counted(self) -> None:
+        # workflow-controller-nx1, D9: a Python-only release's line is as it was.
+        for digests, word in (({"scripts/workflow_state.py": "a" * 64}, "managed scripts"),
+                              ({"scripts/workflow_state.py": "a" * 64, "scripts/workflow": "b" * 64}, "managed files")):
+            target = SimpleNamespace(root=Path("/r"), workflow_version="2.7.1", profile="full",
+                                     target_protocol=TARGET_PROTOCOL, script_digests=digests, protocol_action_ids=())
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                cli._print_repository_line(target)
+            self.assertIn(f"{len(digests)} {word})", out.getvalue())
+
     def test_a_listing_of_the_whole_catalogue_advises_of_no_id(self) -> None:
         listed = sorted(protocol.KNOWN_ACTION_IDS)
         self.assertEqual(protocol_decision.unknown_action_ids(listed), [])

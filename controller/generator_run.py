@@ -389,6 +389,9 @@ def run(root: Path, *, stage: str, base_commit: str, work_item_id: str, carry_ba
     if carry_base is not None:
         check_landing(root, carry_base, landed_head)
     check_tree(root)
+    # The launchers of a release that carries Workflow's native executable exec it in place: ``check_tree`` has just
+    # verified its bytes against the record, so the path is handed through only when the record lists the key.
+    executable = root / protocol.NATIVE_EXECUTABLE_KEY if protocol.NATIVE_EXECUTABLE_KEY in _managed_scripts(root) else None
     check_copy_sources(root, stage, base_commit, work_item_id)
     if progress:
         progress("checked")
@@ -400,7 +403,8 @@ def run(root: Path, *, stage: str, base_commit: str, work_item_id: str, carry_ba
     argv = ["bash", str(root / GENERATOR), base_commit, stage, work_item_id]
     try:
         completed = workflow_contract.run_in_place(root, argv, timeout=timeout, context=context,
-                                                   ownership_tag=ownership_tag)
+                                                   ownership_tag=ownership_tag,
+                                                   executable_path=executable)
     except WorkflowQueryError as exc:
         reason = exc.evidence.get("reason")
         cause = {"query_git_not_isolated": "git_not_isolated", "query_timeout": "generator_timed_out"}.get(

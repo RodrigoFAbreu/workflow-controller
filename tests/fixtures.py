@@ -792,6 +792,31 @@ def install_workflow_release(root: Path, release: str, *, profile: str = "full")
     return root
 
 
+#: ``workflow-controller-nx1`` CP3: the stand-in for Workflow's native executable (a shell script that prints what it
+#: was given) and a launcher that execs ``$WORKFLOW_PRIVATE_EXECUTABLE``, the contract the real pair keeps.
+CANDIDATE_EXECUTABLE_BODY = b"#!/bin/sh\necho native \"$@\"\n"
+CANDIDATE_LAUNCHER_BODY = b'#!/bin/sh\nexec "$WORKFLOW_PRIVATE_EXECUTABLE" "$@"\n'
+
+
+def install_native_candidate(root: Path, *, body: bytes = CANDIDATE_EXECUTABLE_BODY, launcher: bool = False) -> str:
+    """Add the candidate native executable to an installed release: ``scripts/workflow`` at mode ``0755`` and its
+    ``sha256`` in the installation record's ``managed`` map (``scripts/workflow_launcher.sh`` too when ``launcher``).
+    Changes nothing install_workflow_release installs; returns the executable's digest. Commits nothing."""
+    record_path = root / ".workflow-manager" / "installation.json"
+    record = json.loads(record_path.read_text())
+    managed = record.setdefault("managed", {})
+    files = {"scripts/workflow": body}
+    if launcher:
+        files["scripts/workflow_launcher.sh"] = CANDIDATE_LAUNCHER_BODY
+    for rel, data in files.items():
+        path = root / rel
+        path.write_bytes(data)
+        path.chmod(0o755)
+        managed[rel] = {"sha256": hashlib.sha256(data).hexdigest(), "executable": True}
+    record_path.write_text(json.dumps(record))
+    return managed["scripts/workflow"]["sha256"]
+
+
 #: Seeds one work item inside a target, through the target's own installed
 #: Workflow scripts, up to ``stage`` (``workflow-controller-workflow-2-6-
 #: integration`` CP2, moved here for CP4):

@@ -11,6 +11,7 @@ stops: nothing here reads an outcome (that is ``tests/test_protocol_outcome.py``
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import subprocess
 import sys
@@ -309,6 +310,60 @@ class ExecutedBytesBindingTest(unittest.TestCase):
         self.assertEqual(fields["reconciliation_evidence"]["reason"], job.WORKFLOW_RELEASE_CHANGED_REASON)
         self.assertEqual(fields["reconciliation_evidence"]["workflow_error"]["evidence"]["changed_scripts"],
                          ["scripts/workflow_state.py"])
+
+
+def _native_target(test: unittest.TestCase) -> _Target:
+    """A committed 2.7.0 target whose record lists the candidate ``scripts/workflow`` (``workflow-controller-nx1``)."""
+    target = _Target(test)
+    fixtures.install_native_candidate(target.root)
+    fixtures.commit_all(target.root, "native candidate")
+    target.stub = fixtures.write_stub_workflow_manager(target.td / "workflow-manager", release="2.7.0")
+    return target
+
+
+class NativeExecutableJobTest(unittest.TestCase):
+    """NX1 CP3 (I1): the executable is part of the identity a job is decided under, and an in-place edit of it ends the
+    job as a changed release naming the key, on both the non-drift and the drift path."""
+
+    def test_a_job_decided_under_the_candidate_records_the_executables_digest(self) -> None:
+        target = _native_target(self)
+        target.step()
+        (record,) = target.records()
+        digest = hashlib.sha256(fixtures.CANDIDATE_EXECUTABLE_BODY).hexdigest()
+        self.assertEqual(record["protocol"]["script_sha256"]["scripts/workflow"], digest)
+
+    def test_an_executable_edited_with_the_record_unchanged_is_refused_as_a_protocol_error_naming_the_key(self) -> None:
+        target = _native_target(self)
+        admitted = target.inspect()
+        (target.root / "scripts" / "workflow").write_bytes(b"#!/bin/sh\necho edited\n")
+        with self.assertRaises(WorkflowReleaseChangedError) as caught:
+            target.step(admitted)
+        self.assertEqual(caught.exception.code, "WORKFLOW_RELEASE_CHANGED")
+        error = caught.exception.evidence["protocol_error"]["evidence"]
+        self.assertEqual((error["reason"], error["path"]), ("protocol_script_modified", "scripts/workflow"))
+        self.assertNotIn("changed_scripts", caught.exception.evidence)
+
+    def test_a_coherent_change_of_record_and_bytes_moves_the_digest_and_is_refused(self) -> None:
+        target = _native_target(self)
+        admitted = target.inspect()
+        fixtures.install_native_candidate(target.root, body=b"#!/bin/sh\necho coherent\n")
+        with self.assertRaises(WorkflowReleaseChangedError) as caught:
+            target.step(admitted)
+        self.assertEqual(caught.exception.evidence["changed_scripts"], ["scripts/workflow"])
+        self.assertIn("managed files changed: scripts/workflow", caught.exception.message)
+
+    def test_the_drift_ending_names_the_executable_in_changed_scripts(self) -> None:
+        target = _native_target(self)
+        target.step()
+        (record,) = target.records()
+        repo = target.inspect()
+        (target.root / "scripts" / "workflow").write_bytes(b"#!/bin/sh\necho edited\n")
+        with mock.patch.object(protocol, "_envelope", side_effect=AssertionError("a script ran")):
+            failed = job._resume_drifted_protocol(record, managed_repo=repo, runtime_root=target.runtime)
+        self.assertEqual(failed["status"], job.STATUS_FAILED)
+        error = failed["reconciliation_evidence"]["workflow_error"]
+        self.assertEqual(error["evidence"]["changed_scripts"], ["scripts/workflow"])
+        self.assertIn("managed files", error["message"])
 
 
 class IdentityRecheckTest(unittest.TestCase):

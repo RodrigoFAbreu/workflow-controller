@@ -715,5 +715,56 @@ class CausesTest(unittest.TestCase):
         self.assertLessEqual(named, set(review_recorder.CAUSES))
 
 
+class NativeExecutableTest(unittest.TestCase):
+    """``workflow-controller-nx1`` CP2 (D6): the recorder shares the script set, so the native executable is copied
+    beside the modules and is in the identity map, but the recorder gets no handoff and keeps its driver."""
+
+    BODY = b"#!/bin/sh\necho native\n"
+
+    def setUp(self) -> None:
+        import hashlib
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name) / "target"
+        self.root.mkdir()
+        fixtures.git_init(self.root)
+        fixtures.install_workflow_release(self.root, "2.7.0")
+        (self.root / "scripts" / "workflow").write_bytes(self.BODY)
+        record_path = self.root / ".workflow-manager" / "installation.json"
+        record = json.loads(record_path.read_text())
+        record["managed"]["scripts/workflow"] = {"executable": True, "sha256": hashlib.sha256(self.BODY).hexdigest()}
+        record_path.write_text(json.dumps(record))
+        fixtures.commit_all(self.root, "install")
+        self.digest = hashlib.sha256(self.BODY).hexdigest()
+
+    def run_check(self) -> tuple[review_recorder.RecorderResult, dict]:
+        seen: dict = {}
+
+        def hook(argv, *, cwd, env, timeout):
+            scripts = Path(argv[4]).parent
+            exe = scripts / "workflow"
+            seen.update(argv=list(argv), env=dict(env), entries=sorted(os.listdir(scripts)),
+                        mode=exe.stat().st_mode & 0o777, data=exe.read_bytes())
+            return subprocess.CompletedProcess(argv, 0, json.dumps({"ok": True}).encode(), b"")
+
+        with mock.patch.dict(os.environ, {"WORKFLOW_PRIVATE_EXECUTABLE": "/inherited"}), \
+                mock.patch.object(workflow_contract, "_execute_query", hook):
+            return review_recorder.check(self.root, "plan", WID), seen
+
+    def test_the_executable_is_copied_with_the_admitted_digest_and_no_handoff(self) -> None:
+        result, seen = self.run_check()
+        self.assertTrue(result.ok)
+        self.assertEqual(result.values["digests"]["scripts/workflow"], self.digest)
+        self.assertEqual(result.values["digests"], dict(protocol.script_set(self.root, protocol.read_managed(self.root)).digests))
+        self.assertEqual((seen["mode"], seen["data"]), (0o700, self.BODY))
+        self.assertIn("workflow", seen["entries"])
+        self.assertNotIn("WORKFLOW_PRIVATE_EXECUTABLE", seen["env"])
+
+    def test_the_driver_still_runs_from_the_private_copy(self) -> None:
+        _, seen = self.run_check()
+        self.assertEqual(Path(seen["argv"][4]).name, Path(review_recorder.DRIVER_KEY).name)
+        self.assertEqual(Path(seen["argv"][4]).parent.name, "scripts")
+
+
 if __name__ == "__main__":
     unittest.main()

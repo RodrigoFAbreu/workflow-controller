@@ -9,6 +9,7 @@ state (the runtime root)".
 from __future__ import annotations
 
 import contextlib
+import errno
 import fcntl
 import json
 import os
@@ -198,6 +199,22 @@ def restrict_to_owner(runtime_root: Path, rel_path: str | os.PathLike) -> Path:
     fd = os.open(full_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
     try:
         os.fchmod(fd, 0o600)
+    finally:
+        os.close(fd)
+    return full_path
+
+
+def make_executable(runtime_root: Path, rel_path: str | os.PathLike) -> Path:
+    """Set ``<runtime_root>/<rel_path>`` to mode ``0o700`` (a regular file, containment-checked, symlinks
+    refused). For a file written by :func:`write_bytes` that the owner must be able to execute: the private copy of
+    Workflow's native executable (``workflow-controller-nx1``, D4)."""
+    full_path = runtime_root / rel_path
+    _assert_contained(runtime_root, full_path)
+    fd = os.open(full_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError(errno.EINVAL, "not a regular file", str(full_path))
+        os.fchmod(fd, 0o700)
     finally:
         os.close(fd)
     return full_path

@@ -1649,6 +1649,189 @@ class RunInPlaceTest(unittest.TestCase):
         self.assertEqual(("SHELLOPTS" in env, "BASHOPTS" in env, env["HOME"]), (False, False, "/h"))
 
 
+class NativeExecutableHandoffTest(unittest.TestCase):
+    """``workflow-controller-nx1`` CP2 (D4-D7): the private copy of ``scripts/workflow`` has mode ``0700``, the
+    launcher is told where it is, and an inherited handoff never reaches a child."""
+
+    NATIVE = b"#!/bin/sh\necho native\n"
+    PY = b"print('x')\n"
+    VAR = "WORKFLOW_PRIVATE_EXECUTABLE"
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory(prefix="nx1-handoff-")
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve() / "target"
+        self.root.mkdir()
+        _git(self.root, "init", "-q", "-b", "main")
+        self.tmp_dir = Path(tempfile.mkdtemp(prefix="nx1-private-", dir=tmp.name))
+        patcher = mock.patch.object(tempfile, "tempdir", str(self.tmp_dir))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def context(self) -> dict:
+        return {"query": "protocol describe", "release": None, "work_item_id": "", "cwd": str(self.root),
+                "argv": None, "returncode": None, "stdout_tail": "", "stderr_tail": ""}
+
+    def sources(self, native: bool = True) -> dict[str, bytes]:
+        sources = {"scripts/workflow_protocol.py": self.PY}
+        if native:
+            sources["scripts/workflow"] = self.NATIVE
+        return sources
+
+    def run_copy(self, *, native: bool = True, handoff: bool = True, environ: dict | None = None,
+                 context: dict | None = None) -> dict:
+        """Run the private copy with a recording hook; returns what the hook saw."""
+        seen: dict = {}
+
+        def hook(argv, *, cwd, env, timeout):
+            exe = Path(argv[4]).parent / "workflow"
+            seen.update(env=dict(env), argv=list(argv), exists=exe.exists(),
+                        mode=exe.stat().st_mode & 0o777 if exe.exists() else None,
+                        data=exe.read_bytes() if exe.exists() else None,
+                        entries=sorted(os.listdir(exe.parent)), private=exe.parent.parent)
+            return subprocess.CompletedProcess(argv, 0, b"{}", b"")
+
+        with mock.patch.dict(os.environ, environ or {}), mock.patch.object(workflow_contract, "_execute_query", hook):
+            workflow_contract.run_in_private_copy(
+                self.root, self.sources(native), "scripts/workflow_protocol.py", [], timeout=60.0,
+                context=context if context is not None else self.context(), executable_handoff=handoff)
+        return seen
+
+    def test_the_variable_name_and_key_are_the_protocols(self) -> None:
+        from controller import protocol
+        self.assertEqual(workflow_contract._NATIVE_EXECUTABLE_KEY, protocol.NATIVE_EXECUTABLE_KEY)
+        self.assertEqual(workflow_contract.PRIVATE_EXECUTABLE_VAR, self.VAR)
+
+    def test_the_copy_is_mode_0700_with_the_exact_bytes_and_the_variable_names_it(self) -> None:
+        seen = self.run_copy()
+        self.assertEqual((seen["mode"], seen["data"]), (0o700, self.NATIVE))
+        self.assertEqual(seen["entries"], ["workflow", "workflow_protocol.py"])
+        self.assertEqual(seen["env"][self.VAR], str(seen["private"] / "scripts" / "workflow"))
+        self.assertTrue(Path(seen["env"][self.VAR]).is_absolute())
+        self.assertTrue(seen["exists"])
+        self.assertEqual(os.listdir(self.tmp_dir), [], "the private directory is gone afterwards")
+
+    def test_no_variable_without_the_executable_or_without_the_handoff(self) -> None:
+        for kwargs in ({"native": False}, {"handoff": False}, {"native": False, "handoff": False}):
+            with self.subTest(**kwargs):
+                seen = self.run_copy(**kwargs)
+                self.assertNotIn(self.VAR, seen["env"])
+        self.assertEqual(self.run_copy(handoff=False)["mode"], 0o700, "the copy is chmodded whatever the handoff")
+
+    def test_an_inherited_value_is_removed_with_and_without_the_executable(self) -> None:
+        for kwargs in ({}, {"native": False}, {"handoff": False}):
+            with self.subTest(**kwargs):
+                seen = self.run_copy(environ={self.VAR: "/inherited/workflow"}, **kwargs)
+                if kwargs:
+                    self.assertNotIn(self.VAR, seen["env"])
+                else:
+                    self.assertNotEqual(seen["env"][self.VAR], "/inherited/workflow")
+
+    def test_a_failed_create_write_chmod_and_cleanup_each_report_their_step_and_set_nothing(self) -> None:
+        real_write = runtime.write_bytes
+
+        def failing_write(root, rel, data):
+            if rel.endswith("/workflow"):
+                raise OSError(errno.EIO, "write failed")
+            return real_write(root, rel, data)
+
+        cases = {
+            "create": (mock.patch.object(tempfile, "TemporaryDirectory", side_effect=OSError(errno.EACCES, "no")),
+                       "create the private directory"),
+            "write": (mock.patch.object(runtime, "write_bytes", failing_write),
+                      "write the private copy of scripts/workflow"),
+            "chmod": (mock.patch.object(runtime, "make_executable", side_effect=OSError(errno.EPERM, "no")),
+                      "chmod the private copy of scripts/workflow"),
+            "cleanup": (mock.patch.object(tempfile.TemporaryDirectory, "cleanup",
+                                          side_effect=OSError(errno.EBUSY, "busy")),
+                        "remove the private directory"),
+        }
+        for name, (patch, action) in cases.items():
+            with self.subTest(name):
+                ran: list = []
+                real_dir = tempfile.TemporaryDirectory
+
+                def hook(argv, *, cwd, env, timeout, _ran=ran):
+                    _ran.append(dict(env))
+                    return subprocess.CompletedProcess(argv, 0, b"{}", b"")
+
+                with patch, mock.patch.object(workflow_contract, "_execute_query", hook), \
+                        self.assertRaises(WorkflowQueryError) as caught:
+                    workflow_contract.run_in_private_copy(
+                        self.root, self.sources(), "scripts/workflow_protocol.py", [], timeout=60.0,
+                        context=self.context(), executable_handoff=True)
+                self.assertEqual(caught.exception.evidence["reason"], "query_private_copy_failed")
+                self.assertEqual(caught.exception.evidence["action"], action)
+                self.assertNotIn(self.VAR, os.environ)
+                if name != "cleanup":
+                    self.assertEqual(ran, [], "nothing ran after a failed step")
+                shutil.rmtree(self.tmp_dir, ignore_errors=True)
+                self.tmp_dir.mkdir()
+
+    def test_a_noexec_directory_is_refused_before_the_child_starts(self) -> None:
+        class Stat:
+            f_flag = os.ST_NOEXEC
+
+        ran: list = []
+        with mock.patch.object(workflow_contract.os, "statvfs", return_value=Stat()), \
+                mock.patch.object(workflow_contract, "_execute_query", lambda *a, **k: ran.append(1)), \
+                self.assertRaises(WorkflowQueryError) as caught:
+            workflow_contract.run_in_private_copy(
+                self.root, self.sources(), "scripts/workflow_protocol.py", [], timeout=60.0,
+                context=self.context(), executable_handoff=True)
+        self.assertEqual(caught.exception.evidence["reason"], "query_private_dir_noexec")
+        self.assertIn("TMPDIR", caught.exception.message)
+        self.assertEqual(ran, [])
+        self.assertEqual(os.listdir(self.tmp_dir), [])
+
+    def test_a_python_only_release_or_no_handoff_never_reaches_the_noexec_check(self) -> None:
+        class Stat:
+            f_flag = os.ST_NOEXEC
+
+        with mock.patch.object(workflow_contract.os, "statvfs", return_value=Stat()) as statvfs:
+            self.assertNotIn(self.VAR, self.run_copy(native=False)["env"])
+            self.run_copy(handoff=False)
+        statvfs.assert_not_called()
+
+    def run_in_place(self, *, environ: dict | None = None, executable_path: Path | None = None) -> str:
+        with mock.patch.dict(os.environ, environ or {}):
+            completed = workflow_contract.run_in_place(
+                self.root, ["bash", "-c", 'if [ "${WORKFLOW_PRIVATE_EXECUTABLE+set}" = set ]; then printf %s "$WORKFLOW_PRIVATE_EXECUTABLE"; else printf unset; fi'], timeout=60.0,
+                context=self.context(), **({"executable_path": executable_path} if executable_path else {}))
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        return completed.stdout.decode()
+
+    def test_run_in_place_removes_an_inherited_value_and_sets_none_by_default(self) -> None:
+        self.assertEqual(self.run_in_place(), "unset")
+        self.assertEqual(self.run_in_place(environ={self.VAR: "/inherited/workflow"}), "unset")
+
+    def test_run_in_place_sets_the_passed_executable_path_last(self) -> None:
+        passed = self.root / "scripts" / "workflow"
+        self.assertEqual(self.run_in_place(environ={self.VAR: "/inherited/workflow"}, executable_path=passed),
+                         str(passed))
+
+    def test_run_in_place_sets_nothing_when_the_run_fails_to_prepare(self) -> None:
+        with mock.patch.dict(os.environ, {self.VAR: "/inherited"}), \
+                mock.patch.object(workflow_contract.os, "mkdir", side_effect=OSError(errno.EACCES, "no")), \
+                self.assertRaises(WorkflowQueryError) as caught:
+            workflow_contract.run_in_place(self.root, ["true"], timeout=60.0, context=self.context(),
+                                           executable_path=self.root / "scripts" / "workflow")
+        self.assertEqual(caught.exception.evidence["reason"], "query_private_copy_failed")
+        self.assertEqual(os.environ.get(self.VAR), None)
+
+
+class LegacyQueryHandoffTest(_SeededTargets):
+    SEEDS = {"bound": ("2.6.0", "ready", {})}
+
+    def test_the_legacy_query_runner_never_gets_the_variable_even_when_inherited(self) -> None:
+        spy = _PrivateDirSpy()
+        with mock.patch.dict(os.environ, {"WORKFLOW_PRIVATE_EXECUTABLE": "/inherited/workflow"}), \
+                mock.patch.object(workflow_contract, "_execute_query", spy):
+            workflow_contract.resolve_feedback_path(self.target("bound"), CONTRACT, WORK_ITEM_ID)
+        self.assertEqual(len(spy.calls), 1)
+        self.assertNotIn("WORKFLOW_PRIVATE_EXECUTABLE", spy.calls[0]["env"])
+
+
 class OwnershipTagVariableTest(unittest.TestCase):
     def test_the_variable_name_is_the_anchors(self) -> None:
         from controller import anchor

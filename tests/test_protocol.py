@@ -387,6 +387,42 @@ class NativeExecutableScriptSetTest(_TargetCase):
             self.assertEqual(raised.exception.evidence["changed_scripts"], ["scripts/workflow"])
         self.assertEqual(len(seen), 1, "nothing ran under bytes other than the expected ones")
 
+    def test_a_child_run_by_protocol_run_sees_the_handoff_only_for_a_native_release(self) -> None:
+        describe = envelope("describe", DESCRIBE)
+        seen: list = []
+
+        def execute(argv, *, cwd, env, timeout):
+            private = Path(argv[4]).parent
+            seen.append({"var": env.get("WORKFLOW_PRIVATE_EXECUTABLE"), "private": private,
+                         "mode": (private / "workflow").stat().st_mode & 0o777 if (private / "workflow").exists() else None})
+            return completed(describe)
+
+        with mock.patch.dict(os.environ, {"WORKFLOW_PRIVATE_EXECUTABLE": "/inherited"}), \
+                mock.patch.object(workflow_contract, "_execute_query", execute):
+            protocol.run(self.root, "describe")
+            self.install_executable()
+            protocol.run(self.root, "describe")
+        python_only, native = seen
+        self.assertIsNone(python_only["var"], "an inherited value is removed for a Python-only release")
+        self.assertEqual(native["var"], str(native["private"] / "workflow"))
+        self.assertTrue(native["var"].endswith("/scripts/workflow"))
+        self.assertNotEqual(native["var"], "/inherited")
+        self.assertEqual(native["mode"], 0o700)
+
+    def test_a_noexec_private_directory_is_a_protocol_refusal_before_anything_runs(self) -> None:
+        self.install_executable()
+
+        class Stat:
+            f_flag = os.ST_NOEXEC
+
+        ran: list = []
+        with mock.patch.object(workflow_contract.os, "statvfs", return_value=Stat()), \
+                mock.patch.object(workflow_contract, "_execute_query", lambda *a, **k: ran.append(1)), \
+                self.assertRaises(WorkflowProtocolFailedError) as raised:
+            protocol.run(self.root, "describe")
+        self.assertEqual(raised.exception.evidence["reason"], "protocol_private_dir_noexec")
+        self.assertEqual(ran, [])
+
     def test_run_and_identity_refuse_an_in_place_edit_with_the_record_unchanged(self) -> None:
         self.install_executable()
         (self.root / "scripts" / "workflow").write_bytes(b"#!/bin/sh\necho edited\n")

@@ -420,7 +420,8 @@ def run(root: Path, operation: str, args: list[str] | tuple[str, ...] = (), *,
     }
     try:
         completed = workflow_contract.run_in_private_copy(
-            root, dict(scripts.sources), SCRIPT_KEY, argv_args, timeout=timeout, context=context)
+            root, dict(scripts.sources), SCRIPT_KEY, argv_args, timeout=timeout, context=context,
+            executable_handoff=True)
     except WorkflowQueryError as exc:
         evidence = dict(exc.evidence)
         reason = str(evidence.get("reason", "query_failed"))

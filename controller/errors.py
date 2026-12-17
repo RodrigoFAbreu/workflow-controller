@@ -749,8 +749,14 @@ class WorkflowQueryError(ControllerError):
       regular file, or its bytes do not have the contract's digest. Nothing
       was executed;
     - ``query_private_copy_failed``: the private directory could not be
-      created, written or removed. Nothing was executed after a creation or
-      write failure, and a removal failure discards the answer;
+      created, written, made executable (the ``chmod the private copy of
+      scripts/workflow`` action) or removed. Nothing was executed after a
+      creation, write or chmod failure, and a removal failure discards the
+      answer;
+    - ``query_private_dir_noexec``: the release carries the native
+      executable ``scripts/workflow`` and the private directory is on a
+      ``noexec`` filesystem; nothing was executed (point ``TMPDIR`` at an
+      executable filesystem);
     - ``query_git_not_isolated``: the Git the query would run cannot be
       kept from starting a program the target configures without the
       answer perhaps changing: a hook the query's Git would fire, an
@@ -823,7 +829,7 @@ class WorkflowProtocolFailedError(ControllerError):
     executable ``scripts/workflow`` differs from the installation record;
     nothing ran), ``protocol_executable_record_invalid`` (the record has no
     valid ``sha256`` for ``scripts/workflow``),
-    ``protocol_private_copy_failed``, ``protocol_git_not_isolated``,
+    ``protocol_private_copy_failed``, ``protocol_private_dir_noexec``, ``protocol_git_not_isolated``,
     ``protocol_launch_failed``, ``protocol_timeout``,
     ``protocol_no_document`` (the script printed no single JSON document,
     including a failure to start, whose ``missing_module`` is named when the

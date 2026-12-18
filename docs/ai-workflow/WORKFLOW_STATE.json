@@ -90108,7 +90108,7 @@
       "registry_path": "docs/ai-workflow/registry/workflow-controller-nx1-registry.json",
       "mapping_path": "docs/ai-workflow/requirements/workflow-controller-nx1-mapping.json",
       "governing_workflow_version": "2.2",
-      "phase": "AWAITING_LOCAL_IMPLEMENTATION_REVIEW",
+      "phase": "AWAITING_FUNCTIONAL_REVIEW",
       "plan_revision": 4,
       "implementation_revision": 1,
       "functional_review_round": null,
@@ -90225,7 +90225,234 @@
           "workflow_release": "2.29.22"
         }
       },
-      "technical_approval": null,
+      "technical_approval": {
+        "status": "CURRENT",
+        "basis": "POLICY_SATISFIED",
+        "reviewed_bundle_id": "d00b2b4a0dab1c623eb739ca6418fdd3ce6e69d69449dd55aa1998ed5a912d2d",
+        "approved_review_content_id": "f73c7c63851be8d1880fb853c58becb4ab4c61b2415585ba894a937b8dd883ef",
+        "review_content_manifest": [
+          {
+            "path": "controller/cli.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "b5cb412985759db51bead6299b2eb1e8a7f24d98"
+          },
+          {
+            "path": "controller/codex_carry.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "9ba93105af6327d22f5425cdae87c295f96b8855"
+          },
+          {
+            "path": "controller/errors.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "fab751a2feb58b3bec5d6e830508da98a034cab1"
+          },
+          {
+            "path": "controller/generator_run.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "3ced17f846703627b0f6b28afcdf8d53619bf38d"
+          },
+          {
+            "path": "controller/job.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "b7f98a2ebe950dc4361c63cf1aad17dc228d5a0b"
+          },
+          {
+            "path": "controller/protocol.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "882c3ad160bdcdcc2a63b14fd9e081e97653479f"
+          },
+          {
+            "path": "controller/runtime.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "1e0ee7bf32dd55281c4bf72ac066a70717353845"
+          },
+          {
+            "path": "controller/workflow_contract.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "137d083836717d7169a220896ea88e315f9ea65f"
+          },
+          {
+            "path": "docs/adr/0010-orchestration-protocol-admission-by-capability.md",
+            "exists": true,
+            "mode": "100644",
+            "blob": "f82a105f250e5d3629d522cd0b58a30422652792"
+          },
+          {
+            "path": "docs/ai-workflow/registry/workflow-controller-nx1-artifacts.json",
+            "exists": true,
+            "mode": "100644",
+            "blob": "b8cd08e86a62383b8439913c44fedccd1b6c24aa"
+          },
+          {
+            "path": "docs/common-problems.md",
+            "exists": true,
+            "mode": "100644",
+            "blob": "be56005f99f58cac66460e53ad6097587fe4e65f"
+          },
+          {
+            "path": "docs/guide/automation.md",
+            "exists": true,
+            "mode": "100644",
+            "blob": "1b73c93443d63129580e37d470ee513990532818"
+          },
+          {
+            "path": "docs/guide/troubleshooting.md",
+            "exists": true,
+            "mode": "100644",
+            "blob": "99a628ed4fc02871314d829bfe09dc16493f0cfa"
+          },
+          {
+            "path": "tests/fixtures.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "e2219e410546edc6588048ddbfb309a70539caf2"
+          },
+          {
+            "path": "tests/test_codex_apply_regeneration.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "b956b9bf09363975ad566a512ab808111e6283b7"
+          },
+          {
+            "path": "tests/test_codex_carry.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "3c250ea6ec102feb62dcd211d0c7130c16eaf1c6"
+          },
+          {
+            "path": "tests/test_generator_run.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "ba8d003d277e6cbbfb7fb6b12a84f490b682922c"
+          },
+          {
+            "path": "tests/test_managed_repo.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "4fdda14c210f33380e38b6906a0577c00ffb3a2a"
+          },
+          {
+            "path": "tests/test_protocol.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "1b274de2847d238d26f4db0f22c2f1117c91229a"
+          },
+          {
+            "path": "tests/test_protocol_decision.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "d805df07f9eee9dd720d44778d615a8f1b2845cd"
+          },
+          {
+            "path": "tests/test_protocol_job.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "53eca15fc618a20f2de32b984078707ae810861c"
+          },
+          {
+            "path": "tests/test_protocol_lifecycle.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "dece2453940e0eb4b973ad17dc999b1d6c52a70f"
+          },
+          {
+            "path": "tests/test_review_recorder.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "e73bab5ba7a363387f8a302d2fd3af0faed19151"
+          },
+          {
+            "path": "tests/test_runtime.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "9a2103c594eac5c6ef5301d77b51459709ca46e1"
+          },
+          {
+            "path": "tests/test_workflow_contract.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "d5e94cbdc22da5461545feebfb1a356f016e7929"
+          },
+          {
+            "path": "tests/test_workflow_releases.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "78b30870ddf942469b60427392fc227327075f8e"
+          }
+        ],
+        "reviewed_content_commit": "6ba03f961fc6fbc118ab88814c5332a41b9693aa",
+        "legacy_evidence": null,
+        "user_confirmation": "policy:bae758b4f4ce132042f656ca8ff42d47634c2abae3b005efbb3aa2c9513e56a3",
+        "waived_guarantees": [],
+        "recorded_at": "2026-12-18T09:49:44Z",
+        "policy_evidence": {
+          "policy_digest": "bae758b4f4ce132042f656ca8ff42d47634c2abae3b005efbb3aa2c9513e56a3",
+          "policy_source": "default",
+          "file_digest": null,
+          "adopted_digest": null,
+          "adopted_at": null,
+          "requirements": [
+            {
+              "id": "gate_reachable",
+              "met": true,
+              "detail": "the approval gate is reachable"
+            },
+            {
+              "id": "verdict_approve_bound",
+              "met": true,
+              "detail": "the latest verdict is APPROVE and names the current bundle"
+            },
+            {
+              "id": "distinct_reviewer_models",
+              "met": true,
+              "detail": "families 'anthropic' and 'openai' differ"
+            },
+            {
+              "id": "review_evidence_audited",
+              "met": true,
+              "detail": "both stages carry the audit keys"
+            }
+          ],
+          "inputs": {
+            "review_content_id": "f73c7c63851be8d1880fb853c58becb4ab4c61b2415585ba894a937b8dd883ef",
+            "ledger": {
+              "local": {
+                "bundle_id": "d00b2b4a0dab1c623eb739ca6418fdd3ce6e69d69449dd55aa1998ed5a912d2d",
+                "verdict": "APPROVE",
+                "round": 1,
+                "verdict_sha256": "cfca9ae29545e89ef253163584f5ed4a9d0b901433210476c256481badfd9283",
+                "ledger_entry_sha256": "e96c47d20ffc1a8eadfec01be35c4b1b00d4c6181ec38290ab90cd558c401b07",
+                "run_ref": "session:local .ai-review/workflow-controller-nx1/feedback/REVIEW_FEEDBACK.md",
+                "reviewer_model": "anthropic/claude-opus-5-5"
+              },
+              "manual": {
+                "bundle_id": "d00b2b4a0dab1c623eb739ca6418fdd3ce6e69d69449dd55aa1998ed5a912d2d",
+                "verdict": "APPROVE",
+                "round": 1,
+                "verdict_sha256": "d76d06a2dea6dd70641e4b0924c07392025f46c2e0e54d67a832c48e4cfb0732",
+                "ledger_entry_sha256": "9e6c0008601a4154417021fec801f8b6a34874777b8e353877dae2d9bbdba6f0",
+                "run_ref": "codex:20261218T094507Z-125382c2",
+                "reviewer_model": "openai/gpt-6.1-sol"
+              }
+            },
+            "gate_status_digest": "208019226c6b1f204dc9cf40421b18bfb7dcdd87f3fee052ed0d7e6aa156165f"
+          },
+          "floor_digest": null,
+          "trust": {
+            "review_verdicts": "orchestrator"
+          },
+          "evaluated_at": "2026-12-18T09:49:44Z",
+          "workflow_release": "2.29.22"
+        }
+      },
       "technical_review_block_pins": [],
       "plan_review_stages": {
         "review_content_id": "474dfe707cbdefe3b463c9b4d51fd83c2e0771939d2b6281c81c7b16cc652457",
@@ -90256,12 +90483,12 @@
           "external": 2
         },
         "implementation": {
-          "local": 0,
-          "external": 0
+          "local": 1,
+          "external": 1
         }
       },
-      "state_revision": 34,
-      "last_transition": "2026-12-18T09:39:08Z",
+      "state_revision": 37,
+      "last_transition": "2026-12-18T09:49:44Z",
       "feedback_layout": "scoped",
       "plan_review_binding": {
         "status": "BOUND",
@@ -90382,6 +90609,20 @@
               "review_content_id": "474dfe707cbdefe3b463c9b4d51fd83c2e0771939d2b6281c81c7b16cc652457",
               "verdict": "APPROVE",
               "at": "2026-12-18T09:27:04Z"
+            }
+          ]
+        },
+        "F-fbc63ab0b540": {
+          "digest": "fbc63ab0b5400b50fbc7b579cbc1069c60ef1988579b91438bfbdae7f42bfee5",
+          "text": "**O1** `controller/generator_run.py` (`run`, the new `executable` line): the decision to pass `executable_path` re-reads the installation record through `_managed_scripts(root)` after `check_tree(root)` has already read and verified it, so the key test and the verified tree come from two separate reads. A record rewritten between them could add `scripts/workflow` after the tree check passed. The window is small, the post-run `check_tree` still runs, and a record that changes mid-run is caught there. Still, taking the key set from the same read `check_tree` verified (for example, having `check_tree` return the map it checked) would make \"the bytes verified are the bytes handed through\" hold by construction, as it already does in `protocol.script_set`.",
+          "raised": [
+            {
+              "stage": "implementation",
+              "role": "LOCAL_MODEL_IMPLEMENTATION_REVIEW",
+              "round": 1,
+              "review_content_id": "f73c7c63851be8d1880fb853c58becb4ab4c61b2415585ba894a937b8dd883ef",
+              "verdict": "APPROVE",
+              "at": "2026-12-18T09:44:40Z"
             }
           ]
         }
@@ -90512,7 +90753,28 @@
           "resolved_review_content_id": "474dfe707cbdefe3b463c9b4d51fd83c2e0771939d2b6281c81c7b16cc652457"
         }
       ],
-      "amendment_base_commit": "c8be77b1ebfe27e3116ccd38dbab4501ccac1f42"
+      "amendment_base_commit": "c8be77b1ebfe27e3116ccd38dbab4501ccac1f42",
+      "implementation_review_stages": {
+        "review_content_id": "f73c7c63851be8d1880fb853c58becb4ab4c61b2415585ba894a937b8dd883ef",
+        "LOCAL_MODEL_IMPLEMENTATION_REVIEW": {
+          "bundle_id": "d00b2b4a0dab1c623eb739ca6418fdd3ce6e69d69449dd55aa1998ed5a912d2d",
+          "verdict": "APPROVE",
+          "round": 1,
+          "completed_at": "2026-12-18T09:44:40Z",
+          "verdict_sha256": "cfca9ae29545e89ef253163584f5ed4a9d0b901433210476c256481badfd9283",
+          "run_ref": "session:local .ai-review/workflow-controller-nx1/feedback/REVIEW_FEEDBACK.md",
+          "reviewer_model": "anthropic/claude-opus-5-5"
+        },
+        "MANUAL_EXTERNAL_IMPLEMENTATION_REVIEW": {
+          "bundle_id": "d00b2b4a0dab1c623eb739ca6418fdd3ce6e69d69449dd55aa1998ed5a912d2d",
+          "verdict": "APPROVE",
+          "round": 1,
+          "completed_at": "2026-12-18T09:48:07Z",
+          "verdict_sha256": "d76d06a2dea6dd70641e4b0924c07392025f46c2e0e54d67a832c48e4cfb0732",
+          "run_ref": "codex:20261218T094507Z-125382c2",
+          "reviewer_model": "openai/gpt-6.1-sol"
+        }
+      }
     }
   }
 }

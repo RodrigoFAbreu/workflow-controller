@@ -632,7 +632,7 @@ items:
     detail: docs/items/workflow-controller-ft2.md
   - id: workflow-controller-nx1
     title: "Run Workflow's native executable through the private runner (compatibility release)"
-    status: next
+    status: done
     order: 108
     depends_on: []
     detail: docs/items/workflow-controller-nx1.md

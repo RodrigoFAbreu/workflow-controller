@@ -1,0 +1,38 @@
+{
+ "schema_version": 1,
+ "work_item_id": "workflow-controller-nx1",
+ "dispositions": {
+  "F-0ea82b4f4cde": {
+   "disposition": "fixed",
+   "note": "Settled in the approved plan revision 4: applied there (the plan text now states it) and carried into the implementation."
+  },
+  "F-1f2985c60411": {
+   "disposition": "dropped",
+   "reason": "Harmless generated-table whitespace; the plan reviewer called it harmless and no behaviour depends on it."
+  },
+  "F-533c89b40581": {
+   "disposition": "fixed",
+   "note": "Settled in the approved plan revision 4: applied there (the plan text now states it) and carried into the implementation."
+  },
+  "F-53a625c97e93": {
+   "disposition": "dropped",
+   "reason": "D6 states the generator's verified in-place executable as a deliberate supported case and the code follows D6; the D10 out-of-scope sentence is imprecise wording in a historical plan record, which is not revised after approval. No behaviour is affected."
+  },
+  "F-a42286854a19": {
+   "disposition": "dropped",
+   "reason": "D6 states the generator's verified in-place executable as a deliberate supported case and the code follows D6; the D10 out-of-scope sentence is imprecise wording in a historical plan record, which is not revised after approval. No behaviour is affected."
+  },
+  "F-cc029b7c6f90": {
+   "disposition": "dropped",
+   "reason": "D6 states the generator's verified in-place executable as a deliberate supported case and the code follows D6; the D10 out-of-scope sentence is imprecise wording in a historical plan record, which is not revised after approval. No behaviour is affected."
+  },
+  "F-e5fabe3aa026": {
+   "disposition": "fixed",
+   "note": "Settled in the approved plan revision 4: applied there (the plan text now states it) and carried into the implementation."
+  },
+  "F-fbc63ab0b540": {
+   "disposition": "dropped",
+   "reason": "Narrow window already covered: the post-run check_tree still runs and catches a record that changes mid-run; the reviewer rated it optional. No defect in the delivered behaviour."
+  }
+ }
+}

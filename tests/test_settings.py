@@ -1834,7 +1834,8 @@ class ProcessDefaultsTest(unittest.TestCase):
         from controller import workflow_contract
         seen = []
 
-        def execute(private_dir, sources, script, args, *, root, timeout, context, real_index):
+        def execute(private_dir, sources, script, args, *, root, timeout, context, real_index,
+                    executable_handoff=False):
             seen.append(timeout)
             self.assertFalse(real_index)
             return _completed(["query"])

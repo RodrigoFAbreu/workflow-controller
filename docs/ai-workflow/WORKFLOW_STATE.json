@@ -90108,7 +90108,7 @@
       "registry_path": "docs/ai-workflow/registry/workflow-controller-nx1-registry.json",
       "mapping_path": "docs/ai-workflow/requirements/workflow-controller-nx1-mapping.json",
       "governing_workflow_version": "2.2",
-      "phase": "SELF_REVIEWING_IMPLEMENTATION",
+      "phase": "AMENDING_PLAN",
       "plan_revision": 3,
       "implementation_revision": null,
       "functional_review_round": null,
@@ -90136,7 +90136,7 @@
       },
       "current_bundle_id": "7e92aaa407ff4e1012521760588ad2cee64a8e916bb65955be82db83af5d1684",
       "plan_approval": {
-        "status": "CURRENT",
+        "status": "SUPERSEDED",
         "basis": "POLICY_SATISFIED",
         "reviewed_bundle_id": "7e92aaa407ff4e1012521760588ad2cee64a8e916bb65955be82db83af5d1684",
         "approved_review_content_id": "1f95fa5bd2244a0a6f10ef8c2c8f084c6f674d13fb282ce5df9f74bfbc6fd897",
@@ -90260,28 +90260,22 @@
           "external": 0
         }
       },
-      "state_revision": 20,
-      "last_transition": "2026-12-17T22:41:51Z",
+      "state_revision": 21,
+      "last_transition": "2026-12-18T09:21:53Z",
       "feedback_layout": "scoped",
       "plan_review_binding": {
-        "status": "BOUND",
-        "at": "2026-12-17T20:16:33Z",
+        "status": "CONSUMED",
+        "at": "2026-12-18T09:21:53Z",
         "consumed": {
-          "review_content_id": "2e59f55f658e37696c5f57d5fb2ef410dcd0a91cef61847e8e8b2b8e24e4dc19",
-          "plan_revision": 2,
+          "review_content_id": "1f95fa5bd2244a0a6f10ef8c2c8f084c6f674d13fb282ce5df9f74bfbc6fd897",
+          "plan_revision": 3,
           "legacy": false
         },
-        "published": {
-          "review_content_id": "1f95fa5bd2244a0a6f10ef8c2c8f084c6f674d13fb282ce5df9f74bfbc6fd897",
-          "plan_revision": 3
-        },
-        "bound": {
-          "review_content_id": "1f95fa5bd2244a0a6f10ef8c2c8f084c6f674d13fb282ce5df9f74bfbc6fd897",
-          "bundle_id": "7e92aaa407ff4e1012521760588ad2cee64a8e916bb65955be82db83af5d1684",
-          "plan_revision": 3
-        }
+        "published": null,
+        "bound": null
       },
       "consumed_plan_review_content_ids": [
+        "1f95fa5bd2244a0a6f10ef8c2c8f084c6f674d13fb282ce5df9f74bfbc6fd897",
         "2e59f55f658e37696c5f57d5fb2ef410dcd0a91cef61847e8e8b2b8e24e4dc19",
         "650d8ce84aea77a58fb898173a5d4885617ae66457cc8be32839c3a878898a5e"
       ],
@@ -90342,7 +90336,127 @@
             }
           ]
         }
-      }
+      },
+      "amendment_history": [
+        {
+          "amendment_id": "0",
+          "requested_at": "2026-12-18T09:21:53Z",
+          "requested_from_phase": "SELF_REVIEWING_IMPLEMENTATION",
+          "reason": "NX1 adds the executable_handoff keyword to workflow_contract._copy_and_execute, and tests/test_settings.py stubs that function with a fixed keyword list; declare tests/test_settings.py and add tests.test_settings to CP2 Tests so the one-line stub fix can land.",
+          "superseded_plan_revision": 3,
+          "superseded_plan_approval": {
+            "status": "CURRENT",
+            "basis": "POLICY_SATISFIED",
+            "reviewed_bundle_id": "7e92aaa407ff4e1012521760588ad2cee64a8e916bb65955be82db83af5d1684",
+            "approved_review_content_id": "1f95fa5bd2244a0a6f10ef8c2c8f084c6f674d13fb282ce5df9f74bfbc6fd897",
+            "review_content_manifest": [
+              {
+                "path": "docs/ai-workflow/CONTROLLER_NX1_PLAN.md",
+                "exists": true,
+                "mode": "100644",
+                "blob": "ee043b8f43f0de822eb9344d7c06b9bf9fa014c2"
+              },
+              {
+                "path": "docs/ai-workflow/registry/workflow-controller-nx1-registry.json",
+                "exists": true,
+                "mode": "100644",
+                "blob": "1b40f7889bfd5ef107d428e3451f0832f96600db"
+              },
+              {
+                "path": "docs/ai-workflow/requirements/workflow-controller-nx1-mapping.json",
+                "exists": true,
+                "mode": "100644",
+                "blob": "57eaf2c91851fb090030e30c2f5bdcfbbea83e64"
+              }
+            ],
+            "reviewed_content_commit": null,
+            "legacy_evidence": null,
+            "user_confirmation": "policy:bae758b4f4ce132042f656ca8ff42d47634c2abae3b005efbb3aa2c9513e56a3",
+            "waived_guarantees": [],
+            "recorded_at": "2026-12-17T22:23:34Z",
+            "policy_evidence": {
+              "policy_digest": "bae758b4f4ce132042f656ca8ff42d47634c2abae3b005efbb3aa2c9513e56a3",
+              "policy_source": "default",
+              "file_digest": null,
+              "adopted_digest": null,
+              "adopted_at": null,
+              "requirements": [
+                {
+                  "id": "gate_reachable",
+                  "met": true,
+                  "detail": "the approval gate is reachable"
+                },
+                {
+                  "id": "verdict_approve_bound",
+                  "met": true,
+                  "detail": "the latest verdict is APPROVE and names the current bundle"
+                },
+                {
+                  "id": "distinct_reviewer_models",
+                  "met": true,
+                  "detail": "families 'anthropic' and 'openai' differ"
+                },
+                {
+                  "id": "review_evidence_audited",
+                  "met": true,
+                  "detail": "both stages carry the audit keys"
+                }
+              ],
+              "inputs": {
+                "review_content_id": "1f95fa5bd2244a0a6f10ef8c2c8f084c6f674d13fb282ce5df9f74bfbc6fd897",
+                "ledger": {
+                  "local": {
+                    "bundle_id": "7e92aaa407ff4e1012521760588ad2cee64a8e916bb65955be82db83af5d1684",
+                    "verdict": "APPROVE",
+                    "round": 3,
+                    "verdict_sha256": "5f0f35fe9acde5100ce0c89c30b1f306a418747e78940c107cc8df1e69d4b94d",
+                    "ledger_entry_sha256": "c4ccafdcb26aeed085bffd9ea2114b826896e636a43deb19e88263e356487238",
+                    "run_ref": "session:local /home/rodrigo/Workspace/workflow-controller/.ai-review/workflow-controller-nx1/feedback/REVIEW_FEEDBACK.md",
+                    "reviewer_model": "anthropic/claude-opus-5-5"
+                  },
+                  "manual": {
+                    "bundle_id": "7e92aaa407ff4e1012521760588ad2cee64a8e916bb65955be82db83af5d1684",
+                    "verdict": "APPROVE",
+                    "round": 3,
+                    "verdict_sha256": "6664ed717d75f3d56c64c81bd050f389f65d36e69bc0dbf22b4cb772b675e14d",
+                    "ledger_entry_sha256": "4187d1c3101d38883570429ca8b11a553aaeba036ef9b414fb1e1f5fb8ce8c11",
+                    "run_ref": "codex:20261217T221959Z-09c39ab2",
+                    "reviewer_model": "openai/gpt-6.1-sol"
+                  }
+                },
+                "gate_status_digest": "208019226c6b1f204dc9cf40421b18bfb7dcdd87f3fee052ed0d7e6aa156165f"
+              },
+              "floor_digest": null,
+              "trust": {
+                "review_verdicts": "orchestrator"
+              },
+              "evaluated_at": "2026-12-17T22:23:34Z",
+              "workflow_release": "2.29.22"
+            }
+          },
+          "checkpoints_snapshot": {
+            "CP1": {
+              "status": "COMPLETE",
+              "start_commit": "850f8a0be29a846e70b66741e8e76a494cb706cc"
+            },
+            "CP2": {
+              "status": "COMPLETE",
+              "start_commit": "a71472c6d76643deedf3e0ad34ba894f4f98da13"
+            },
+            "CP3": {
+              "status": "COMPLETE",
+              "start_commit": "22e11cfd7fbd4a5ddec6e54ae683f6710e81f984"
+            },
+            "CP4": {
+              "status": "COMPLETE",
+              "start_commit": "f66a91225a298107e068d6ae0f18c519bebfaa10"
+            }
+          },
+          "pre_amendment_approval_commit": "850f8a0be29a846e70b66741e8e76a494cb706cc",
+          "resolved_at_plan_revision": null
+        }
+      ],
+      "amendment_base_commit": "c8be77b1ebfe27e3116ccd38dbab4501ccac1f42"
     }
   }
 }

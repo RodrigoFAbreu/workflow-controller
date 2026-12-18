@@ -846,8 +846,8 @@ roadmap. Nothing calls `run_tester`; the change is a `chore:` with no release.
 
 ## Functional review checklist
 
-Item `workflow-controller-ft2` (FT2: the host rerun reads its commands only from explicit fenced blocks), implementation revision 3, plan `docs/ai-workflow/CONTROLLER_FT2_PLAN.md` (revision 3), base commit `2c30c56`. Three checkpoints, all complete (CP1 the block scanner, line rules, setup reader and sentinel in `controller/functional_review.py`, CP2 the call in `job._conclude_functional`, the writer's note and the stop text, CP3 the pages and the item record), plus the self-review fix (a fence after a list marker or `>`) and the review round's fix (ordinary EXIT cleanup output after the sentinel). A `fix:`-class change to the FT1 host rerun.
-Every flow runs offline in the tester's sandbox: no network, no real `gh`, `claude`, `codex` or `ssh` (the stand-ins refuse and log), a `PATH` of the sandbox's `bin/` and the system directories, no write inside the read-only product clone. Run from the product clone with `python3 -B` and no `PYTHONPATH=.` for the test runner; flows write only to the scratch `TMPDIR`. No flow needs a pull request or a forge call and none runs the full suite. A `namespace: none` line is expected in this sandbox and is not a failure here (no flow proves a namespace's isolation); if a flow's launcher is refused with `Operation not permitted` or `no PID namespace here`, record `failed` with `reason` `environment`, quote the message and do not retry. This checklist declares its own `host-setup` and `host-rerun` blocks, so a host rerun of an environment-failed flow can read them.
+Item `workflow-controller-nx1` (NX1: run Workflow's native executable through the private runner), implementation revision 1, plan `docs/ai-workflow/CONTROLLER_NX1_PLAN.md` (revision 4), base commit `e1c7e9d`. Four checkpoints, all complete (CP1 `scripts/workflow` joins the script set with a record-digest check, CP2 the `0700` private copy, the `WORKFLOW_PRIVATE_EXECUTABLE` handoff and the `noexec` refusal, CP3 the in-place run, the identity map and the `managed files` wording, CP4 the pages), one amendment (`tests/test_settings.py` stub).
+Every flow runs offline in the tester's sandbox: no network, no real `gh`, `claude`, `codex` or `ssh` (the stand-ins refuse and log), a `PATH` of the sandbox's `bin/` and the system directories, no write inside the read-only product clone. Run from the product clone with `python3 -B` and no `PYTHONPATH=.` for the test runner; flows write only to the scratch `TMPDIR`. No flow needs a pull request or a forge call and none runs the full suite. A `namespace: none` line is expected in this sandbox and is not a failure (no flow proves a namespace's isolation); if a launcher is refused with `Operation not permitted` or `no PID namespace here`, record `failed` with `reason` `environment`, quote the message and do not retry. This checklist declares its own `host-setup` and `host-rerun` blocks.
 
 Setup: `TMPDIR` is a fresh scratch directory (`mktemp -d`); the product clone is the working directory and is read-only. No data to seed.
 
@@ -855,46 +855,54 @@ Setup: `TMPDIR` is a fresh scratch directory (`mktemp -d`); the product clone is
 export TMPDIR=$(mktemp -d)
 ```
 
-**Flow 1: the block reader and the host-rerun functions (CP1; D1-D5).**
-Run `python3 -B tools/run_tests.py tests.test_functional_review`.
-Expected: `# Test run: PASS`. `HostCommandsTest` reads a flow's commands only from its one `host-rerun` block; prose (every FT1 shape), a missing, doubled, unclosed or empty block, a refused line (`#`, `<<`, a trailing `&&`/`||`/`|`/`&`/backslash, `exit`/`return` first) and a near-miss fence (tilde, `Host-Rerun`, extra info text, four-space indent, a fence after a list marker or `>`) each leave the flow not rerunnable, with no line run. `HostSetupTest` covers the `host-setup` block (none gives no setup, a malformed one gives `None` and no flow is rerun). The sentinel cases show a pass needs the nonce line, its `0` and exit 0, and ordinary output after the sentinel (the EXIT cleanup fix) does not fail a passing rerun.
+**Flow 1: the script set and the record-digest check (CP1; D1-D3).**
+Run `python3 -B tools/run_tests.py tests.test_protocol tests.test_managed_repo tests.test_codex_carry`.
+Expected: `# Test run: PASS`. `QualifyingKeysTest` shows only the exact name `scripts/workflow` qualifies; `NativeExecutableScriptSetTest` shows a matching digest is accepted and a differing one is `protocol_script_modified`, a missing, malformed or non-hex record entry is `protocol_executable_record_invalid`; `VerifiedSourcesNativeExecutableTest` shows an in-place edit is a difference, never a `None`.
 
 ```host-rerun
-python3 -B tools/run_tests.py tests.test_functional_review
+python3 -B tools/run_tests.py tests.test_protocol tests.test_managed_repo tests.test_codex_carry
 ```
 
-**Flow 2: the call in the step, the writer's note and the stop text (CP2; D6, D7).**
-Run `python3 -B tools/run_tests.py tests.test_protocol_job tests.test_protocol_decision tests.test_worker`.
-Expected: `# Test run: PASS`. `HostRerunWiringTest` pins the setup passed to `host_rerun` (a tuple, `()` and `None`); the `flows_not_runnable` stop text names the block remedy for the no-block and malformed-setup reasons; the sandbox-limits note names both info strings, says prose is never run and states the table-row and fence-indentation limits.
+**Flow 2: the private copy and the handoff (CP2; D4-D6).**
+Run `python3 -B tools/run_tests.py tests.test_runtime tests.test_workflow_contract tests.test_review_recorder tests.test_settings`.
+Expected: `# Test run: PASS`. `MakeExecutableTest` (mode `0700`, no symlink), `NativeExecutableHandoffTest` (the variable is set only with the handoff and only after copy and chmod), `LegacyQueryHandoffTest` and the recorder case (no handoff), the `noexec` and `statvfs` refusals (nothing runs), and `test_workflow_query_seconds_reaches_the_query` with its amended stub.
 
 ```host-rerun
-python3 -B tools/run_tests.py tests.test_protocol_job tests.test_protocol_decision tests.test_worker
+python3 -B tools/run_tests.py tests.test_runtime tests.test_workflow_contract tests.test_review_recorder tests.test_settings
 ```
 
-**Flow 3: the guards.**
+**Flow 3: the in-place run, the job and the lifecycle (CP3; D7-D9).**
+Run `python3 -B tools/run_tests.py tests.test_generator_run tests.test_protocol_decision tests.test_protocol_job tests.test_protocol_lifecycle tests.test_protocol_equivalence tests.test_codex_apply_regeneration tests.test_workflow_releases tests.test_cli`.
+Expected: `# Test run: PASS`. Changed bytes, a symlink, a missing or a foreign file refuse; the in-place run reaches the executable through the variable and a Python-only release never gets it; an in-place edit ends at `protocol_script_modified`; a coherent record-and-bytes change is `changed_scripts`; every vendored release keeps its selection, digests and `managed scripts` wording, while a native release says `managed files`.
+
+```host-rerun
+python3 -B tools/run_tests.py tests.test_generator_run tests.test_protocol_decision tests.test_protocol_job tests.test_protocol_lifecycle tests.test_protocol_equivalence tests.test_codex_apply_regeneration tests.test_workflow_releases tests.test_cli
+```
+
+**Flow 4: the guards.**
 Run `python3 -B tools/run_tests.py tests.test_package_structure tests.test_write_containment`.
-Expected: `# Test run: PASS` (the deleted prose-reader names leave no user; no write bypasses the runtime primitives).
+Expected: `# Test run: PASS` (no write bypasses the runtime primitives; the new `make_executable` lives in `controller/runtime.py`).
 
 ```host-rerun
 python3 -B tools/run_tests.py tests.test_package_structure tests.test_write_containment
 ```
 
-**Flow 4: the pages (CP3).**
-Read "Which commands" in the "The host rerun of environment-failed flows" section of `docs/guide/automation.md`, the `functional.host_rerun` row in `docs/guide/runtime.md`, the functional-review stop in `docs/guide/troubleshooting.md`, `docs/common-problems.md`, `docs/run.md` step 3 and `docs/items/workflow-controller-ft2.md`.
-Expected: the guide shows both blocks with an example, the line rules (with the `$#`, `${#var}` and URL-fragment example), every not-rerunnable case, the sentinel, that prose never supplies a command, the table-row and indentation limits, and the manual-checklist consequence; the other pages agree and the item page records its status and plan link. This is a reading flow with no command, so it carries no `host-rerun` block and is not rerunnable on the host.
+**Flow 5: the pages (CP4).**
+Read ADR 0010, the script-set paragraph of `docs/guide/automation.md`, the identity paragraph and protocol reasons in `docs/guide/troubleshooting.md` (`protocol_script_modified`, `protocol_executable_record_invalid`, `protocol_private_dir_noexec`), the matching entry in `docs/common-problems.md` and `docs/items/workflow-controller-nx1.md`.
+Expected: the pages describe the exact name, the digest check, the `0700` copy, `WORKFLOW_PRIVATE_EXECUTABLE` (set for a protocol run, dropped otherwise), the `noexec` refusal and the `managed files` wording, and agree with each other; the item page records its status and plan link. A reading flow with no command, so it has no `host-rerun` block.
 
-**Flow 5: the docs checks and the backlog.**
-Run `python3 -B tools/check_docs.py`, `python3 -B tools/run_tests.py tests.test_docs tests.test_plan_document_consistency`, `python3 -B scripts/workflow_backlog.py check` and `python3 -B scripts/workflow_backlog.py preflight-accept workflow-controller-ft2`.
+**Flow 6: the docs checks and the backlog.**
+Run `python3 -B tools/check_docs.py`, `python3 -B tools/run_tests.py tests.test_docs tests.test_plan_document_consistency`, `python3 -B scripts/workflow_backlog.py check` and `python3 -B scripts/workflow_backlog.py preflight-accept workflow-controller-nx1`.
 Expected: every exit status 0; `# Test run: PASS`; `preflight-accept` `"ok": true`.
 
 ```host-rerun
 python3 -B tools/check_docs.py
 python3 -B tools/run_tests.py tests.test_docs tests.test_plan_document_consistency
 python3 -B scripts/workflow_backlog.py check
-python3 -B scripts/workflow_backlog.py preflight-accept workflow-controller-ft2
+python3 -B scripts/workflow_backlog.py preflight-accept workflow-controller-nx1
 ```
 
-**Known limitations / out of scope.** The reader judges only the exit status of each declared line; the `Expected` text is not machine-checked. A checklist with no block fails closed at `flows_not_runnable` (the remedy is to add the blocks), and the prose reader is gone, so older checklists are no longer rerun on the host. A shared-setup line pair that composes into valid shell (plan reviewer Optional O1: a setup `: "` with a command `false"`) is not caught and goes to the Optional-findings triage. The self-review full run had 4 failures, none in this item's modules: three `tests.test_fake_codex_contract` cases (this host's `~/.codex/config.toml` leaks into the fake Codex; record `failed` with `reason` `environment` if they appear) and one load-dependent timing flake in `tests.test_job_codex_apply.RecoveryTest` that passed alone. CI's run on the pull request is the full verification. A real host rerun against a live tester run needs the Controller on the host and is out of scope.
+**Known limitations / out of scope.** No real Workflow release carrying a native `scripts/workflow` is run here (the item page shows the real-artifact integration still to come); tests use a stand-in candidate. The self-review full run (at `1342a3e`) had failures outside this item: ten `tests.test_usage_probe` and three `tests.test_fake_codex_contract` cases fail on hosts with a system-wide Codex installation ("a project layer is enabled"; record `failed` with `reason` `environment` if they appear), `tests.test_job_codex_apply.RecoveryTest.test_abandon_ends_each_stage_without_carrying_out` is a cross-shard tag collision that passes alone, and `tests/golden/plan_stage_decisions.json` `--check` has a known drift on `main`. CI's run on the pull request is the full verification.
 
 ## Next action
 

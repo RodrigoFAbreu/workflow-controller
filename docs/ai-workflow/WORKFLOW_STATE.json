@@ -90108,8 +90108,8 @@
       "registry_path": "docs/ai-workflow/registry/workflow-controller-nx1-registry.json",
       "mapping_path": "docs/ai-workflow/requirements/workflow-controller-nx1-mapping.json",
       "governing_workflow_version": "2.2",
-      "phase": "AMENDING_PLAN",
-      "plan_revision": 3,
+      "phase": "IMPLEMENTING",
+      "plan_revision": 4,
       "implementation_revision": null,
       "functional_review_round": null,
       "base_commit": "e1c7e9ddca081a99999a756e07a15ba2cba0d0a3",
@@ -90122,36 +90122,36 @@
           "start_commit": "850f8a0be29a846e70b66741e8e76a494cb706cc"
         },
         "CP2": {
-          "status": "COMPLETE",
+          "status": "NEEDS_REVALIDATION",
           "start_commit": "a71472c6d76643deedf3e0ad34ba894f4f98da13"
         },
         "CP3": {
-          "status": "COMPLETE",
+          "status": "NEEDS_REVALIDATION",
           "start_commit": "22e11cfd7fbd4a5ddec6e54ae683f6710e81f984"
         },
         "CP4": {
-          "status": "COMPLETE",
+          "status": "NEEDS_REVALIDATION",
           "start_commit": "f66a91225a298107e068d6ae0f18c519bebfaa10"
         }
       },
-      "current_bundle_id": "7e92aaa407ff4e1012521760588ad2cee64a8e916bb65955be82db83af5d1684",
+      "current_bundle_id": "35aaeaaf96c5e0bdfd69f732b07f4d5a486b1eafbd2c370f8aa652f5abe12c6d",
       "plan_approval": {
-        "status": "SUPERSEDED",
+        "status": "CURRENT",
         "basis": "POLICY_SATISFIED",
-        "reviewed_bundle_id": "7e92aaa407ff4e1012521760588ad2cee64a8e916bb65955be82db83af5d1684",
-        "approved_review_content_id": "1f95fa5bd2244a0a6f10ef8c2c8f084c6f674d13fb282ce5df9f74bfbc6fd897",
+        "reviewed_bundle_id": "35aaeaaf96c5e0bdfd69f732b07f4d5a486b1eafbd2c370f8aa652f5abe12c6d",
+        "approved_review_content_id": "474dfe707cbdefe3b463c9b4d51fd83c2e0771939d2b6281c81c7b16cc652457",
         "review_content_manifest": [
           {
             "path": "docs/ai-workflow/CONTROLLER_NX1_PLAN.md",
             "exists": true,
             "mode": "100644",
-            "blob": "ee043b8f43f0de822eb9344d7c06b9bf9fa014c2"
+            "blob": "a3c42d5d3d98d9b295cde520f070ed2475204b81"
           },
           {
             "path": "docs/ai-workflow/registry/workflow-controller-nx1-registry.json",
             "exists": true,
             "mode": "100644",
-            "blob": "1b40f7889bfd5ef107d428e3451f0832f96600db"
+            "blob": "12d1b388519a1032c61d6023a0441fa92afe2aea"
           },
           {
             "path": "docs/ai-workflow/requirements/workflow-controller-nx1-mapping.json",
@@ -90164,7 +90164,7 @@
         "legacy_evidence": null,
         "user_confirmation": "policy:bae758b4f4ce132042f656ca8ff42d47634c2abae3b005efbb3aa2c9513e56a3",
         "waived_guarantees": [],
-        "recorded_at": "2026-12-17T22:23:34Z",
+        "recorded_at": "2026-12-18T09:28:42Z",
         "policy_evidence": {
           "policy_digest": "bae758b4f4ce132042f656ca8ff42d47634c2abae3b005efbb3aa2c9513e56a3",
           "policy_source": "default",
@@ -90194,24 +90194,24 @@
             }
           ],
           "inputs": {
-            "review_content_id": "1f95fa5bd2244a0a6f10ef8c2c8f084c6f674d13fb282ce5df9f74bfbc6fd897",
+            "review_content_id": "474dfe707cbdefe3b463c9b4d51fd83c2e0771939d2b6281c81c7b16cc652457",
             "ledger": {
               "local": {
-                "bundle_id": "7e92aaa407ff4e1012521760588ad2cee64a8e916bb65955be82db83af5d1684",
+                "bundle_id": "35aaeaaf96c5e0bdfd69f732b07f4d5a486b1eafbd2c370f8aa652f5abe12c6d",
                 "verdict": "APPROVE",
-                "round": 3,
-                "verdict_sha256": "5f0f35fe9acde5100ce0c89c30b1f306a418747e78940c107cc8df1e69d4b94d",
-                "ledger_entry_sha256": "c4ccafdcb26aeed085bffd9ea2114b826896e636a43deb19e88263e356487238",
+                "round": 4,
+                "verdict_sha256": "b82a1c2692a92b02baf8b30707ac34258b132f2eb80914defa4bf30a78b06e4c",
+                "ledger_entry_sha256": "395aa6bda08e55fd8a13e0387b9e338cffb1293bff9fa29dd17797e182ba2856",
                 "run_ref": "session:local /home/rodrigo/Workspace/workflow-controller/.ai-review/workflow-controller-nx1/feedback/REVIEW_FEEDBACK.md",
                 "reviewer_model": "anthropic/claude-opus-5-5"
               },
               "manual": {
-                "bundle_id": "7e92aaa407ff4e1012521760588ad2cee64a8e916bb65955be82db83af5d1684",
+                "bundle_id": "35aaeaaf96c5e0bdfd69f732b07f4d5a486b1eafbd2c370f8aa652f5abe12c6d",
                 "verdict": "APPROVE",
-                "round": 3,
-                "verdict_sha256": "6664ed717d75f3d56c64c81bd050f389f65d36e69bc0dbf22b4cb772b675e14d",
-                "ledger_entry_sha256": "4187d1c3101d38883570429ca8b11a553aaeba036ef9b414fb1e1f5fb8ce8c11",
-                "run_ref": "codex:20261217T221959Z-09c39ab2",
+                "round": 4,
+                "verdict_sha256": "e6be05da338a63fc239ea65bd15cf46e5f1324f6e7f2d56425b491ae7037f8a9",
+                "ledger_entry_sha256": "5fa5b35d9d3a336174e6b0954e555675739de13ec3adcd2bca14e395495d7eb5",
+                "run_ref": "codex:20261218T092524Z-c8a1e2e3",
                 "reviewer_model": "openai/gpt-6.1-sol"
               }
             },
@@ -90221,30 +90221,30 @@
           "trust": {
             "review_verdicts": "orchestrator"
           },
-          "evaluated_at": "2026-12-17T22:23:34Z",
+          "evaluated_at": "2026-12-18T09:28:42Z",
           "workflow_release": "2.29.22"
         }
       },
       "technical_approval": null,
       "technical_review_block_pins": [],
       "plan_review_stages": {
-        "review_content_id": "1f95fa5bd2244a0a6f10ef8c2c8f084c6f674d13fb282ce5df9f74bfbc6fd897",
+        "review_content_id": "474dfe707cbdefe3b463c9b4d51fd83c2e0771939d2b6281c81c7b16cc652457",
         "LOCAL_MODEL_PLAN_REVIEW": {
-          "bundle_id": "7e92aaa407ff4e1012521760588ad2cee64a8e916bb65955be82db83af5d1684",
+          "bundle_id": "35aaeaaf96c5e0bdfd69f732b07f4d5a486b1eafbd2c370f8aa652f5abe12c6d",
           "verdict": "APPROVE",
-          "round": 3,
-          "completed_at": "2026-12-17T20:17:44Z",
-          "verdict_sha256": "5f0f35fe9acde5100ce0c89c30b1f306a418747e78940c107cc8df1e69d4b94d",
+          "round": 4,
+          "completed_at": "2026-12-18T09:24:58Z",
+          "verdict_sha256": "b82a1c2692a92b02baf8b30707ac34258b132f2eb80914defa4bf30a78b06e4c",
           "run_ref": "session:local /home/rodrigo/Workspace/workflow-controller/.ai-review/workflow-controller-nx1/feedback/REVIEW_FEEDBACK.md",
           "reviewer_model": "anthropic/claude-opus-5-5"
         },
         "MANUAL_EXTERNAL_PLAN_REVIEW": {
-          "bundle_id": "7e92aaa407ff4e1012521760588ad2cee64a8e916bb65955be82db83af5d1684",
+          "bundle_id": "35aaeaaf96c5e0bdfd69f732b07f4d5a486b1eafbd2c370f8aa652f5abe12c6d",
           "verdict": "APPROVE",
-          "round": 3,
-          "completed_at": "2026-12-17T22:21:46Z",
-          "verdict_sha256": "6664ed717d75f3d56c64c81bd050f389f65d36e69bc0dbf22b4cb772b675e14d",
-          "run_ref": "codex:20261217T221959Z-09c39ab2",
+          "round": 4,
+          "completed_at": "2026-12-18T09:27:04Z",
+          "verdict_sha256": "e6be05da338a63fc239ea65bd15cf46e5f1324f6e7f2d56425b491ae7037f8a9",
+          "run_ref": "codex:20261218T092524Z-c8a1e2e3",
           "reviewer_model": "openai/gpt-6.1-sol"
         }
       },
@@ -90252,27 +90252,34 @@
       "blocking_decisions": [],
       "review_round_counts": {
         "plan": {
-          "local": 3,
-          "external": 1
+          "local": 4,
+          "external": 2
         },
         "implementation": {
           "local": 0,
           "external": 0
         }
       },
-      "state_revision": 21,
-      "last_transition": "2026-12-18T09:21:53Z",
+      "state_revision": 27,
+      "last_transition": "2026-12-18T09:28:42Z",
       "feedback_layout": "scoped",
       "plan_review_binding": {
-        "status": "CONSUMED",
-        "at": "2026-12-18T09:21:53Z",
+        "status": "BOUND",
+        "at": "2026-12-18T09:23:40Z",
         "consumed": {
           "review_content_id": "1f95fa5bd2244a0a6f10ef8c2c8f084c6f674d13fb282ce5df9f74bfbc6fd897",
           "plan_revision": 3,
           "legacy": false
         },
-        "published": null,
-        "bound": null
+        "published": {
+          "review_content_id": "474dfe707cbdefe3b463c9b4d51fd83c2e0771939d2b6281c81c7b16cc652457",
+          "plan_revision": 4
+        },
+        "bound": {
+          "review_content_id": "474dfe707cbdefe3b463c9b4d51fd83c2e0771939d2b6281c81c7b16cc652457",
+          "bundle_id": "35aaeaaf96c5e0bdfd69f732b07f4d5a486b1eafbd2c370f8aa652f5abe12c6d",
+          "plan_revision": 4
+        }
       },
       "consumed_plan_review_content_ids": [
         "1f95fa5bd2244a0a6f10ef8c2c8f084c6f674d13fb282ce5df9f74bfbc6fd897",
@@ -90333,6 +90340,48 @@
               "review_content_id": "1f95fa5bd2244a0a6f10ef8c2c8f084c6f674d13fb282ce5df9f74bfbc6fd897",
               "verdict": "APPROVE",
               "at": "2026-12-17T22:21:46Z"
+            }
+          ]
+        },
+        "F-53a625c97e93": {
+          "digest": "53a625c97e933f371eec9c9f454e081021b65917e090494a291f91d8c1cbba43",
+          "text": "D10 still lists \"running the executable anywhere except through the private runner\" as out of scope, while D6 (I2) deliberately hands the generator's in-place run a verified `executable_path`. This was carried from the round-3 external review and left as is. Name the generator's in-place run as the one exception, either when the plan is next revised or on the item page.",
+          "raised": [
+            {
+              "stage": "plan",
+              "role": "LOCAL_MODEL_PLAN_REVIEW",
+              "round": 4,
+              "review_content_id": "474dfe707cbdefe3b463c9b4d51fd83c2e0771939d2b6281c81c7b16cc652457",
+              "verdict": "APPROVE",
+              "at": "2026-12-18T09:24:58Z"
+            }
+          ]
+        },
+        "F-1f2985c60411": {
+          "digest": "1f2985c60411ba2b01b53c061e4bad992ce40330b405a1789078e96137807020",
+          "text": "The amendment leaves the generated checkpoints table without a trailing newline (the diff ends with `\\ No newline at end of file`). This is harmless, but a later regeneration may produce a whitespace-only diff.",
+          "raised": [
+            {
+              "stage": "plan",
+              "role": "LOCAL_MODEL_PLAN_REVIEW",
+              "round": 4,
+              "review_content_id": "474dfe707cbdefe3b463c9b4d51fd83c2e0771939d2b6281c81c7b16cc652457",
+              "verdict": "APPROVE",
+              "at": "2026-12-18T09:24:58Z"
+            }
+          ]
+        },
+        "F-cc029b7c6f90": {
+          "digest": "cc029b7c6f90405d724220ae8d028b06c69a6647c8c042f6a1bcec4d58c5690a",
+          "text": "Previous suggestion remains unresolved: D10 excludes execution outside the private runner, while D6 supports the generator’s verified in-place executable. Acknowledge that exception in D10.",
+          "raised": [
+            {
+              "stage": "plan",
+              "role": "MANUAL_EXTERNAL_PLAN_REVIEW",
+              "round": 4,
+              "review_content_id": "474dfe707cbdefe3b463c9b4d51fd83c2e0771939d2b6281c81c7b16cc652457",
+              "verdict": "APPROVE",
+              "at": "2026-12-18T09:27:04Z"
             }
           ]
         }
@@ -90453,7 +90502,14 @@
             }
           },
           "pre_amendment_approval_commit": "850f8a0be29a846e70b66741e8e76a494cb706cc",
-          "resolved_at_plan_revision": null
+          "resolved_at_plan_revision": 4,
+          "reconciliation_outcome": {
+            "CP1": "retained",
+            "CP2": "needs_revalidation",
+            "CP3": "needs_revalidation_dependency",
+            "CP4": "needs_revalidation_dependency"
+          },
+          "resolved_review_content_id": "474dfe707cbdefe3b463c9b4d51fd83c2e0771939d2b6281c81c7b16cc652457"
         }
       ],
       "amendment_base_commit": "c8be77b1ebfe27e3116ccd38dbab4501ccac1f42"

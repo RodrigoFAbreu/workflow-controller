@@ -61,7 +61,8 @@
       "tests/golden/protocol_vs_legacy_differences.json": "the deliverable of this item, implementation content and never plan-stage design content",
       "tests/golden/generate_protocol_vs_legacy_differences.py": "the deliverable of this item, implementation content and never plan-stage design content",
       "controller/codex_carry.py": "the deliverable of this item, implementation content and never plan-stage design content",
-      "tests/test_codex_carry.py": "the deliverable of this item, implementation content and never plan-stage design content"
+      "tests/test_codex_carry.py": "the deliverable of this item, implementation content and never plan-stage design content",
+      "tests/test_settings.py": "the deliverable of this item, implementation content and never plan-stage design content"
     },
     "excluded_prefixes": {
       ".claude/commands/": "workflow command files this milestone creates (the bootstrap command, /approve-review, /accept-milestone) or modifies (the eight existing v1 commands, per D-States/D-Self-Governance) -- implementation of the approved design, not the design itself",
@@ -143,7 +144,8 @@
       "README.md": "outside this work item's own deliverable tree -- a concurrent work item of the other work_item_type may write here; excluded so it never stales this item's technical_approval (the implementation-stage counterpart of PRODUCT_SCOPE_JUSTIFICATION's own plan-stage reasoning)",
       "docs/PROJECT_BRIEF.md": "outside this work item's own deliverable tree -- a concurrent work item of the other work_item_type may write here; excluded so it never stales this item's technical_approval (the implementation-stage counterpart of PRODUCT_SCOPE_JUSTIFICATION's own plan-stage reasoning)",
       "docs/TECHNICAL_DECISIONS.md": "outside this work item's own deliverable tree -- a concurrent work item of the other work_item_type may write here; excluded so it never stales this item's technical_approval (the implementation-stage counterpart of PRODUCT_SCOPE_JUSTIFICATION's own plan-stage reasoning)",
-      "docs/backlog.yaml": "the repository's declared backlog file or its generated roadmap page -- repository territory that acceptance edits (workflow-2.17.0 D-Classify), never this item's own deliverable"
+      "docs/backlog.yaml": "the repository's declared backlog file or its generated roadmap page -- repository territory that acceptance edits (workflow-2.17.0 D-Classify), never this item's own deliverable",
+      "tests/test_settings.py": "the deliverable: the Controller code, its tests, golden data or the operator page this item edits"
     },
     "excluded_prefixes": {
       "docs/ai-workflow/registry/": "written by this workflow's own commands (state/config persistence, the registry/requirements artifacts, the functional-review checklist, the roadmap/milestone archival) -- excluded so the machinery's own bookkeeping writes can never stale this item's approvals",

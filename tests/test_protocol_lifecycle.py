@@ -31,7 +31,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from controller import cli, forge as forge_mod, gitrepo, job, milestone_branch, protocol, worker  # noqa: E402
+from controller import cli, forge as forge_mod, gitrepo, job, milestone_branch, protocol, worker, workflow_contract  # noqa: E402
 from controller import runtime as controller_runtime  # noqa: E402
 from controller.errors import WorkflowReleaseChangedError  # noqa: E402
 from tests import fixtures  # noqa: E402
@@ -563,6 +563,35 @@ class ReleaseMovedBetweenStepsTest(_LifecycleCase):
         self.assertTrue(all("protocol" in r and r["target_workflow_version"] == "2.7.0" for r in later))
         life.step()
         self.assertEqual(life.tasks, EXPECTED_LAUNCHES)
+
+
+class NativeCandidateLifecycleTest(_LifecycleCase):
+    """``workflow-controller-nx1`` CP3: a lifecycle step under a release that carries the candidate native executable
+    runs the Workflow's scripts through the private copy, which now holds the executable, and every job records its
+    digest."""
+
+    release = "2.7.0"
+
+    def test_a_lifecycle_step_runs_through_the_private_copy_holding_the_executable(self) -> None:
+        life = Lifecycle(self, "2.7.0")
+        digest = fixtures.install_native_candidate(life.root)
+        # Left uncommitted: a commit would move HEAD past the plan bundle the item is bound to.
+        seen: list[tuple[bool, str | None]] = []
+        real = workflow_contract.run_in_private_copy
+
+        def spy(root, sources, script, args, **kwargs):
+            seen.append(("scripts/workflow" in sources, kwargs.get("executable_handoff")))
+            return real(root, sources, script, args, **kwargs)
+
+        with mock.patch.object(workflow_contract, "run_in_private_copy", spy):
+            life.manual_gate("AWAITING_MANUAL_EXTERNAL_PLAN_REVIEW", "plan")
+            life.run_until("AWAITING_PLAN_APPROVAL")
+        self.assertTrue(seen)
+        self.assertTrue(all(has for has, _ in seen), seen)
+        self.assertIn(True, [handoff for _, handoff in seen])
+        records = [r for r in self.records(life) if "protocol" in r]
+        self.assertTrue(records)
+        self.assertTrue(all(r["protocol"]["script_sha256"]["scripts/workflow"] == digest for r in records))
 
 
 # -- gate-policy CP2: the three validations under automatic gates (workflow-controller-gate-policy D5, D8) ---------------

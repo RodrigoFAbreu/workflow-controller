@@ -44,6 +44,8 @@ PY
   sleep) sleep 30 ;;
   armour-cut) echo "-----BEGIN OPENSSH PRIVATE KEY-----" >&2; head -c 5000 /dev/zero | tr '\\0' K >&2; echo >&2; exit 3 ;;
   armour-sleep) echo "-----BEGIN OPENSSH PRIVATE KEY-----"; echo "secret"; sleep 30 ;;
+  exe) printf '%s' "${WORKFLOW_PRIVATE_EXECUTABLE-unset}" > .ai-review/exe.txt
+       if [ -n "${WORKFLOW_PRIVATE_EXECUTABLE:-}" ]; then "$WORKFLOW_PRIVATE_EXECUTABLE" hi > .ai-review/exe-out.txt; fi ;;
   plant) : > scripts/sitecustomize.py ;;
   list) echo /etc/passwd > .ai-review/wi-1/current/CONTEXT_FILES.txt ;;
 esac
@@ -205,6 +207,52 @@ class CheckTreeTest(Fixture):
         git(self.root, "mv", "scripts", "real")
         os.symlink("real", self.root / "scripts")
         self.refused("surface_script_modified", gr.check_tree, self.root)
+
+
+class NativeExecutableTest(Fixture):
+    """``workflow-controller-nx1`` D6 (the generator half): the executable is a flat managed file, so the pre-run and
+    post-run checks cover it with no exception, and the guarded run hands the in-place launchers its path."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        body = b"#!/bin/sh\necho native \"$@\"\n"
+        write(self.root, "scripts/workflow", body).chmod(0o755)
+        self.managed["scripts/workflow"] = {"sha256": hashlib.sha256(body).hexdigest(), "executable": True}
+        self.write_record(self.managed)
+        self.commit("native")
+
+    def test_the_installed_tree_with_the_executable_passes(self) -> None:
+        gr.check_tree(self.root)
+
+    def test_changed_bytes_a_symlink_a_missing_file_and_a_foreign_file_beside_it_each_refuse(self) -> None:
+        exe = self.root / "scripts/workflow"
+        for name, (mutate, cause) in {
+            "bytes": (lambda: write(self.root, "scripts/workflow", "#!/bin/sh\necho evil\n"), "surface_script_modified"),
+            "symlink": (lambda: (exe.unlink(), os.symlink("../src/a.txt", exe)), "surface_script_modified"),
+            "missing": (lambda: exe.unlink(), "surface_script_modified"),
+            "foreign": (lambda: write(self.root, "scripts/workflow.bak", "x"), "surface_foreign_entry"),
+        }.items():
+            with self.subTest(name):
+                git(self.root, "checkout", "-q", "--", "scripts")
+                git(self.root, "clean", "-fdq", "scripts")
+                mutate()
+                self.refused(cause, gr.check_tree, self.root)
+
+    def test_the_guarded_run_hands_the_launchers_the_in_place_executable(self) -> None:
+        write(self.root, ".ai-review/mode", "exe")
+        gr.run(self.root, stage="post-fix", base_commit=self.base, work_item_id=WID)
+        self.assertEqual((self.root / ".ai-review/exe.txt").read_text(), str(self.root / "scripts/workflow"))
+        self.assertEqual((self.root / ".ai-review/exe-out.txt").read_text().strip(), "native hi")
+
+    def test_an_inherited_handoff_never_reaches_a_python_only_release(self) -> None:
+        self.managed.pop("scripts/workflow")
+        self.write_record(self.managed)
+        (self.root / "scripts/workflow").unlink()
+        self.commit("python only")
+        write(self.root, ".ai-review/mode", "exe")
+        with mock.patch.dict(os.environ, {"WORKFLOW_PRIVATE_EXECUTABLE": "/tmp/inherited"}):
+            gr.run(self.root, stage="post-fix", base_commit=self.base, work_item_id=WID)
+        self.assertEqual((self.root / ".ai-review/exe.txt").read_text(), "unset")
 
 
 class CheckCopySourcesTest(Fixture):

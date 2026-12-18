@@ -23,6 +23,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -179,6 +180,43 @@ def _installation_problems(root: Path, manifest: dict) -> list[str]:
     for rel_path in sorted(installed_commands - recorded_commands):
         problems.append(f"{rel_path}: installed but not in the installation record")
     return problems
+
+
+class PythonOnlyReleasesUnchangedTest(unittest.TestCase):
+    """``workflow-controller-nx1`` D8: an installed vendored release with no ``scripts/workflow`` gives the script set,
+    digest map and wording it always did, whatever the Controller's environment holds."""
+
+    def test_every_vendored_release_selects_flat_python_files_only_and_digests_them(self) -> None:
+        import hashlib
+        from controller import protocol
+        for release in _vendored_releases():
+            with self.subTest(release=release):
+                files = fixtures.workflow_release_files(release)
+                if "scripts/workflow_protocol.py" not in files:
+                    continue
+                keys = protocol.qualifying_script_keys(files)
+                self.assertNotIn(protocol.NATIVE_EXECUTABLE_KEY, keys)
+                self.assertTrue(all(k.startswith("scripts/") and k.endswith(".py") and "/" not in k[8:] for k in keys))
+                self.assertEqual(protocol.managed_word(keys), "managed scripts")
+                with tempfile.TemporaryDirectory() as td:
+                    root = Path(td) / "repo"
+                    fixtures.git_init(root)
+                    fixtures.install_workflow_release(root, release)
+                    scripts = protocol.script_set(root, protocol.read_managed(root))
+                    self.assertEqual(sorted(scripts.sources), keys)
+                    self.assertEqual(scripts.digests,
+                                     {k: hashlib.sha256(scripts.sources[k]).hexdigest() for k in keys})
+
+    def test_an_inherited_handoff_never_reaches_a_python_only_child(self) -> None:
+        from controller import workflow_contract
+        with mock.patch.dict(os.environ, {workflow_contract.PRIVATE_EXECUTABLE_VAR: "/tmp/inherited"}):
+            sources = {"scripts/probe.py": b"import os, sys\nsys.stdout.write(repr(os.environ.get("
+                                           b"'WORKFLOW_PRIVATE_EXECUTABLE')))\n"}
+            done = workflow_contract.run_in_private_copy(
+                fixtures.REPO_ROOT, sources, "probe.py", [], timeout=30,
+                context={"release": "x", "query": "probe", "work_item_id": None, "cwd": None, "argv": None,
+                         "returncode": None, "stdout_tail": "", "stderr_tail": ""})
+        self.assertEqual(done.stdout.strip(), b"None")
 
 
 class InstalledReleaseTest(unittest.TestCase):

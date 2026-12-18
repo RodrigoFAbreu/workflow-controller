@@ -2036,7 +2036,7 @@ def _protocol_identity_change(managed_repo: Any) -> tuple[str, str, dict] | None
         return None
     return (f"{managed_repo.root}'s Workflow identity changed since this step was admitted: it reported release "
             f"{admitted_release} and now reports {now.release}"
-            + (f"; managed scripts changed: {', '.join(changed)}" if changed else ""),
+            + (f"; {protocol.managed_word(changed)} changed: {', '.join(changed)}" if changed else ""),
             "re-run: a fresh inspect admits the installed Workflow, or refuses it",
             {"admitted_protocol_release": admitted_release, "installed_protocol_release": now.release,
              "changed_scripts": changed})
@@ -2971,7 +2971,7 @@ def _protocol_release_change(root: Path, record: Mapping) -> dict | None:
         return None
     return {"code": WorkflowReleaseChangedError.code, "message": (
         f"{root} now reports Workflow {now.release} (installed {installed}), not Workflow {recorded_release}, which "
-        "the job was decided under" + (f"; managed scripts changed: {', '.join(changed)}" if changed else "")
+        "the job was decided under" + (f"; {protocol.managed_word(changed)} changed: {', '.join(changed)}" if changed else "")
         + "; it is not reconciled under any other"),
         "evidence": {"recorded": recorded_release, "installed": installed, "reported": now.release,
                      "changed_scripts": changed}}
@@ -3129,6 +3129,7 @@ def _resume_drifted_protocol(record: JobRecord, *, managed_repo: Any, runtime_ro
     if current is None:
         # The bytes became unreadable between the decision and here: no difference is established.
         raise managed_repo.drift
+    changed_keys = _changed_scripts(block.get("script_sha256"), current)
     failed = {
         **record, "status": STATUS_FAILED, "transition_verified": False, "observed_phase_after": observed,
         "protocol": {**block, "reconcile": None},
@@ -3136,9 +3137,9 @@ def _resume_drifted_protocol(record: JobRecord, *, managed_repo: Any, runtime_ro
             WORKFLOW_RELEASE_CHANGED_REASON, observed_phase=observed, worker_outcome=worker_outcome,
             workflow_error={
                 "code": WorkflowReleaseChangedError.code,
-                "message": (f"{managed_repo.root}'s Workflow installation has drifted and its managed scripts "
-                            "are not the ones the job was decided under; it is not reconciled"),
-                "evidence": {"changed_scripts": _changed_scripts(block.get("script_sha256"), current)}}),
+                "message": (f"{managed_repo.root}'s Workflow installation has drifted and its "
+                            f"{protocol.managed_word(changed_keys)} are not the ones the job was decided under; it is not reconciled"),
+                "evidence": {"changed_scripts": changed_keys}}),
             record, recovery),
         "reconciled_at": now, "updated_at": now,
     }

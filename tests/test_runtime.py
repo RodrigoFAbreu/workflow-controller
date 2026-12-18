@@ -329,5 +329,30 @@ class UsageLockTest(unittest.TestCase):
                 os.close(probe)
 
 
+class MakeExecutableTest(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+
+    def test_a_regular_file_becomes_mode_0700_with_its_bytes_kept(self) -> None:
+        runtime.write_bytes(self.root, "scripts/workflow", b"native")
+        path = runtime.make_executable(self.root, "scripts/workflow")
+        self.assertEqual(path, self.root / "scripts" / "workflow")
+        self.assertEqual(path.stat().st_mode & 0o777, 0o700)
+        self.assertEqual(path.read_bytes(), b"native")
+
+    def test_a_symlink_a_directory_a_missing_file_and_an_escape_are_refused(self) -> None:
+        (self.root / "real").write_bytes(b"x")
+        (self.root / "link").symlink_to("real")
+        (self.root / "dir").mkdir()
+        for rel in ("link", "dir", "missing"):
+            with self.subTest(rel), self.assertRaises(OSError):
+                runtime.make_executable(self.root, rel)
+        self.assertEqual((self.root / "real").stat().st_mode & 0o111, 0, "the symlink target is untouched")
+        with self.assertRaises(RuntimeContainmentError):
+            runtime.make_executable(self.root, "../outside")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -116,6 +116,15 @@ _PRIVATE_PYPATH = "pypath"
 _PRIVATE_BIN = "bin"
 _OUTPUT_TAIL_CHARS = 4000
 
+#: Workflow's native executable, the one managed file that is not a Python source (``controller.protocol.
+#: NATIVE_EXECUTABLE_KEY``, which this module, earlier in the dependency order, cannot import; ``test_workflow_contract``
+#: holds the two equal). The private copy gives it mode ``0700`` and a run may be told where it is.
+_NATIVE_EXECUTABLE_KEY = "scripts/workflow"
+#: The environment variable that tells a launcher the absolute path of the executable to exec
+#: (``workflow-controller-nx1``, D4-D6). Never inherited: :func:`_git_isolation` drops it, and only the run that has
+#: verified and copied the executable sets it, last.
+PRIVATE_EXECUTABLE_VAR = "WORKFLOW_PRIVATE_EXECUTABLE"
+
 #: Configuration every Git command of a query runs under, as command-scope
 #: entries, which take precedence over every configuration file: no hook
 #: file runs (the target's ``.git/hooks`` or any ``core.hooksPath``), no
@@ -525,7 +534,7 @@ def _run_query(
 
 def run_in_private_copy(
     root: Path, sources: dict[str, bytes], script: str, args: list[str], *, timeout: float,
-    context: dict, real_index: bool = False,
+    context: dict, real_index: bool = False, executable_handoff: bool = False,
 ) -> subprocess.CompletedProcess:
     """Write ``sources`` (target-relative path to bytes) into a fresh private
     directory, prepare the Git the run uses (:func:`_git_isolation`), run
@@ -540,14 +549,21 @@ def run_in_private_copy(
     run uses the target's own index instead of a private copy, and every
     hook event a commit fires is switched off by name beside the hook-file
     switch-off already in force, each setting checked to be in force as the
-    runner checks its own. Every other isolation setting is unchanged."""
+    runner checks its own. Every other isolation setting is unchanged.
+
+    The source keyed ``scripts/workflow`` (Workflow's native executable) is written like the others and then given
+    mode ``0700``. ``executable_handoff`` (``controller.protocol.run`` only): when that source is present, the
+    private directory must not be mounted ``noexec`` (``query_private_dir_noexec``), and the child's environment
+    carries ``WORKFLOW_PRIVATE_EXECUTABLE``, the absolute path of the copy, set only after the copy and the chmod
+    succeeded. No other caller gets the variable, and an inherited one never reaches a child."""
     try:
         scratch = tempfile.TemporaryDirectory(prefix=_PRIVATE_DIR_PREFIX)
     except OSError as exc:
         raise _private_copy_failed(context, "create the private directory", exc) from exc
     try:
         completed = _copy_and_execute(Path(scratch.name), sources, script, args, root=root,
-                                      timeout=timeout, context=context, real_index=real_index)
+                                      timeout=timeout, context=context, real_index=real_index,
+                                      executable_handoff=executable_handoff)
     except BaseException as exc:
         try:
             scratch.cleanup()
@@ -569,6 +585,7 @@ _OWNERSHIP_VAR = "WORKFLOW_CONTROLLER_OWNERSHIP"
 
 def run_in_place(
     root: Path, argv: list[str], *, timeout: float, context: dict, ownership_tag: str | None = None,
+    executable_path: Path | None = None,
 ) -> subprocess.CompletedProcess:
     """Run ``argv`` from ``root``, in the target itself, with an interpreter configuration that loads nothing the
     target could have written (``workflow-controller-h4e3b``, D4). The caller has already verified the files the
@@ -584,7 +601,10 @@ def run_in_place(
     to ``sys.executable``. The run starts in its own session and a timeout ends the whole group. ``ownership_tag``,
     when given, is appended to the run's ``WORKFLOW_CONTROLLER_OWNERSHIP`` from the first instruction, so a run that
     outlives a killed Controller is found by the tag the job's record already carries and ended before a recovery
-    touches what it writes (I2 of the h4e3b review). ``context`` carries
+    touches what it writes (I2 of the h4e3b review). ``executable_path``, when given (``controller.generator_run``,
+    for a release that carries Workflow's native executable), is set last as ``WORKFLOW_PRIVATE_EXECUTABLE``, the
+    path the in-place launchers exec; with none given the variable is absent, whatever the caller's environment
+    held (``workflow-controller-nx1``, D5, D6). ``context`` carries
     ``query``, the operation's name in messages, and is updated as :func:`run_in_private_copy`'s is. Raises only
     :class:`WorkflowQueryError`."""
     try:
@@ -593,7 +613,8 @@ def run_in_place(
         raise _private_copy_failed(context, "create the private directory", exc) from exc
     try:
         completed = _prepare_and_execute_in_place(Path(scratch.name), argv, root=root, timeout=timeout,
-                                                  context=context, ownership_tag=ownership_tag)
+                                                  context=context, ownership_tag=ownership_tag,
+                                                  executable_path=executable_path)
     except BaseException as exc:
         try:
             scratch.cleanup()
@@ -610,7 +631,7 @@ def run_in_place(
 
 def _prepare_and_execute_in_place(
     private_dir: Path, argv: list[str], *, root: Path, timeout: float, context: dict,
-    ownership_tag: str | None = None,
+    ownership_tag: str | None = None, executable_path: Path | None = None,
 ) -> subprocess.CompletedProcess:
     deadline = time.monotonic() + timeout
     try:
@@ -624,6 +645,8 @@ def _prepare_and_execute_in_place(
     if ownership_tag:
         inherited = env.get(_OWNERSHIP_VAR)
         env[_OWNERSHIP_VAR] = f"{inherited}:{ownership_tag}" if inherited else ownership_tag
+    if executable_path is not None:
+        env[PRIVATE_EXECUTABLE_VAR] = str(executable_path)
     context["argv"] = argv
     try:
         completed = _execute_in_place(argv, cwd=root, env=env, timeout=_remaining(deadline))
@@ -703,19 +726,31 @@ def _verified_sources(root: Path, contract: WorkflowContract, context: dict) -> 
 
 def _copy_and_execute(
     private_dir: Path, sources: dict[str, bytes], script: str, args: list[str], *,
-    root: Path, timeout: float, context: dict, real_index: bool = False,
+    root: Path, timeout: float, context: dict, real_index: bool = False, executable_handoff: bool = False,
 ) -> subprocess.CompletedProcess:
     """Steps 2 to 4: write the verified bytes under their own names into
     ``private_dir``'s scripts directory, prepare the query's Git, then run
     ``script`` from there. ``timeout`` bounds all of it."""
     deadline = time.monotonic() + timeout
+    executable_copy: Path | None = None
     for rel_path, data in sources.items():
+        private_rel = f"{_PRIVATE_SCRIPTS_DIR}/{PurePosixPath(rel_path).name}"
         try:
-            runtime.write_bytes(private_dir, f"{_PRIVATE_SCRIPTS_DIR}/{PurePosixPath(rel_path).name}", data)
+            runtime.write_bytes(private_dir, private_rel, data)
         except (OSError, RuntimeContainmentError) as exc:
             raise _private_copy_failed(context, f"write the private copy of {rel_path}", exc) from exc
+        if rel_path == _NATIVE_EXECUTABLE_KEY:
+            try:
+                executable_copy = runtime.make_executable(private_dir, private_rel)
+            except (OSError, RuntimeContainmentError) as exc:
+                raise _private_copy_failed(context, f"chmod the private copy of {rel_path}", exc) from exc
+    handoff = executable_copy if executable_handoff else None
+    if handoff is not None:
+        _require_executable_directory(private_dir, context)
     env = _git_isolation(root, private_dir, context=context, timeout=timeout, deadline=deadline,
                          real_index=real_index)
+    if handoff is not None:
+        env[PRIVATE_EXECUTABLE_VAR] = str(handoff)
     argv = [sys.executable, "-B", "-E", "-s",
             str(private_dir / _PRIVATE_SCRIPTS_DIR / PurePosixPath(script).name), *args]
     context["argv"] = argv
@@ -734,6 +769,21 @@ def _copy_and_execute(
                    stderr_tail=_tail(completed.stderr))
     _refuse_filters_git_would_run(private_dir, context)
     return completed
+
+
+def _require_executable_directory(private_dir: Path, context: dict) -> None:
+    """Refuse, before anything runs, a private directory on a ``noexec`` mount: the launcher would otherwise fail
+    obscurely when it execs the copy of the native executable (D7). A refusal only; no other directory is tried."""
+    try:
+        flags = os.statvfs(private_dir).f_flag
+    except OSError as exc:
+        raise _private_copy_failed(context, "check that the private directory allows execution", exc) from exc
+    if flags & os.ST_NOEXEC:
+        raise WorkflowQueryError(
+            f"{context['query']} failed: the private directory {private_dir} is on a filesystem mounted noexec, so "
+            f"Workflow's native executable cannot run there; point TMPDIR at an executable filesystem",
+            evidence={**context, "reason": "query_private_dir_noexec", "private_dir": str(private_dir)},
+        )
 
 
 def _execute_query(argv: list[str], *, cwd: Path, env: dict[str, str], timeout: float,
@@ -817,6 +867,7 @@ def _git_isolation(root: Path, private_dir: Path, *, context: dict, timeout: flo
     ``hook.<event>.enabled=false`` is added for every event in
     :data:`_COMMIT_HOOK_EVENTS`, each checked like the rest."""
     base = {**os.environ, "GIT_ALLOW_PROTOCOL": "", _FILTER_PROBE_ENV: str(private_dir)}
+    base.pop(PRIVATE_EXECUTABLE_VAR, None)  # never inherited: only a run that verified the executable sets it
     if real_index:
         base.pop("GIT_INDEX_FILE", None)  # "the target's own index" means the one in its Git directory
     run = _PreflightGit(root, context=context, timeout=timeout, deadline=deadline)

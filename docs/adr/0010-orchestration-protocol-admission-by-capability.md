@@ -66,13 +66,27 @@ what already stands, and records what it ran:
 - Workflow Manager's `verify` of the installation, part of `inspect`;
 - a private copy of the Workflow's own script set: the exact `scripts/<name>.py`
   keys of the installation record's `managed` map, never a `_test` file, a
-  directory listing or a glob, run under the ADR 0006 Git isolation, now shared
-  by both modes (`workflow_contract.run_in_private_copy`). A managed symlink or
-  missing file is refused by name; a script that is not Workflow's own is
-  neither copied nor digested;
+  directory listing or a glob, and the one exact name `scripts/workflow` (the
+  native executable, no near name qualifies), run under the ADR 0006 Git
+  isolation, now shared by both modes (`workflow_contract.run_in_private_copy`).
+  A managed symlink or missing file is refused by name; a script that is not
+  Workflow's own is neither copied nor digested. The executable is read once
+  and its SHA-256 is held to the installation record's `sha256` for it (a
+  difference is `protocol_script_modified`, a missing or malformed record entry
+  `protocol_executable_record_invalid`); the Python files are not compared with
+  the record. The copy gets mode `0700` and the launcher finds it through
+  `WORKFLOW_PRIVATE_EXECUTABLE`, the copy's absolute path, set only after the
+  copy and the chmod succeeded, only by the protocol runner and only for a
+  release that carries the executable; every runner entry point removes an
+  inherited value first. A private directory on a `noexec` mount is refused
+  before anything runs (`protocol_private_dir_noexec`), and no other directory
+  is tried. A release with no `scripts/workflow` is selected, copied and run as
+  before and never receives the variable;
 - an identity derived afresh for every call: the release `describe` reports and
-  the path-to-digest map of the managed scripts (`protocol.identity`), recorded
-  in each job so a run is auditable.
+  the path-to-digest map of the managed scripts (`protocol.identity`; for a
+  release with the executable the map names `scripts/workflow` with its
+  observed digest, so a coherent change of record and bytes after admission is
+  a changed map), recorded in each job so a run is auditable.
 
 Every call passes `--protocol-major 1`. Every envelope and result is validated
 against the vendored schema (`controller/protocol_schema.json`, sha256 pinned,

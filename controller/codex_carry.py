@@ -138,7 +138,7 @@ def verified_sources(repo_root: Path) -> Mapping[str, bytes] | None:
     :func:`compute`'s derived names; ``None`` when the installation cannot be read (the built-in names then stand)."""
     try:
         managed = protocol.read_managed(Path(repo_root))
-        return protocol.script_set(Path(repo_root), managed).sources
+        return protocol.script_set(Path(repo_root), managed, verify_record=False).sources
     except ControllerError:
         return None
 

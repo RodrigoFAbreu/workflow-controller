@@ -1048,6 +1048,32 @@ class WorkflowFixtureCarryTest(unittest.TestCase):
         self.assertEqual(plan.writes, ())
 
 
+class VerifiedSourcesNativeExecutableTest(unittest.TestCase):
+    """NX1 I1: the carry reads the script set without holding the executable to the record."""
+
+    def test_an_executable_edited_in_place_does_not_strand_the_carry(self) -> None:
+        import hashlib
+        area = Path(tempfile.mkdtemp(prefix="carry-nx1-"))
+        self.addCleanup(lambda: shutil.rmtree(area, ignore_errors=True))
+        root = area / "target"
+        fixtures.git_init(root)
+        fixtures.install_workflow_release(root, "2.7.0")
+        recorded = b"#!/bin/sh\necho recorded\n"
+        record = root / ".workflow-manager" / "installation.json"
+        data = json.loads(record.read_text())
+        data["managed"]["scripts/workflow"] = {"sha256": hashlib.sha256(recorded).hexdigest(), "executable": True}
+        record.write_text(json.dumps(data))
+        observed = b"#!/bin/sh\necho edited in place\n"
+        (root / "scripts" / "workflow").write_bytes(observed)
+        sources = carry.verified_sources(root)
+        self.assertIsNotNone(sources)
+        self.assertEqual(sources["scripts/workflow"], observed)
+        self.assertIn("scripts/workflow_fingerprint.py", sources)
+        # a read error still means "the installation cannot be read"
+        (root / "scripts" / "workflow").unlink()
+        self.assertIsNone(carry.verified_sources(root))
+
+
 class ZzCoverageTest(unittest.TestCase):
     def test_every_cause_has_a_case(self) -> None:
         """Static, because the sharded run splits a module's tests across shards and a runtime ``COVERED`` set is

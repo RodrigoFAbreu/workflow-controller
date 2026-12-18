@@ -34,6 +34,7 @@ sys.path.insert(0, str(REPO_ROOT))
 from controller import generator_run, job, routing  # noqa: E402
 from controller import workflow_contract  # noqa: E402
 from controller.errors import WorkflowQueryError  # noqa: E402
+from tests import fixtures  # noqa: E402
 from tests import test_job_codex_apply as base  # noqa: E402
 from tests.test_codex_review_role import message  # noqa: E402
 from tests.test_codex_apply_safety import Safety  # noqa: E402
@@ -510,6 +511,26 @@ class RegenerationRecord(Regeneration):
                     root, ["sleep", "30"], **{**kw, "timeout": 0.3})):
                 record = self.step()
             self.assert_refused(record, "generator_timed_out", None)
+
+
+class NativeCandidateCarryMapTest(unittest.TestCase):
+    """``workflow-controller-nx1`` D3: for a release that carries the candidate executable, the script set the carry
+    verifies is the one admission and the identity hold, executable included."""
+
+    def test_the_carrys_managed_map_agrees_with_admission(self) -> None:
+        import tempfile
+        from controller import codex_carry, protocol
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "repo"
+            fixtures.git_init(root)
+            fixtures.install_workflow_release(root, "2.7.0")
+            digest = fixtures.install_native_candidate(root)
+            sources = codex_carry.verified_sources(root)
+            identity = protocol.identity(root)
+            self.assertEqual(sorted(sources), sorted(identity.digests))
+            self.assertEqual({k: hashlib.sha256(v).hexdigest() for k, v in sources.items()}, dict(identity.digests))
+            self.assertEqual(identity.digests["scripts/workflow"], digest)
+            self.assertEqual(protocol.managed_digests(root), dict(identity.digests))
 
 
 class PlanRegenerationTest(RegenerationGate, base.PlanCase):

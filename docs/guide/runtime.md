@@ -513,7 +513,9 @@ producer (see [ADR 0012](../adr/0012-signalhub-notifications.md) and
   there silences every producer;
 - `timeout_seconds`, `attempts` and `retry_seconds` bound one delivery: the
   wait per attempt, the number of attempts, and the first pause between them
-  (it doubles). Delivery never delays a step, whatever they are.
+  (it doubles). Delivery never delays a step, whatever they are;
+- a redirect is not followed: it is recorded as `rejected` with its status
+  (`HTTP 301`), so `notifications.url` must be the server's final address.
 
 The two log files a notifier writes are presentation history like the rest
 of `runs/`: `runs/<run_id>/notifications.jsonl` (one line per event outcome,

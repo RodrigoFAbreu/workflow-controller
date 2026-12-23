@@ -235,6 +235,21 @@ class SenderTest(Case):
             self.assertEqual(len(self.hub.requests), 1, status)
             self.assertEqual(self.lines()[-1]["status"], REJECTED, status)
 
+    def test_a_redirect_is_a_rejection_and_is_never_followed(self) -> None:
+        with FakeSignalHub() as other:
+            for status in (301, 302, 303, 307, 308):
+                for target in (other.url + "/api/v1/events", "/elsewhere", "http://[bad"):
+                    with self.subTest(status=status, target=target):
+                        self.hub.requests.clear()
+                        other.requests.clear()
+                        self.hub.queue(Step(status, location=target))
+                        self.send(self.notifier(attempts=3), make_event(f"m{status}-{len(target)}"))
+                        self.assertEqual([r["method"] for r in self.hub.requests], ["POST"])
+                        self.assertEqual(other.requests, [])
+                        last = self.lines()[-1]
+                        self.assertEqual((last["status"], last["http_status"], last["attempts"]),
+                                         (REJECTED, status, 1))
+
     def test_422_is_conflict_not_duplicate_not_rejected_and_not_retried(self) -> None:
         n = self.notifier(attempts=3)
         first = make_event("c", message="one")

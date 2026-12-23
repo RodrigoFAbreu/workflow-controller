@@ -474,6 +474,22 @@ class _Job:
 Opener = Callable[[urllib.request.Request, float], Any]
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Never follows a redirect: the request, with its API key, goes to the
+    configured server only, and a 3xx answer is raised as ``HTTPError``. Its
+    target is not even read, so a malformed one changes nothing."""
+
+    def http_error_302(self, *args: Any) -> None:
+        return None
+
+    http_error_301 = http_error_303 = http_error_307 = http_error_308 = http_error_302
+
+
+def _open(request: urllib.request.Request, timeout: float) -> Any:
+    """``urllib.request.urlopen`` without redirects."""
+    return urllib.request.build_opener(_NoRedirect).open(request, timeout=timeout)
+
+
 class Notifier:
     """The bounded asynchronous sender. Construct, :meth:`start` happens
     lazily on the first event; every method is safe to call from the
@@ -489,7 +505,7 @@ class Notifier:
         self.runtime_root = Path(runtime_root)
         self.credentials = credentials if credentials is not None else find_credentials(
             env=env, url_setting=config.url, api_key_file_setting=config.api_key_file, home=home)
-        self._opener = opener or (lambda request, timeout: urllib.request.urlopen(request, timeout=timeout))
+        self._opener = opener or _open
         self._sleeper = sleeper
         self._monotonic = monotonic
         self._clock = clock or (lambda: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
@@ -658,7 +674,8 @@ class Notifier:
 
     def _attempts(self, job: _Job) -> tuple[str, str, dict]:
         """Up to ``attempts`` tries, waiting ``retry_seconds x 2^n`` between
-        them; network errors, timeouts, 429 and 5xx are retried."""
+        them; network errors, timeouts, 429 and 5xx are retried. Any other
+        answer that is not 2xx, a redirect included, is a rejection."""
         attempts = max(1, self.config.attempts)
         detail = ""
         http_status: int | None = None

@@ -27,10 +27,11 @@ CONTEXT_RULE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$")
 
 class Step:
     """One scripted response: ``status`` (``None`` resets the connection),
-    an optional ``delay`` before answering."""
+    an optional ``delay`` before answering, an optional ``location`` header."""
 
-    def __init__(self, status: int | None, *, delay: float = 0.0, body: dict | None = None) -> None:
-        self.status, self.delay, self.body = status, delay, body
+    def __init__(self, status: int | None, *, delay: float = 0.0, body: dict | None = None,
+                 location: str | None = None) -> None:
+        self.status, self.delay, self.body, self.location = status, delay, body, location
 
 
 class FakeSignalHub:
@@ -49,6 +50,8 @@ class FakeSignalHub:
                 length = int(self.headers.get("Content-Length") or 0)
                 raw = self.rfile.read(length)
                 outer._handle(self, raw)
+
+            do_GET = do_POST  # noqa: N815 -- a client that follows a redirect would come back with a GET
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.server.daemon_threads = True
@@ -109,7 +112,7 @@ class FakeSignalHub:
             if step.status is None:
                 handler.connection.close()
                 return
-            self._answer(handler, step.status, step.body or {"id": "scripted"})
+            self._answer(handler, step.status, step.body or {"id": "scripted"}, step.location)
             return
         self._answer(handler, *self._default(record))
 
@@ -135,9 +138,11 @@ class FakeSignalHub:
         return 201, {"id": "new-" + (key or str(len(self.requests)))}
 
     @staticmethod
-    def _answer(handler: BaseHTTPRequestHandler, status: int, payload: dict) -> None:
+    def _answer(handler: BaseHTTPRequestHandler, status: int, payload: dict, location: str | None = None) -> None:
         data = json.dumps(payload).encode("utf-8")
         handler.send_response(status)
+        if location is not None:
+            handler.send_header("Location", location)
         handler.send_header("Content-Type", "application/json")
         handler.send_header("Content-Length", str(len(data)))
         try:

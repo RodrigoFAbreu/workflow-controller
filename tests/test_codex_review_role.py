@@ -29,7 +29,7 @@ sys.path.insert(0, str(REPO_ROOT))
 from controller import codex_review_role as crr, codex_worker as cw, codex_worker_sandbox as ws  # noqa: E402
 from controller import codex_worker_tree, protocol, review, review_recorder, worker  # noqa: E402
 from controller.errors import ControllerError, WorkflowQueryError, WorkflowReleaseChangedError  # noqa: E402
-from tests import fake_codex, fixtures  # noqa: E402
+from tests import clone_programs, fake_codex, fixtures  # noqa: E402
 from tests.test_codex_worker import LaunchFixture  # noqa: E402
 from tests.test_review_recorder import FEEDBACK, SECTIONS, STATE, WID, build_target  # noqa: E402
 
@@ -661,6 +661,14 @@ class RunTests:
             edit(clone)
         prepared = codex_worker_tree.Prepared(path=clone, branch="main", base=base, guard={})
         return crr.after_check(prepared, layout, {})
+
+    def test_the_check_starts_no_program_that_the_clone_names(self) -> None:
+        for name, edit in clone_programs.PROGRAMS.items():
+            with self.subTest(program=name):
+                mark = Path(tempfile.mkdtemp(prefix="after-check-mark-")) / "ran"
+                self.addCleanup(shutil.rmtree, mark.parent, ignore_errors=True)
+                problems = self.clone_problems({"src.txt": b"one\n"}, edit=lambda clone: edit(clone, mark))
+                self.assertFalse(mark.exists(), problems)
 
     def refused_with(self, mutate, expected: str | None = None) -> list[str]:
         def launch(task, **kw):

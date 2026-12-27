@@ -105,7 +105,7 @@ class LiveSandboxTest(unittest.TestCase):
             canary_file=self.ophome / "canary", canary_env=CANARY_ENV, credential=layout.codex_home / "auth.json",
             push_origin=self.origin, tcp_port=self.tcp.getsockname()[1], socket_path=self.sock_path)
         command = cs.probe_command(targets, marker=self.marker)
-        built = cs.build(**built_args, prompt=cs.probe_prompt(command) if prompt else None)
+        built = cs.build(**built_args, ownership_tag=job_id, prompt=cs.probe_prompt(command) if prompt else None)
         return built, targets, command
 
     def assert_host_effects(self, built: cs.Built, output: str) -> None:

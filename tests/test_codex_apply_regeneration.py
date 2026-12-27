@@ -256,6 +256,7 @@ else:
 """)
 
     def assert_refused(self, record: dict, cause: str, spy) -> None:
+        self.assertFalse(record["transition_verified"])
         self.assertEqual(record["status"], job.STATUS_GATE_BLOCKED, record.get("reconciliation_evidence"))
         found = self.evidence(record)
         self.assertEqual(found["code"], job.CARRY_BUNDLE_GATE_CODE)

@@ -70,9 +70,10 @@ class Bridge:
 def build_bridge(candidate: Candidate, *, runtime_root: Path, job_id: str, work_item_id: str, operator_home: Path,
                  binary: Path, **options: Any) -> Bridge:
     """Build the Codex tester's folder from ``candidate`` and verify the fresh clone against the manifest (D4).
-    ``options`` go to :func:`codex_sandbox.build` unchanged. A folder that already exists refuses and is left
-    alone; any other failure, a checkout conversion included (``functional_tester_unavailable`` with cause
-    ``clone_mismatch``), removes the folder before anything runs."""
+    ``options`` go to :func:`codex_sandbox.build` unchanged. The processes of the test carry the ``job_id`` as
+    their tag. A folder that already exists refuses and is left alone; any other failure, a checkout conversion
+    included (``functional_tester_unavailable`` with cause ``clone_mismatch``), removes the folder before
+    anything runs."""
     if "prompt" in options:
         raise TypeError("build_bridge takes no prompt option: the tester's prompt is always standard input")
     layout = codex_sandbox.TesterLayout(runtime_root, job_id)
@@ -83,7 +84,7 @@ def build_bridge(candidate: Candidate, *, runtime_root: Path, job_id: str, work_
                                             f"the sandbox {base} already exists")
     try:
         built = codex_sandbox.build(runtime_root=runtime_root, job_id=job_id, operator_home=operator_home,
-                                    binary=binary, **options)
+                                    binary=binary, ownership_tag=job_id, **options)
         runtime.write_bytes(runtime_root, layout.rel("ITEM"), work_item_id.encode())
         scratch = layout.scratch
         (scratch / "out").mkdir(parents=True, exist_ok=True)

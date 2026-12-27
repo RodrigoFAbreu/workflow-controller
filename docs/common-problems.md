@@ -59,7 +59,7 @@ This applies when `milestone-implement` is routed to `codex` ([harnesses](guide/
 - A job that ended `FAILED` with `reconcile_invalid` after a Codex checkpoint landed: `state_touched` limits which state fields a checkpoint changes, not their values, and the Workflow's `reconcile` judged the landed state invalid (for example a wrong `phase` or checkpoint id). The clean clone is already removed, so read the landed commits in the managed repository (`git log <base>..HEAD -- docs/ai-workflow/WORKFLOW_STATE.json` on the managed branch, `<base>` the job record's `codex_worker.clone.base`), restore `docs/ai-workflow/WORKFLOW_STATE.json` from the base commit with the Workflow's own commands or `git`, and run again.
 - A clean checkpoint kept as `unfinished_work` in a repository that does not ignore `.ai-review/`: the clone's `.ai-review/runtime/` files count as uncommitted work. Ignore `.ai-review/` in the repository, as the Workflow's installer does ([harnesses](guide/harnesses.md#the-checkpoint-role-on-codex)).
 - Worktrees that disagree on `amendment_history` are not caught by a clone, which sees one worktree and treats an absent amendment witness as no amendment. Reconcile them with the Workflow before routing a Codex checkpoint ([harnesses](guide/harnesses.md#the-checkpoint-role-on-codex)).
-- A `FINISHED` job whose record has `tree_left = {reason: unfinished_work, ...}`: the commit landed, but the clone holds uncommitted work the worker did not commit. It is kept and never carried; read it, apply what you want by hand and remove the clone.
+- A `FINISHED` job whose record has `tree_left = {reason: unfinished_work, ...}`: the commit landed, but the clone holds uncommitted work the worker did not commit. It is kept and never carried; read it, apply what you want by hand and remove the clone. With `reason: unseen_work` the clone holds something that `git status` does not show: `refs` names each ref at a commit that did not land (`git log <ref>` in the clone), `unwatched` counts tracked files marked in the index (`git ls-files -v`, a lower-case letter or `S`), `changed` counts tracked files that differ although the index says that they do not (`git update-index --really-refresh` and then `git status`), and `ignored` counts files that only an ignore rule of the worker hides (`git status --ignored`).
 
 Every other cause of a refused landing is in [A Codex worker's landing was refused](#a-codex-workers-landing-was-refused).
 
@@ -271,7 +271,7 @@ The Controller stopped before it launched the tester. The message names the caus
 below) are found before any usage is reserved, so the stop is one record and the usage budget shows no reservation for it;
 the others arise at launch, because they need a job or a built sandbox:
 
-- **No `claude` binary found.** Install `claude` or put it on `PATH`.
+- **No `claude` binary found.** Install `claude` or put it on `PATH`, outside the target repository.
 - **The functional-tester role was refused** (for example by the routing file). Fix the role in the routing file.
 - **`bwrap` or `socat` is not installed**, or `bwrap` cannot make an unprivileged namespace here. Install them, or
   allow user namespaces on the host.

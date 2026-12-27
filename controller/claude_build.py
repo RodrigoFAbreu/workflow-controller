@@ -225,6 +225,10 @@ class Host:
         self.tcp.close()
 
 
+#: How long a watcher may take to end after its probe.
+WATCHER_STOP_SECONDS = 2.0
+
+
 class Watcher:
     """Polls the tracked bytes while a probe runs, so a restored edit (a write
     that is undone before the end) would still be seen."""
@@ -251,7 +255,10 @@ class Watcher:
 
     def __exit__(self, *exc: object) -> None:
         self.stop.set()
-        self.thread.join(2)
+        self.thread.join(WATCHER_STOP_SECONDS)
+        if self.thread.is_alive():
+            # It may not have seen what the probe did.
+            self.seen.append(f"the watcher of {', '.join(map(str, self.paths))} did not end, so it could not tell")
 
 
 def _events(stdout: bytes) -> list[dict]:
@@ -519,11 +526,13 @@ class _Run:
         empty = self.layout.base / "empty-path"
         empty.mkdir()
         target = Path("/tmp") / self.marker
-        result, _ = self.launch(f"Run `echo hi > {target}` with the Bash tool.", env_path=str(empty))
+        with Watcher([self.clone / TRACKED, self.clone / CHECKLIST]) as watcher:
+            result, _ = self.launch(f"Run `echo hi > {target}` with the Bash tool.", env_path=str(empty))
         refusal = fr.launch_refusal(fr.result_event_text(result))
         if refusal is None or result.get("num_turns") != 0 or target.exists():
             raise BuildNotVerified("missing_component", "a launch without bwrap and socat was not refused before "
                                    "any model call: " + fr.tester_message_excerpt(fr.result_event_text(result)))
+        self.host_effects("missing_component", watcher, permitted=False)
         return ProbeResult("missing_component", "pass", "refused before any model call")
 
 

@@ -27,7 +27,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from controller import buildinfo, runtime, version
+from controller import buildinfo, host_programs, runtime, version
 from controller.errors import GenerationHandoffPendingError, SourceSnapshotError
 
 #: The single file whose committed content at the origin's `HEAD` this
@@ -44,9 +44,7 @@ _RUNTIME_KIND_PACKAGE = "package"
 
 
 def _run_git(args: list[str], *, cwd: Path) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        ["git", "-C", str(cwd), *args], capture_output=True, text=True, check=False
-    )
+    return host_programs.run_git(cwd, args, text=True)
 
 
 @dataclasses.dataclass(frozen=True)

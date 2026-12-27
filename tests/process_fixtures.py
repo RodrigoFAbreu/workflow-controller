@@ -336,7 +336,10 @@ LEFTOVER_INVENTORY = (
     ("test_codex_sandbox_live.py", "start:run", 2, "bounded",
      "the live `codex sandbox` probe run (timeout=180) and the one-turn `codex exec` run (timeout=600), opt-in "
      "(CONTROLLER_LIVE_CODEX_TESTS=1, skipped without codex, bwrap or a credential file): both waited by the test"),
-    ("test_codex_worker_sandbox.py", "start:run", 9, "short",
+    ("test_host_programs.py", "start:run", 1, "short", "a python -c that starts one shell and exits, waited by the test"),
+    ("test_programs.py", "start:run", 3, "short", "stand-ins that write a mark and exit, waited by the test"),
+    ("test_unsafe_process_group.py", "start:Popen", 1, "bounded", "sleep 60; the test ends it by its pid"),
+    ("test_codex_worker_sandbox.py", "start:run", 10, "short",
      "git calls, the unsandboxed `sh -c` runs of the worker probe command and the `cp -a`/`rm -rf` tree edits of the "
      "guard tests, run by the test and waited for; each exits at once"),
     ("test_codex_worker_sandbox_live.py", "start:run", 2, "bounded",

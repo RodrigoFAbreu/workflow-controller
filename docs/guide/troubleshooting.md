@@ -39,6 +39,15 @@ run `workflow-controller resume <repo>` to wait again;
 `resume --drain-timeout SECONDS` sets a different bound for that wait.
 See [the drain bound](workers.md#owned-processes-the-daemon-list-and-the-drain-bound).
 
+**"A program was not found, but it is on my `PATH`."** The only copy lies in
+the target repository or behind a relative `PATH` entry; the message names
+it. Install it elsewhere. See
+[programs and Git variables](commands.md#programs-and-git-variables).
+
+**"The tester gave results, but the job is `FAILED`."** The tester ended
+with an error after it wrote them, so none is recorded (exit 30). Run the
+step again.
+
 **"`step` refuses because of a pending job."** A previous job was never
 reconciled. `workflow-controller resume <repo>` reconciles it. A record
 `resume` cannot reconcile needs

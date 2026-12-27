@@ -124,7 +124,7 @@ from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 
 from controller import anchor as anchor_module
-from controller import lock, runtime, worker_stream
+from controller import host_programs, lock, runtime, worker_stream
 from controller.errors import UserOnlyCommandError, WorkerLaunchError
 
 #: The four outcomes :func:`launch` classifies a completed (or interrupted)
@@ -1023,7 +1023,10 @@ def _read_cmdline(root: Path, pid: int) -> list[str]:
 def _carries_tag(root: Path, pid: int, tag: str) -> bool:
     """Whether ``pid``'s ``environ`` lists ``tag``. An unreadable
     ``environ`` (the non-dumpable processes the plan measured) is not owned
-    by tag; group membership and adoption still apply to it."""
+    by tag; group membership and adoption still apply to it. An empty
+    ``tag`` is none, and no process carries it."""
+    if not tag:
+        return False
     try:
         environ = _read_environ(root, pid)
     except OSError:
@@ -1163,8 +1166,11 @@ class _Ownership:
 
     def end_outside_group(self) -> None:
         """Identity-checked ``SIGKILL`` of every owned process outside the
-        worker's group (the group itself is ended by ``killpg``)."""
+        worker's group (the group itself is ended by ``killpg``). None, when
+        ``/proc`` does not number this pid namespace."""
         root = _proc_root()
+        if not _proc_numbers_own_namespace(root):
+            return
         for pid in list(self.outside_group):
             entry = self.owned.get(pid)
             try:
@@ -1335,6 +1341,14 @@ def launch(
     _assert_not_user_only(task)
 
     resolved_claude_bin = claude_bin or "claude"
+    # A name is looked up outside the repository; a path stays as it is.
+    executable = (resolved_claude_bin if os.path.dirname(resolved_claude_bin)
+                  else host_programs.which(resolved_claude_bin, cwd))
+    if executable is None:
+        raise WorkerLaunchError(
+            f"could not launch the Claude worker ({resolved_claude_bin!r}): it was not found on PATH"
+            f"{host_programs.where_left_out(resolved_claude_bin, cwd)}",
+            evidence={"claude_bin": resolved_claude_bin, "os_error": "not found on PATH"})
     args = worker_argv(resolved_claude_bin, permission_mode=permission_mode, model=model, effort=effort,
                        disallowed_tools=disallowed_tools)
     tag = ownership_tag or f"launch-{secrets.token_hex(8)}"
@@ -1344,8 +1358,9 @@ def launch(
     # assigns PYTHONPATH the immutable-snapshot directory, and this
     # subprocess otherwise inherits it -- without this, every worker (and
     # everything it shells out to inside the target repository) would run
-    # with the Controller's own code first on sys.path.
-    env = dict(os.environ)
+    # with the Controller's own code first on sys.path. ``PATH`` stays whole;
+    # of the caller's ``GIT_*`` variables those stay that choose no repository.
+    env = host_programs.worker_environment()
     env.pop("PYTHONPATH", None)
     inherited_tags = env.get(OWNERSHIP_VAR)
     env[OWNERSHIP_VAR] = f"{inherited_tags}:{tag}" if inherited_tags else tag
@@ -1370,7 +1385,7 @@ def launch(
                 stream_fds.append(os.open(path, os.O_WRONLY | os.O_APPEND))
             with _SPAWN_LOCK:
                 proc = subprocess.Popen(
-                    args, cwd=cwd, stdin=read_end, stdout=stream_fds[0], stderr=stream_fds[1],
+                    args, executable=executable, cwd=cwd, stdin=read_end, stdout=stream_fds[0], stderr=stream_fds[1],
                     start_new_session=True, env=env, pass_fds=pass_fds,
                 )
                 reaping.add(proc.pid)
@@ -1854,11 +1869,14 @@ def identity_alive(pid: object, start_ticks: object) -> bool | None:
     """Whether the recorded process ``(pid, start_ticks)`` still runs:
     ``False`` when it is gone, a zombie, or the pid now names another
     process (its start ticks differ); ``None`` when ``/proc`` cannot answer
-    (never read as gone). A ``start_ticks`` of ``None`` matches any start."""
+    or does not number this pid namespace (never read as gone). A ``start_ticks`` of ``None`` matches any start."""
     if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
         return False
+    root = _proc_root()
+    if not _proc_numbers_own_namespace(root):
+        return None
     try:
-        stat = _read_stat(_proc_root() / str(pid) / "stat")
+        stat = _read_stat(root / str(pid) / "stat")
     except _NoAnswer:
         return None
     if stat is None or stat.state in _GONE_STATES:
@@ -1989,8 +2007,10 @@ def scan_recorded_owned_processes(*, ownership_tag: str | None, worker_process: 
     the worker's recorded process group (its leader excluded), the job's
     tag, and every recorded entry whose ``(pid, start_ticks)`` still
     matches; recognised daemons and the anchor are never owned. ``verifiable``
-    is ``False`` when ``/proc`` could not be listed or a same-uid ``stat``
-    could not be read -- never "none alive" (I7)."""
+    is ``False`` when ``/proc`` could not be listed, does not number this pid
+    namespace, or a same-uid ``stat`` could not be read -- never "none alive" (I7)."""
+    if not _proc_numbers_own_namespace(_proc_root()):
+        return [], False  # its numbers name other processes here
     anchor_pid = anchor.get("pid") if isinstance(anchor, Mapping) else None
     ownership = _recorded_ownership(
         tag=ownership_tag, worker_process=_recorded_worker_process(worker_process),

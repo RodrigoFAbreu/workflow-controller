@@ -1752,6 +1752,66 @@ class SelfReviewSitesTest(unittest.TestCase):
         self.assertEqual(ended["codex_worker"]["landing"], {"outcome": "refused"})
 
 
+class GuardedRegenerationEndingTest(unittest.TestCase):
+    """What a job records after the guarded generator run: the branch check, and a refusal with and without a gate."""
+
+    FIELDS = {"status": job.STATUS_FINISHED, "transition_verified": True, "observed_phase_after": "PLAN_REVIEWED",
+              "protocol": {"reconcile": {"class": "ok"}}}
+    RECORD = {"job_id": "job1", "work_item_id": "wi-1", "event_seq": 1,
+              "codex_carry": {"stage": "done", "role": routing.APPLY_PLAN_REVIEW, "base_commit": "a" * 40}}
+
+    def ended(self, *, run=None, second=None, violation=None, gate=None) -> dict:
+        item = mock.Mock(base_commit="a" * 40)
+        with mock.patch.object(job.target_state, "read"), \
+                mock.patch.object(job.target_state, "select_work_item", return_value=item), \
+                mock.patch.object(generator_run, "run", side_effect=run, return_value=mock.Mock(
+                    returncode=0, stdout_tail="", stderr_tail="")), \
+                mock.patch.object(job, "_persist", side_effect=lambda root, job_id, record, **kw: record), \
+                mock.patch.object(job, "_protocol_resolution", return_value=dict(second or self.FIELDS)), \
+                mock.patch.object(job, "_branch_invariant_violation", return_value=violation), \
+                mock.patch.object(job, "_carry_gate_fields", return_value=gate):
+            return job._guarded_regeneration(self.FIELDS, self.RECORD, managed_repo=mock.Mock(root="/nowhere"),
+                                             runtime_root=Path("/rt"), worker_outcome="SUCCESS", decision=None)
+
+    def test_a_run_that_ends_on_the_jobs_branch_is_finished(self) -> None:
+        ended = self.ended()
+        self.assertEqual((ended["status"], ended["transition_verified"]), (job.STATUS_FINISHED, True))
+        self.assertEqual(ended["regeneration"]["stage"], "finished")
+
+    def test_a_run_that_ends_on_another_branch_has_failed(self) -> None:
+        violation = {"code": job.BRANCH_INVARIANT_VIOLATED_CODE}
+        ended = self.ended(violation=violation)
+        self.assertEqual((ended["status"], ended["transition_verified"], ended["reconciliation_evidence"]),
+                         (job.STATUS_FAILED, False, violation))
+        failed = {**self.FIELDS, "status": job.STATUS_FAILED, "transition_verified": False}
+        self.assertNotIn("reconciliation_evidence", self.ended(second=failed, violation=violation))
+
+    def test_a_refused_run_without_a_gate_has_failed_with_the_cause(self) -> None:
+        ended = self.ended(run=generator_run.GeneratorRefused("generator_failed", "exit 2"))
+        self.assertEqual((ended["status"], ended["transition_verified"]), (job.STATUS_FAILED, False))
+        self.assertEqual((ended["reconciliation_evidence"]["reason"], ended["reconciliation_evidence"]["detail"]),
+                         ("generator_failed", "exit 2"))
+        self.assertEqual(ended["regeneration"], {"stage": "refused", "argument": "plan", "cause": "generator_failed",
+                                                 "detail": "exit 2"})
+
+    def test_the_fields_of_the_gate_do_not_verify_the_transition(self) -> None:
+        with mock.patch.object(job.target_state, "read"), \
+                mock.patch.object(job.target_state, "select_work_item", return_value=mock.Mock(base_commit="a" * 40)), \
+                mock.patch.object(job, "explain_gate_command", return_value="explain"), \
+                mock.patch.object(job, "_carry_gate_text", return_value="text"), \
+                mock.patch.object(job, "_human_gate_dict", return_value={}), \
+                mock.patch.object(job, "_protocol_gate_block", return_value=None), \
+                mock.patch.object(job.protocol_decision, "gate_for"):
+            ended = job._carry_gate_fields(self.FIELDS, self.RECORD, managed_repo=mock.Mock(root="/nowhere"),
+                                           decision=mock.Mock(observed_phase="PLAN_REVIEWED"))
+        self.assertEqual((ended["status"], ended["transition_verified"]), (job.STATUS_GATE_BLOCKED, False))
+
+    def test_a_refused_run_with_a_gate_ends_there(self) -> None:
+        gate = {"status": job.STATUS_GATE_BLOCKED, "transition_verified": False}
+        ended = self.ended(run=generator_run.GeneratorRefused("generator_failed", "exit 2"), gate=gate)
+        self.assertEqual((ended["status"], ended["transition_verified"]), (job.STATUS_GATE_BLOCKED, False))
+
+
 class RouteTest(unittest.TestCase):
     def test_the_apply_branch_is_keyed_on_the_roles_and_the_harness(self) -> None:
         def route(role: str, harness_name: str) -> routing.ResolvedRoute:

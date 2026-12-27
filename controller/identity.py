@@ -34,7 +34,7 @@ import stat
 import subprocess
 from pathlib import Path
 
-from controller import buildinfo, runtime, version
+from controller import buildinfo, host_programs, runtime, version
 from controller.errors import DirtyControllerSourceError, SourceSnapshotError
 
 #: The pathspec every snapshot is scoped to -- fixed on both the clean and
@@ -132,18 +132,14 @@ def _reset_for_tests() -> None:
 
 
 def _run_git(args: list[str], *, cwd: Path) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        ["git", "-C", str(cwd), *args], capture_output=True, text=True, check=False
-    )
+    return host_programs.run_git(cwd, args, text=True)
 
 
 def _run_git_binary(args: list[str], *, cwd: Path) -> subprocess.CompletedProcess:
     """Like ``_run_git``, but captures stdout as raw bytes -- required for
     ``git archive``, whose stdout is a binary tar stream that
     ``text=True``'s UTF-8 decoding would risk corrupting."""
-    return subprocess.run(
-        ["git", "-C", str(cwd), *args], capture_output=True, text=False, check=False
-    )
+    return host_programs.run_git(cwd, args)
 
 
 def _now() -> str:
@@ -444,6 +440,7 @@ def _extract_clean(origin: Path, dest: Path) -> None:
         )
     tar = subprocess.run(
         ["tar", "-x", "-C", str(dest)], input=archive.stdout, capture_output=True, check=False,
+        **host_programs.start_options("tar", origin),
     )
     if tar.returncode != 0:
         raise SourceSnapshotError(

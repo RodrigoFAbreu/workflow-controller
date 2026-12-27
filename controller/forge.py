@@ -32,13 +32,13 @@ import dataclasses
 import json
 import os
 import re
-import shutil
 import subprocess
 import tempfile
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, Protocol
 
+from . import host_programs
 from .errors import ForgeError, ForgeKindUnregisteredError, ForgeUndecidableError
 from .gitrepo import Runner, subprocess_runner
 
@@ -223,24 +223,18 @@ def _world_writable(path: Path) -> bool:
 
 def vet_gh(gh: str, repo_root: Path) -> None:
     """Refuse a ``gh`` the Workflow's own resolver (``workflow_forge.resolve_gh``)
-    would refuse: the first ``gh`` on ``PATH``, symlinks resolved, may not lie
+    would refuse: the ``gh`` that is started, symlinks resolved, may not lie
     inside the repository, any of its worktrees, a temporary directory or a
     world-writable directory (nor be world-writable itself). Without this the
     reporter would run repository-controlled code and report what it printed
     as the pull request's state. Raises :class:`ForgeUndecidableError`."""
     argv = [gh, "pr", "list"]
-    found = shutil.which(gh)
+    found = host_programs.which(gh, repo_root)
     if found is None:
-        raise _undecidable("gh is not installed (not found on PATH)", argv)
+        raise _undecidable(f"gh is not installed (not found on PATH){host_programs.where_left_out(gh, repo_root)}",
+                           argv)
     resolved = Path(os.path.realpath(found))
-    roots = [Path(os.path.realpath(repo_root))]
-    try:
-        listing = subprocess.run(["git", "-C", str(repo_root), "worktree", "list", "--porcelain"],
-                                 capture_output=True, text=True, timeout=30, check=False).stdout
-    except (OSError, subprocess.TimeoutExpired):
-        listing = ""
-    roots += [Path(os.path.realpath(line[len("worktree "):])) for line in listing.splitlines()
-              if line.startswith("worktree ")]
+    roots = [Path(os.path.realpath(folder)) for folder in host_programs.folders(repo_root)]
     temp = {tempfile.gettempdir(), os.environ.get("TMPDIR") or "/tmp", "/tmp", "/var/tmp", "/dev/shm"}
     for label, where in (("the repository or a worktree", roots),
                          ("the temporary directory", [Path(os.path.realpath(t)) for t in temp if t])):
@@ -262,11 +256,15 @@ class GhForge:
     def __init__(self, repository: str, runner: Runner | None = None, *, gh: str = "gh",
                  vet_root: Path | None = None) -> None:
         self.repository = repository
-        self._runner = runner or subprocess_runner()
+        self._runner = runner or self._start
         self._gh = gh
         self.vet_root = vet_root
 
     # -- plumbing ----------------------------------------------------------
+
+    def _start(self, argv: Sequence[str]) -> subprocess.CompletedProcess:
+        """The real ``gh``, looked up as :func:`vet_gh` looks it up."""
+        return subprocess_runner(places=() if self.vet_root is None else (self.vet_root,))(argv)
 
     def _call(self, args: Sequence[str], *, repo_flag: bool = True) -> tuple[list[str], subprocess.CompletedProcess]:
         argv = [self._gh, *args, *(["--repo", self.repository] if repo_flag else [])]

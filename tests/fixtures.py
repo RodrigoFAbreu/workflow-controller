@@ -18,6 +18,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -1839,7 +1840,10 @@ def fake_gh_env(tmp: Path, *, origin: Path, repository: str = FAKE_GH_REPOSITORY
     bin_dir.mkdir(parents=True, exist_ok=True)
     shim = bin_dir / "gh"
     if not shim.exists():
-        shim.symlink_to(FAKE_GH)
+        # A file of its own, not a link: a program is looked up outside the repository, and links count.
+        shim.write_text(f"#!/bin/sh\nexec {shlex.quote(sys.executable)} {shlex.quote(str(FAKE_GH))} \"$@\"\n",
+                        encoding="utf-8")
+        shim.chmod(0o755)
     state = home / "state.json"
     if not state.exists():
         fake_gh.write_state(state, fake_gh.initial_state(repository))

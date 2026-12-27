@@ -33,6 +33,7 @@ import tempfile
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
+from . import host_programs, programs
 from .errors import GitOperationError
 
 Runner = Callable[[Sequence[str]], subprocess.CompletedProcess]
@@ -52,20 +53,22 @@ def timeout_seconds() -> float:
     return DEFAULT_TIMEOUT_SECONDS if process_timeout_seconds is None else process_timeout_seconds
 
 
-def subprocess_runner(env: dict[str, str] | None = None, *,
+def subprocess_runner(env: dict[str, str] | None = None, *, places: Sequence[str | os.PathLike] = (),
                       timeout: float | None = None) -> Runner:
     """A runner executing ``argv`` for real, with stdin closed, bytes output,
     ``LC_ALL=C`` (so stderr fragments are stable) and no credential or
-    terminal prompt. ``env`` replaces ``os.environ`` as the base.
+    terminal prompt. The program is looked up outside the repository (:mod:`controller.host_programs`), and a Git
+    command that only reads runs nothing that the repository names. ``env`` replaces the environment of this
+    process, which is read when the runner runs. ``places`` are folders of the repository for a command that names
+    none, as one of ``gh`` does. A call may give the bytes that the command reads as ``given``.
     ``timeout`` ``None`` is :func:`timeout_seconds`, read when the runner
     runs, so a runner built at import applies the value set later."""
-    base = dict(os.environ if env is None else env)
-    base.update({"LC_ALL": "C", "GIT_TERMINAL_PROMPT": "0", "GH_PROMPT_DISABLED": "1"})
-
-    def run(argv: Sequence[str]) -> subprocess.CompletedProcess:
-        return subprocess.run(list(argv), capture_output=True, stdin=subprocess.DEVNULL,
-                              check=False, env=base,
-                              timeout=timeout_seconds() if timeout is None else timeout)
+    def run(argv: Sequence[str], *, given: bytes | None = None) -> subprocess.CompletedProcess:
+        options = host_programs.start_options(argv[0], *places, *host_programs.named_folders(argv), env=env)
+        options["env"].update({"LC_ALL": "C", "GIT_TERMINAL_PROMPT": "0", "GH_PROMPT_DISABLED": "1"})
+        options.update({"stdin": subprocess.DEVNULL} if given is None else {"input": given})
+        return subprocess.run(host_programs.with_read_options(argv), capture_output=True, check=False,
+                              timeout=timeout_seconds() if timeout is None else timeout, **options)
 
     return run
 
@@ -95,7 +98,7 @@ QUIET_READ_OPTIONS = ("-c", "core.fsmonitor=false")
 
 def _quiet_runner() -> Runner:
     """The default runner with ``GIT_OPTIONAL_LOCKS=0`` (no opportunistic index refresh)."""
-    return subprocess_runner({**os.environ, "GIT_OPTIONAL_LOCKS": "0"})
+    return subprocess_runner({**programs.kept_environment(), "GIT_OPTIONAL_LOCKS": "0"})
 
 
 def _run(repo_root: Path, args: Sequence[str], runner: Runner | None, *,
@@ -658,8 +661,9 @@ def parse_trailers(paragraph: str) -> str:
                     "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CEILING_DIRECTORIES": str(Path(scratch).parent)})
         argv = ["git", "interpret-trailers", "--parse"]
         try:
-            result = subprocess.run(argv, cwd=scratch, env=env, input=("\n" + paragraph + "\n").encode("utf-8"),
-                                    capture_output=True, check=False, timeout=timeout_seconds())
+            result = subprocess.run(argv, cwd=scratch, input=("\n" + paragraph + "\n").encode("utf-8"),
+                                    capture_output=True, check=False, timeout=timeout_seconds(),
+                                    **host_programs.start_options("git", env=env))
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise _failure(f"git interpret-trailers could not run: {exc}", argv) from None
     if result.returncode != 0:
@@ -923,7 +927,7 @@ def diff_name_status(repo_root: Path, base: str, tip: str | None = None, *,
 def clone_refs(repo_root: Path, *, runner: Runner | None = None) -> list[str]:
     """Every ref of ``repo_root`` (``for-each-ref``), full names, sorted."""
     out = _git(repo_root, [*NO_COMMIT_GRAPH, "for-each-ref", "--format=%(refname)"], runner, quiet=True)
-    return sorted(line for line in out.splitlines() if line)
+    return sorted(line for line in out.split("\n") if line)
 
 
 def head_symref(repo_root: Path, *, runner: Runner | None = None) -> str | None:
@@ -999,34 +1003,6 @@ def diff_raw(repo_root: Path, base: str, tip: str, *, runner: Runner | None = No
         changes.append((meta[0], meta[1], meta[4][:1], fields[i + 1]))
         i += 2
     return changes
-
-
-_FILTER_KEY = re.compile(r"^filter\.(?P<name>.+)\.(?P<variable>[^.]+)$")
-
-def filter_disabling_config(repo_root: Path, *, runner: Runner | None = None) -> tuple[str, ...]:
-    """The ``-c`` options that switch off every filter driver the configuration ``repo_root`` is read in names
-    (``workflow-controller-h4f``, D6b): each driver's ``process``, ``clean`` and ``smudge`` set empty, which Git reads
-    as no filter, and ``required`` false, so a status of a tree whose stat data is racy runs no program of the tree's
-    configuration. One read, ``git config --includes --name-only --list -z``, in the combined context ``git status``
-    itself uses: ``.git/config``, ``config.worktree`` (``extensions.worktreeConfig``) and what they include
-    (``workflow-controller-cx2``, D1). The read also names system, global and ``GIT_CONFIG_PARAMETERS`` drivers whenever
-    the caller's environment lets Git see them; ``codex_worker_landing.unfinished_work`` runs it in the scrubbed
-    environment of ``review._git_env`` (no system file, ``HOME`` the job base), which excludes the first two
-    (``CX2-I-L3-O01``). Separate per-scope reads cannot resolve an ``includeIf "hasconfig:remote.*.url:"``
-    condition that another scope satisfies (``CX2-E-I01``), and a missing ``config.worktree`` or a linked worktree
-    without the extension is simply no worktree scope there, so no refusal needs tolerating. Any failure raises. The
-    names are the clone's, so every one is passed as an argument, never through a shell."""
-    names: set[str] = set()
-    out = _git(repo_root, ["config", "--includes", "--name-only", "--list", "-z"], runner, quiet=True)
-    for key in out.split("\0"):
-        found = _FILTER_KEY.match(key)
-        if found:
-            names.add(found.group("name"))
-    options: list[str] = []
-    for name in sorted(names):
-        for variable, value in (("process", ""), ("clean", ""), ("smudge", ""), ("required", "false")):
-            options.extend(("-c", f"filter.{name}.{variable}={value}"))
-    return tuple(options)
 
 
 def status_counts(repo_root: Path, *, config: Sequence[str] = (), runner: Runner | None = None) -> tuple[int, int]:

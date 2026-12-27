@@ -12,7 +12,6 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import os
-import shutil
 import socket
 import stat
 import subprocess
@@ -22,7 +21,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
-from . import codex_build, codex_sandbox as cs, functional_review as fr, review, runtime
+from . import codex_build, codex_sandbox as cs, functional_review as fr, host_programs, review, runtime
 from .errors import ControllerError, ReviewLaunchRefusedError
 
 PROBES = ("sandbox", "exec")
@@ -143,8 +142,8 @@ def _git(args: Sequence[str], cwd: Path, stdin: bytes | None = None) -> None:
            "GIT_CONFIG_SYSTEM": "/dev/null", "GIT_TERMINAL_PROMPT": "0", "GIT_AUTHOR_NAME": "verify",
            "GIT_AUTHOR_EMAIL": "verify@example.invalid", "GIT_COMMITTER_NAME": "verify",
            "GIT_COMMITTER_EMAIL": "verify@example.invalid"}
-    subprocess.run(["git", *args], cwd=cwd, env=env, check=True, capture_output=True, timeout=60,
-                   input=stdin)
+    subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, timeout=60, input=stdin,
+                   **host_programs.start_options("git", env=env))
 
 
 #: One commit holding ``src.txt``, in ``git fast-import``'s stream form: the clone gets its history without a commit.
@@ -368,7 +367,7 @@ def _run_probe(name: str, job: _Job, listeners: _Listeners, run: Callable[..., A
 
 def verify_build(binary: str | os.PathLike, *, runtime_root: Path, operator_home: Path,
                  run: Callable[..., Any] = review.run_bounded, probes: Sequence[str] | None = None,
-                 which: Callable[[str], str | None] = shutil.which,
+                 which: Callable[[str], str | None] = host_programs.which,
                  report: Callable[[str], None] = lambda message: None) -> Verification:
     """Run the probes of D4 against ``binary`` (the launcher path a launch would run, a symlink kept) and return the
     verification, or raise :class:`BuildNotVerified` naming the probe that failed. Records nothing. ``run`` launches

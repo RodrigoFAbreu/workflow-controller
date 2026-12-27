@@ -97,13 +97,14 @@ from __future__ import annotations
 import dataclasses
 import json
 import re
+import os
 import subprocess
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 from controller import decision as _decision
-from controller import workflow_contract
+from controller import host_programs, workflow_contract
 from controller.decision import Action, Decision, HumanGate
 from controller.workflow_contract import BoundContract
 
@@ -567,8 +568,7 @@ def evaluate_apply_plan_review_admissibility(
 
 
 def _run_git(root: Path, args: list[str]) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True,
-                           check=False)
+    return host_programs.run_git(root, args, text=True)
 
 
 def _current_head(root: Path) -> str | None:
@@ -641,10 +641,7 @@ def functional_review_findings_consumed(root: Path, work_item_id: str, bound: Bo
         recorded = marker_path.read_text().strip()
     except OSError:
         return False
-    result = subprocess.run(
-        ["git", "hash-object", "--", str(findings_path)], cwd=root, capture_output=True,
-        text=True, check=False,
-    )
+    result = _run_git(root, ["hash-object", "--", os.path.abspath(findings_path)])
     if result.returncode != 0:
         return False
     return bool(recorded) and recorded == result.stdout.strip()
@@ -965,10 +962,7 @@ def commit_trailers(root: Path, commit: str) -> dict[str, str] | None:
     body = _run_git(root, ["log", "-1", "--format=%B", commit])
     if body.returncode != 0:
         return None
-    parsed = subprocess.run(
-        ["git", "-C", str(root), "interpret-trailers", "--parse"],
-        input=body.stdout, capture_output=True, text=True, check=False,
-    )
+    parsed = host_programs.run_git(root, ["interpret-trailers", "--parse"], input=body.stdout, text=True)
     if parsed.returncode != 0:
         return None
     trailers: dict[str, str] = {}

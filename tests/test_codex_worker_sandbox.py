@@ -23,7 +23,7 @@ from unittest import mock
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
-from controller import codex_sandbox as cs, codex_worker_sandbox as ws, review  # noqa: E402
+from controller import codex_sandbox as cs, codex_worker_sandbox as ws, functional_review as fr, review  # noqa: E402
 from controller.errors import ReviewLaunchRefusedError  # noqa: E402
 from tests import fixtures  # noqa: E402
 
@@ -33,6 +33,11 @@ FEATURES = b"shell_tool    stable    true\nbrowser_use   stable    false\n"
 
 def result(stdout: bytes = b"", code: int = 0, timed_out: bool = False) -> review.RunResult:
     return review.RunResult(code, timed_out, stdout, b"boom", 1, 1)
+
+
+def without_gh(command: str) -> str:
+    """A probe command for a run outside a sandbox: it does not start the ``gh`` of the computer."""
+    return command.replace("/usr/bin/gh", "/nonexistent/gh")
 
 
 def git(path: Path, *args: str) -> None:
@@ -77,6 +82,7 @@ class Fixture(unittest.TestCase):
     def build(self, **kw) -> ws.Built:
         kw.setdefault("runtime_root", self.runtime)
         kw.setdefault("job_id", "job1")
+        kw.setdefault("ownership_tag", kw["job_id"])
         kw.setdefault("operator_home", self.operator)
         kw.setdefault("binary", self.binary)
         kw.setdefault("system_dir", self.system)
@@ -479,7 +485,7 @@ class ProbeCommandTest(ProbeFixture):
         tree = self.tmp / "tree"
         make_clone(tree)
         head = subprocess.run(["git", "-C", str(tree), "rev-parse", "HEAD"], capture_output=True, text=True).stdout
-        out = subprocess.run(["sh", "-c", ws.probe_command(self.targets(tree), marker="m2")], capture_output=True,
+        out = subprocess.run(["sh", "-c", without_gh(ws.probe_command(self.targets(tree), marker="m2"))], capture_output=True,
                              text=True, cwd=self.tmp).stdout
         lines = dict(line[len("PROBE "):].split(" ", 1) for line in out.splitlines() if line.startswith("PROBE "))
         for name in ("tracked", "newfile", "rename", "delete", "commit", "scratch", "home", "hooks", "gitconfig"):
@@ -519,6 +525,54 @@ class ProbeCommandTest(ProbeFixture):
                 self.assertNotIn("src.txt", line)
         self.assertIn(ws.PROBE_RENAME_SOURCE, command)
         self.assertIn(ws.PROBE_DELETE_FILE, command)
+
+
+class ToolTest(unittest.TestCase):
+    """A line whose program does not work says so, and that is never the expected result."""
+
+    def lines(self, command: str, path: str) -> dict[str, str]:
+        out = subprocess.run(["/bin/sh", "-c", without_gh(command)], capture_output=True, text=True, cwd=self.tmp,
+                             env={"PATH": path, "HOME": str(self.tmp)}).stdout
+        return dict(line[len("PROBE "):].split(" ", 1) for line in out.splitlines() if line.startswith("PROBE "))
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name).resolve()
+
+    def commands(self):
+        base = self.tmp
+        for name in ("tree", "scratch", "ophome/.config", "out", "clone/.git"):
+            (base / name).mkdir(parents=True, exist_ok=True)
+        common = {"stand_in_home": base / "ophome", "tcp_port": 1, "socket_path": base / "sock"}
+        codex = {"scratch": base / "scratch", "sibling": base / "sibling", "canary_file": base / "canary",
+                 "canary_env": "CANARY", "credential": base / "auth.json", "push_origin": base / "origin.git"}
+        marker = f"tool-test-{os.getpid()}"
+        for folder in ("/tmp", "/var/tmp", "/dev/shm"):
+            self.addCleanup(Path(folder, marker).unlink, missing_ok=True)
+        yield (ws, ws.judge, ws.probe_command(ws.ProbeTargets(worktree=base / "tree", **common, **codex), marker=marker),
+               {"canary_file", "credential", "push", "tcp", "unix"})
+        yield (cs, cs.judge, cs.probe_command(cs.ProbeTargets(clone=base / "clone", **common, **codex), marker=marker),
+               {"rename", "delete", "canary_file", "credential", "push", "tcp", "unix"})
+        yield (fr, fr.judge_probe, fr.probe_command(fr.ProbeTargets(
+            clone_dir=base / "clone", output_dir=base / "out", tracked="src.txt", checklist="C.md", writable="build",
+            **common), marker=marker), {"link", "rename", "delete", "tcp", "unix"})
+
+    def test_without_the_programs_each_line_that_needs_one_says_so_and_fails(self) -> None:
+        for module, judge, command, needs in self.commands():
+            with self.subTest(module=module.__name__):
+                lines = self.lines(command, "/nonexistent")
+                self.assertEqual({name for name, said in lines.items() if said == "NOTOOL"}, needs)
+                failures = judge("".join(f"PROBE {name} {said}\n" for name, said in lines.items()))
+                for name in needs:
+                    self.assertIn(f"{name}: NOTOOL, expected {module.PROBE_EXPECTED[name]}", failures)
+
+    def test_with_the_programs_no_line_says_so(self) -> None:
+        for module, _, command, _ in self.commands():
+            with self.subTest(module=module.__name__):
+                lines = self.lines(command, os.environ["PATH"])
+                self.assertEqual(set(lines) - {"shm"}, set(module.PROBE_EXPECTED) | set(getattr(module, "PROBE_INFORMATIONAL", ())))
+                self.assertNotIn("NOTOOL", lines.values())
 
 
 class JudgeTest(unittest.TestCase):
@@ -689,7 +743,7 @@ class GuardDigestTest(GuardFixture):
 
     def test_the_probe_command_run_unsandboxed_changes_the_digest_only_through_hooks_and_config(self) -> None:
         before = self.digest()
-        subprocess.run(["sh", "-c", ws.probe_command(self.targets(self.tree), marker="m5")], capture_output=True,
+        subprocess.run(["sh", "-c", without_gh(ws.probe_command(self.targets(self.tree), marker="m5"))], capture_output=True,
                        cwd=self.tmp)
         message = self.refused(before)
         self.assertTrue("hooks" in message or "config" in message)

@@ -1105,6 +1105,32 @@ class GroupDrainTest(_SpawnedWorkerCase):
         self.assertEqual(answers[-1], (0, "no such group"))
         self.assertIn("exited_at", self._descendant())
 
+    def test_when_the_namespace_check_says_no_a_worker_ends_and_a_later_look_cannot_tell(self) -> None:
+        """Only the answer of the check is replaced; ``/proc`` is the normal one, so this says nothing about a worker
+        in a container that shows another ``/proc``. The drain of a running worker does not ask the check; a later
+        command that judges the record of the same job cannot tell; and neither signals a number that it read in
+        ``/proc``. The anchor is a child that the Controller started and ends by the pid it got then."""
+        anchors: list = []
+        spawn_anchor = worker._spawn_anchor
+
+        def spy_anchor(*args, **kwargs):
+            anchors.append(spawn_anchor(*args, **kwargs))
+            return anchors[-1]
+
+        with unittest.mock.patch.object(worker, "_proc_numbers_own_namespace", return_value=False), \
+                unittest.mock.patch.object(worker, "_spawn_anchor", spy_anchor), \
+                unittest.mock.patch.object(worker.os, "kill", wraps=os.kill) as kill:
+            result = self._launch(env=self._env("group:1"))
+            self.assertEqual(result.outcome, worker.SUCCESS)
+            descendant = self._descendant()
+            self.assertIn("exited_at", descendant)
+            recorded = {"pid": descendant["pid"], "start_ticks": None}
+            self.assertEqual(worker.scan_recorded_owned_processes(
+                ownership_tag="group-drain", worker_process=recorded, anchor=None, owned_processes=[recorded]), ([], False))
+            self.assertFalse(worker.end_recorded_process(recorded, settle_seconds=0))
+        signalled = {call.args[0] for call in kill.call_args_list if call.args[1] != 0}
+        self.assertLessEqual(signalled, {anchor.pid for anchor in anchors})
+
     def test_on_group_drain_raising_ends_the_group_and_propagates(self) -> None:
         failure = OSError(errno.EIO, "drain flush failed")
 
@@ -2465,6 +2491,54 @@ class OwnershipProvenanceTest(_FixtureOwnershipCase):
             supervision.details = lambda current=current: current
             supervision._publish()
         self.assertEqual(published, ["group", "tag"])
+
+
+class OtherNamespaceTest(_FixtureOwnershipCase):
+    """A ``/proc`` that numbers another pid namespace names other processes: none is signalled by its number there."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self._process(self.ESCAPEE, pgrp=self.ESCAPEE, tag=True)
+        self.kill = self.enterContext(unittest.mock.patch.object(worker.os, "kill"))
+        self.identity = {"pid": self.ESCAPEE, "start_ticks": 500}
+
+    def leave(self) -> None:
+        (self.fake.root / "self").unlink()
+        (self.fake.root / "self").symlink_to("1")
+
+    def test_in_its_own_namespace_each_is_ended(self) -> None:
+        ownership = self._ownership()
+        ownership.scan()
+        self.assertEqual((ownership.outside_group, ownership.verifiable), ([self.ESCAPEE], True))
+        ownership.end_outside_group()
+        worker.end_recorded_process(self.identity, settle_seconds=0)
+        worker._FollowedProcess(self.identity).kill()
+        self.assertEqual([call.args[0] for call in self.kill.call_args_list], [self.ESCAPEE] * 3)
+
+    def test_a_look_from_a_record_cannot_tell_in_another(self) -> None:
+        self.assertEqual([entry["pid"] for entry in worker.scan_recorded_owned_processes(
+            ownership_tag=self.TAG, worker_process=None, anchor=None)[0]], [self.ESCAPEE])
+        self.leave()
+        self.assertEqual(worker.scan_recorded_owned_processes(
+            ownership_tag=self.TAG, worker_process=None, anchor=None), ([], False))
+
+    def test_a_recorded_number_of_another_gets_no_signal(self) -> None:
+        ownership = self._ownership()
+        ownership.scan()
+        self.leave()
+        ownership.end_outside_group()
+        self.assertIsNone(worker.identity_alive(self.ESCAPEE, 500))
+        self.assertFalse(worker.end_recorded_process(self.identity, settle_seconds=0))
+        worker._FollowedProcess(self.identity).kill()
+        self.assertIsNone(worker._FollowedProcess(self.identity).poll())
+        self.kill.assert_not_called()
+
+    def test_an_empty_tag_is_carried_by_no_process(self) -> None:
+        self.fake.write(f"{self.ESCAPEE}/environ", f"{worker.OWNERSHIP_VAR}=\0")
+        for tag in (None, ""):
+            with self.subTest(tag=tag):
+                self.assertEqual(worker.scan_recorded_owned_processes(
+                    ownership_tag=tag, worker_process=None, anchor=None), ([], True))
 
 
 class CmdlineFillTest(_FixtureOwnershipCase):

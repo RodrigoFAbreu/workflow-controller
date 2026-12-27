@@ -992,6 +992,18 @@ class OutcomesFailureTest(_TesterCase):
         self.assertIn("ended at the timeout", life.evidence()["flow-2"]["summary"]["text"])
         self.assertEqual(life.row(), "38i")
 
+    def test_a_tester_that_ends_with_an_error_after_valid_results_records_nothing(self) -> None:
+        life = self.life()
+        life.plan = [("flow-1", "passed", None)]
+        life.outcome, life.extra = "failed", {"detail": "exit 1"}
+        record = life.step()
+        self.assertEqual((record["status"], record["functional"]["outcome"]),
+                         (job.STATUS_FAILED, functional_review.OUTCOME_ERROR))
+        self.assertEqual((record["reconciliation_evidence"]["code"], record["reconciliation_evidence"]["message"]),
+                         (job.FUNCTIONAL_FAILED_CODE, "exit 1"))
+        self.assertEqual(life.evidence(), {})
+        self.assertEqual(life.row(), "38e")  # the same test is next again
+
     def test_a_mixed_run_writes_findings_for_the_defect_flows_only(self) -> None:
         life = self.life(flows=3)
         life.plan = [("flow-1", "failed", "defect"), ("flow-2", "failed", "environment"), ("flow-3", "passed", None)]

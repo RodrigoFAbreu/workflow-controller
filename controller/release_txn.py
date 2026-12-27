@@ -28,7 +28,6 @@ from __future__ import annotations
 
 import dataclasses
 import hashlib
-import os
 import re
 import subprocess
 import tempfile
@@ -36,7 +35,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path, PurePosixPath
 
-from . import conventional_commit, gitrepo, release_notes, repo_policy, runtime
+from . import conventional_commit, gitrepo, host_programs, release_notes, repo_policy, runtime
 from .errors import (
     GitOperationError, InvalidRepositoryPolicyError, InvalidTitleError, ReleaseTransactionError,
 )
@@ -93,8 +92,8 @@ CommandRunner = Callable[[Sequence[str], Mapping[str, str], Path], subprocess.Co
 
 def run_command(argv: Sequence[str], env: Mapping[str, str], cwd: Path) -> subprocess.CompletedProcess:
     """Run a policy command without a shell, in ``cwd``, with ``env`` over
-    ``os.environ`` and stdin closed."""
-    return subprocess.run(list(argv), cwd=cwd, env={**os.environ, **env}, capture_output=True,
+    the environment of this process (:func:`host_programs.policy_environment`) and stdin closed."""
+    return subprocess.run(list(argv), cwd=cwd, env=host_programs.policy_environment(env), capture_output=True,
                           stdin=subprocess.DEVNULL, check=False, timeout=command_timeout_seconds())
 
 

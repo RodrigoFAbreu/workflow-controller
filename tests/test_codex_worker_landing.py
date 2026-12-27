@@ -191,19 +191,22 @@ class CheckRefusalTest(Fixture):
         self.refuses("clone_git_changed")
 
     def test_extra_refs_for_a_tag_a_branch_and_a_stash(self) -> None:
-        for kind in ("tag", "branch", "stash"):
+        for kind in ("tag", "branch", "a name with a line separator", "stash"):
             with self.subTest(kind=kind):
                 self.setUp()
                 self.commit()
                 if kind == "tag":
                     git(self.clone, "tag", "v1")
+                elif kind == "a name with a line separator":
+                    git(self.clone, "branch", f"{BRANCH}\u2028refs/heads/{BRANCH}")
                 elif kind == "branch":
                     git(self.clone, "branch", "other")
                 else:
                     (self.clone / "src.txt").write_text("changed\n")
                     git(self.clone, "stash", "-q")
                 result = self.refuses("extra_refs")
-                self.assertIn({"tag": "refs/tags/v1", "branch": "refs/heads/other", "stash": "refs/stash"}[kind],
+                self.assertIn({"tag": "refs/tags/v1", "branch": "refs/heads/other", "stash": "refs/stash",
+                               "a name with a line separator": "\\u2028refs/heads/"}[kind],
                               result.message)
 
     def test_extra_refs_for_a_head_that_is_not_the_branch(self) -> None:

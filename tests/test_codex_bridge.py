@@ -53,6 +53,12 @@ class LayoutTest(BridgeFixture):
         self.assertEqual(os.readlink(clone / "link"), "src")
         self.assertEqual((clone / "src" / "app.py").read_text(), "print('hello')\n")
 
+    def test_the_processes_of_a_test_carry_the_tag_of_their_job(self) -> None:
+        for job_id in ("job-of-one-test", "job-of-another-test"):
+            with self.subTest(job_id):
+                environment = self.bridge(job_id=job_id, inherited={}).built.environment
+                self.assertEqual(environment["WORKFLOW_CONTROLLER_OWNERSHIP"], job_id)
+
     def test_the_scratch_origin_holds_the_branch_and_the_remote_points_at_it(self) -> None:
         bridge = self.bridge()
         self.assertEqual(git(bridge.clone, "remote", "get-url", "origin"), str(bridge.origin))

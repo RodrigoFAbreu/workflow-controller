@@ -13,6 +13,7 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import json
+import shutil
 import sys
 import unittest
 from pathlib import Path
@@ -590,9 +591,17 @@ class ReporterExecutableTest(unittest.TestCase):
             gh = self.fake_gh(root / "bin")
             gh.write_text(f"#!/bin/sh\ntouch {marker}\necho '[]'\n")
             context = milestone_branch.Context(repo_root=root, runtime_root=root)
-            with mock.patch.dict("os.environ", {"PATH": f"{root / 'bin'}:/usr/bin:/bin"}):
-                with self.assertRaises(ForgeUndecidableError):
+            other = root.parent / f"{root.name}-other"
+            self.addCleanup(shutil.rmtree, other, ignore_errors=True)
+            with mock.patch.dict("os.environ", {"PATH": str(root / "bin")}):
+                with self.assertRaises(ForgeUndecidableError) as caught:
                     context.forge("owner/repo").query_pull_requests(COMMIT)
+            self.assertIn(f"{gh} is not used", caught.exception.message)
+            # With another one behind it, that one is started. The rules for its place have tests of their own.
+            self.fake_gh(other).write_text("#!/bin/sh\necho other\n")
+            with mock.patch.dict("os.environ", {"PATH": f"{root / 'bin'}:{other}:/usr/bin:/bin"}), \
+                    mock.patch.object(forge_mod, "vet_gh"):
+                self.assertEqual(context.forge("owner/repo").query_pull_requests(COMMIT), "other\n")
             self.assertFalse(marker.exists())
 
 

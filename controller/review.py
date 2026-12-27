@@ -47,7 +47,7 @@ import urllib.parse
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 
-from . import claude_build, functional_review, gitrepo, harness as harness_registry, runtime, usage, usage_record, worker_stream
+from . import claude_build, functional_review, gitrepo, harness as harness_registry, host_programs, runtime, usage, usage_record, worker, worker_stream
 from .anchor import OWNERSHIP_VAR
 from .errors import ControllerError, ReviewLaunchRefusedError
 
@@ -589,7 +589,7 @@ def build_copy(worktree: Path, runtime_root: Path, job_id: str, strip: Sequence[
                   "-c", "core.hooksPath=/dev/null", "-c", "gc.auto=0", "-c", "maintenance.auto=false",
                   "commit", "-q", "--allow-empty", "-m", "review copy"]):
         result = subprocess.run(["git", "-C", str(tree), *args], capture_output=True, stdin=subprocess.DEVNULL,
-                                env=env, check=False)
+                                check=False, **host_programs.start_options("git", worktree, env=env))
         if result.returncode != 0:
             raise ReviewLaunchRefusedError("could not make the review copy's private repository", evidence={
                 "check": "copy", "value": result.stderr.decode("utf-8", "replace").strip()})
@@ -598,7 +598,7 @@ def build_copy(worktree: Path, runtime_root: Path, job_id: str, strip: Sequence[
 
 def _git_env(ceiling: Path) -> dict[str, str]:
     return {"PATH": SYSTEM_PATH, "HOME": str(ceiling), "LC_ALL": "C", "GIT_CEILING_DIRECTORIES": str(ceiling),
-            "GIT_CONFIG_NOSYSTEM": "1", "GIT_TERMINAL_PROMPT": "0"}
+            "GIT_CONFIG_NOSYSTEM": "1", "GIT_TERMINAL_PROMPT": "0", "GIT_NO_REPLACE_OBJECTS": "1"}
 
 
 def settle_job_dir(runtime_root: Path, job_id: str, *, keep_sessions: bool = True) -> None:
@@ -715,7 +715,7 @@ def interpreter_dir(binary: Path) -> Path | None:
 
 def resolve_binary(name: str) -> Path:
     """The path of ``reviewer.binary``: a path as given, or a name looked up on
-    the Controller's own ``PATH``. Refuses what cannot be resolved. The symlink is
+    the Controller's own ``PATH``, outside the target. Refuses what cannot be resolved. The symlink is
     deliberately **not** resolved (``env.txt``): its directory also holds the
     ``node`` the ``#!/usr/bin/env node`` launcher needs, and the resolved
     ``codex.js`` directory does not."""
@@ -723,8 +723,11 @@ def resolve_binary(name: str) -> Path:
     if candidate.is_absolute() or "/" in name:
         resolved = Path(os.path.abspath(candidate))  # lexical: the launcher symlink's directory is kept
     else:
-        resolved = next((Path(d) / name for d in os.environ.get("PATH", "").split(":")
-                         if d and (Path(d) / name).is_file()), candidate)
+        found = host_programs.which(name)
+        if found is None:
+            raise _refuse(f"the reviewer binary {name!r} cannot be resolved{host_programs.where_left_out(name)}",
+                          check="binary", entry=name)
+        resolved = Path(found)
     if not resolved.is_file() or not os.access(resolved, os.X_OK):
         raise _refuse(f"the reviewer binary {name!r} cannot be resolved", check="binary", entry=name)
     return resolved
@@ -1325,9 +1328,11 @@ def _kill_group(pgid: int) -> None:
 
 def _kill_owned(pgid: int, tag: str | None) -> None:
     """Kill the group, then every other process of this user whose environment
-    carries ``tag`` (the job's ownership tag, which a descendant inherits)."""
+    carries ``tag`` (the job's ownership tag, which a descendant inherits).
+    Without a ``/proc`` that numbers this pid namespace only the group is
+    killed: a number read there names another process here."""
     _kill_group(pgid)
-    if not tag:
+    if not tag or not worker._proc_numbers_own_namespace(Path("/proc")):
         return
     wanted = f"{OWNERSHIP_VAR}={tag}".encode()
     me = os.getpid()
@@ -2357,7 +2362,8 @@ def _local_origin_refs(repo_root: Path) -> str | None:
     Controller makes no network call). An unreadable path origin raises
     :class:`OSError`."""
     probe = subprocess.run(["git", "-C", str(repo_root), "--no-optional-locks", "config", "--get", "remote.origin.url"],
-                           capture_output=True, stdin=subprocess.DEVNULL, check=False, env=_git_env(repo_root))
+                           capture_output=True, stdin=subprocess.DEVNULL, check=False,
+                           **host_programs.start_options("git", repo_root, env=_git_env(repo_root)))
     url = probe.stdout.decode("utf-8", "replace").strip() if probe.returncode == 0 else ""
     if url.startswith("file://"):
         path = _file_url_path(url)
@@ -2367,7 +2373,8 @@ def _local_origin_refs(repo_root: Path) -> str | None:
         path = (repo_root / url).resolve() if not url.startswith("/") else Path(url)
     listing = subprocess.run(["git", "--no-optional-locks", "-C", str(path), "for-each-ref",
                               "--format=%(refname) %(objectname)"], capture_output=True, stdin=subprocess.DEVNULL,
-                             check=False, env=_git_env(path))
+                             check=False,
+                             **host_programs.start_options("git", repo_root, path, env=_git_env(path)))
     if listing.returncode != 0:
         raise OSError(f"the origin {path} cannot be read: {listing.stderr.decode('utf-8', 'replace').strip()[:200]}")
     return listing.stdout.decode("utf-8", "replace")

@@ -27,7 +27,7 @@ sys.path.insert(0, str(REPO_ROOT))
 
 from controller import codex_carry as carry, codex_worker_sandbox as ws, gitrepo, review_recorder  # noqa: E402
 from controller import codex_worker_tree as tree  # noqa: E402
-from tests import fixtures  # noqa: E402
+from tests import clone_programs, fixtures  # noqa: E402
 
 WID = "wi-1"
 STATE = "docs/ai-workflow/WORKFLOW_STATE.json"
@@ -619,6 +619,27 @@ class CarryOutTest(Case):
         self.refused("clone_git_changed", self.check, carry_set, block)
         hook.unlink()
         self.assertEqual(self.check(carry_set, block).writes, ())
+
+    def test_an_index_that_does_not_watch_a_path_is_refused(self) -> None:
+        carry_set, block, prepared = self.go_in()
+        tracked = git(prepared.path, "ls-files").stdout.split()[0]
+        for flag, back in (("--skip-worktree", "--no-skip-worktree"), ("--assume-unchanged", "--no-assume-unchanged")):
+            with self.subTest(flag=flag):
+                git(prepared.path, "update-index", flag, tracked)
+                refusal = self.refused("carry_index_changed", self.check, carry_set, block)
+                self.assertEqual((refusal.evidence["paths"], refusal.evidence["count"]), ([tracked], 1))
+                git(prepared.path, "update-index", back, tracked)
+        self.assertEqual(self.check(carry_set, block).writes, ())
+
+    def test_the_check_starts_no_program_that_the_clone_names(self) -> None:
+        for name, edit in clone_programs.PROGRAMS.items():
+            with self.subTest(program=name):
+                carry_set, block, prepared = self.go_in()
+                mark = self.tmp / f"ran-{len(list(self.tmp.iterdir()))}"
+                edit(prepared.path, mark)
+                self.refused("clone_git_changed", self.check, carry_set, block)
+                self.assertFalse(mark.exists())
+                carry.remove_carry(self.layout)
 
     def test_carry_index_changed(self) -> None:
         carry_set, block, prepared = self.go_in()

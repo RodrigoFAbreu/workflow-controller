@@ -19,7 +19,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from controller import milestone_branch, repo_policy  # noqa: E402
+from controller import milestone_branch, programs, repo_policy  # noqa: E402
 from controller.errors import ControllerError, InvalidRepositoryPolicyError  # noqa: E402
 from tests import fixtures  # noqa: E402
 
@@ -420,7 +420,9 @@ class CommittedTreeReaderTest(unittest.TestCase):
         with fixtures.git_call_spy() as calls:
             policy = repo_policy.read_committed_policy(self.root)
         self.assertEqual(policy.raw, fixtures.LEGACY_POLICY)
-        reads = [call[3:] for call in calls if call[1] == "-C" and call[3] in ("ls-tree", "cat-file")]
+        at = 1 + len(programs.GIT_READ_OPTIONS)
+        reads = [call[at + 2:] for call in calls if call[1:at] == list(programs.GIT_READ_OPTIONS)]
+        reads = [read for read in reads if read[0] in ("ls-tree", "cat-file")]
         # The spy sees each ``subprocess.run`` twice: the call and its ``Popen``.
         reads = [read for index, read in enumerate(reads) if index == 0 or read != reads[index - 1]]
         self.assertEqual(reads[0], ["ls-tree", "-z", "HEAD", "--", repo_policy.POLICY_PATH])

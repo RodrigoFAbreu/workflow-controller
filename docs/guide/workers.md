@@ -398,7 +398,14 @@ recorded in ADR 0004:
   would close this;
 - a tagged descendant that makes itself non-dumpable and has left the
   worker's process group is not owned by tag;
-- daemon recognition is by name.
+- daemon recognition is by name;
+- where `/proc` shows another pid namespace than the Controller's own (a
+  container started with the host's `/proc`), its numbers name other
+  processes. The Controller signals none of them; it ends only the process
+  group, so a process that left the group stays. A later command that
+  judges a recorded job (`resume`, `resume --abandon`) says that it cannot
+  tell. Such a container is not supported for running workers: a worker
+  that leaves a process in its group ends only at its time limit.
 
 ### How a usage limit is recognised
 

@@ -806,6 +806,30 @@ class ImplementerRecoveryTest(ImplementerKilledFixture):
         self.assertFalse(resumed["codex_worker"]["landing"]["clone_kept"])  # judged clean, the filter never run
         self.assertFalse((self.job_dir() / "tree").exists())
 
+    def test_a_clone_with_work_that_git_status_does_not_show_is_kept(self) -> None:
+        self.killed("after_merge")
+        clone = ws.WorkerLayout(self.runtime, self.job_id).worktree
+        git(clone, "update-index", "--skip-worktree", STATE)
+        (clone / STATE).write_text("changed\n")
+        resumed = self.resume()
+        block = resumed["codex_worker"]["landing"]
+        self.assertTrue(block["clone_kept"])
+        self.assertEqual(block["tree_left"], {"reason": "unseen_work", "path": str(clone), "refs": [], "unwatched": 1,
+                                              "changed": 0, "ignored": 0})
+        self.assertEqual((clone / STATE).read_text(), "changed\n")
+        self.assertEqual(resumed["reconciliation_evidence"]["clone"], str(clone))
+
+    def test_a_folder_that_a_tool_marked_does_not_keep_the_clone_and_is_named(self) -> None:
+        self.killed("after_merge")
+        clone = ws.WorkerLayout(self.runtime, self.job_id).worktree
+        (clone / "env").mkdir()
+        (clone / "env" / "pyvenv.cfg").write_text("home = /usr/bin\n")
+        (clone / "env" / ".gitignore").write_text("*\n")
+        block = self.resume()["codex_worker"]["landing"]
+        self.assertFalse(block["clone_kept"])
+        self.assertEqual(block["tool_folders"], ["env"])
+        self.assertFalse(clone.exists())
+
     def test_an_unreadable_clone_is_kept_as_unfinished_work_with_the_reason(self) -> None:
         self.killed("after_merge")
         clone = ws.WorkerLayout(self.runtime, self.job_id).worktree

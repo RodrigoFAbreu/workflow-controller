@@ -1,0 +1,91 @@
+{
+  "about": "Cases for programs.py. {top} is an empty folder made for the test. Folders are made first, then files, programs (a file that can be run) and links (name, target). A place without a leading / starts at {top}.",
+  "layout": {
+    "folders": [
+      "repo/.git/worktrees/one", "repo/.git/worktrees/gone", "repo/bin", "repo/deep/bin", "linked/bin", "linked-relative",
+      "outer/.git", "outer/inner/.git", "outer/inner/bin", "outer/bin", "outer/.git/modules/sub", "outer/sub/bin",
+      "home/.git/worktrees/away", "home/bin", "home/work/.git", "home/work/bin", "away/bin", "repo-other/bin",
+      "tools", "more", "plain", "odd/.git/worktrees/bad", "broken"
+    ],
+    "files": {
+      "repo/.git/worktrees/one/gitdir": "{top}/linked/.git\n",
+      "repo/.git/worktrees/one/commondir": "../..\n",
+      "repo/.git/worktrees/gone/gitdir": "{top}/removed/.git\n",
+      "linked/.git": "gitdir: {top}/repo/.git/worktrees/one\n",
+      "linked-relative/.git": "gitdir: ../repo/.git/worktrees/one\n",
+      "outer/sub/.git": "gitdir: ../.git/modules/sub\n",
+      "home/.git/worktrees/away/gitdir": "{top}/away/.git\n",
+      "home/.git/worktrees/away/commondir": "../..\n",
+      "away/.git": "gitdir: {top}/home/.git/worktrees/away\n",
+      "odd/.git/worktrees/bad/gitdir": "",
+      "broken/.git": "something else\n"
+    },
+    "programs": ["repo/bin/tool", "linked/bin/tool", "home/bin/tool", "home/work/bin/tool", "more/tool", "repo-other/bin/tool"],
+    "links": [["tools/tool", "../repo/bin/tool"], ["into-repo", "repo/bin"], ["also-repo", "repo"], ["loop", "loop"]]
+  },
+  "folders": [
+    {"name": "top folder", "place": "repo", "is": ["repo", "linked", "removed"]},
+    {"name": "folder below", "place": "repo/deep", "is": ["repo", "linked", "removed"]},
+    {"name": "by a link", "place": "also-repo/deep", "is": ["repo", "linked", "removed"]},
+    {"name": "folder that does not exist yet", "place": "repo/later/still", "is": ["repo", "linked", "removed"]},
+    {"name": "linked worktree", "place": "linked", "is": ["linked", "repo", "removed"]},
+    {"name": "linked worktree with a relative name", "place": "linked-relative", "is": ["linked-relative", "repo", "linked", "removed"]},
+    {"name": "repository in a repository", "place": "outer/inner", "is": ["outer/inner", "outer"]},
+    {"name": "submodule", "place": "outer/sub", "is": ["outer/sub", "outer"]},
+    {"name": "no repository", "place": "plain", "is": []},
+    {"name": "file of Git without a name", "place": "odd", "is": ["odd"]},
+    {"name": "file .git with another text", "place": "broken", "is": ["broken"]},
+    {"name": "top folder is the home folder", "place": "home", "home": "home", "is": ["away"]},
+    {"name": "folder below that home folder", "place": "home/bin", "home": "home", "is": ["away"]},
+    {"name": "repository below the home folder", "place": "home/work", "home": "home", "is": ["home/work", "away"]},
+    {"name": "home folder by a link", "place": "repo", "home": "also-repo", "is": ["linked", "removed"]},
+    {"name": "home folder above the repository", "place": "outer/inner", "home": ".", "is": ["outer/inner", "outer"]},
+    {"name": "home folder below the top folder", "place": "repo", "home": "repo/deep", "is": ["repo", "linked", "removed"]},
+    {"name": "worktree of a home repository", "place": "away", "home": "home", "is": ["away"]},
+    {"name": "another home folder", "place": "home", "home": "plain", "is": ["home", "away"]}
+  ],
+  "path": [
+    {"name": "missing", "place": "repo", "path": null, "is": null},
+    {"name": "nothing inside", "place": "repo", "path": "{top}/more:/usr/bin", "is": "{top}/more:/usr/bin"},
+    {"name": "order and repeats stay", "place": "repo", "path": "/usr/bin:{top}/more:/usr/bin", "is": "/usr/bin:{top}/more:/usr/bin"},
+    {"name": "folder of the repository", "place": "repo", "path": "{top}/repo/bin:{top}/more", "is": "{top}/more"},
+    {"name": "folder of a linked worktree", "place": "repo", "path": "{top}/linked/bin:{top}/more", "is": "{top}/more"},
+    {"name": "folder of the main checkout", "place": "linked", "path": "{top}/repo/bin:{top}/more", "is": "{top}/more"},
+    {"name": "folder of the outer repository", "place": "outer/inner", "path": "{top}/outer/bin:{top}/more", "is": "{top}/more"},
+    {"name": "folder that begins with the same letters", "place": "repo", "path": "{top}/repo-other/bin", "is": "{top}/repo-other/bin"},
+    {"name": "link to a folder of the repository", "place": "repo", "path": "{top}/into-repo:{top}/more", "is": "{top}/more"},
+    {"name": "two dots", "place": "repo", "path": "{top}/more/../repo/bin:{top}/more", "is": "{top}/more"},
+    {"name": "relative entries", "place": "repo", "path": "bin:./bin:../more:{top}/more", "is": "{top}/more"},
+    {"name": "relative entries without a repository", "place": "plain", "path": "bin:.:{top}/more", "is": "{top}/more"},
+    {"name": "empty entries", "place": "plain", "path": ":{top}/more::", "is": "{top}/more"},
+    {"name": "nothing left", "place": "repo", "path": "bin:{top}/repo/bin:", "is": "/nonexistent"},
+    {"name": "empty", "place": "plain", "path": "", "is": "/nonexistent"},
+    {"name": "home folder is the repository", "place": "home", "home": "home", "path": "{top}/home/bin", "is": "{top}/home/bin"},
+    {"name": "worktree of the repository in the home folder", "place": "home", "home": "home", "path": "{top}/away/bin:{top}/home/bin", "is": "{top}/home/bin"},
+    {"name": "repository below the home folder", "place": "home/work", "home": "home", "path": "{top}/home/work/bin:{top}/home/bin", "is": "{top}/home/bin"}
+  ],
+  "program": [
+    {"name": "found outside", "place": "repo", "path": "{top}/more", "is": "more/tool", "options": false},
+    {"name": "the next one", "place": "repo", "path": "{top}/repo/bin:{top}/more", "is": "more/tool", "options": false},
+    {"name": "link that leads into the repository", "place": "repo", "path": "{top}/tools:{top}/more", "is": "more/tool", "options": true},
+    {"name": "only such a link", "place": "repo", "path": "{top}/tools", "is": null, "options": true, "left_out": "{top}/tools/tool"},
+    {"name": "only one in the repository", "place": "repo", "path": "{top}/repo/bin", "is": null, "options": false, "left_out": "{top}/repo/bin/tool"},
+    {"name": "none at all", "place": "repo", "path": "{top}/plain", "is": null, "options": false},
+    {"name": "the same link for another repository", "place": "outer", "path": "{top}/tools:{top}/more", "is": "tools/tool", "options": false},
+    {"name": "home folder is the repository", "place": "home", "home": "home", "path": "{top}/home/bin:{top}/more", "is": "home/bin/tool", "options": false}
+  ],
+  "kept": [
+    "PATH", "HOME", "SSH_ASKPASS", "GITHUB_TOKEN", "GIT", "GIT_ASKPASS", "GIT_SSH", "GIT_SSH_COMMAND", "GIT_SSH_VARIANT",
+    "GIT_PROXY_COMMAND", "GIT_TERMINAL_PROMPT", "GIT_ALLOW_PROTOCOL", "GIT_PROTOCOL_FROM_USER", "GIT_ATTR_NOSYSTEM",
+    "GIT_CEILING_DIRECTORIES", "GIT_DISCOVERY_ACROSS_FILESYSTEM", "GIT_AUTHOR_DATE", "GIT_AUTHOR_NAME", "GIT_COMMITTER_EMAIL",
+    "GIT_HTTP_USER_AGENT", "GIT_SSL_CAINFO", "GIT_PROXY_SSL_CERT", "GIT_LFS_SKIP_SMUDGE", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM",
+    "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "GIT_CONFIG_PARAMETERS",
+    "GIT_NO_REPLACE_OBJECTS", "GIT_OPTIONAL_LOCKS"
+  ],
+  "not_kept": [
+    "GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_NAMESPACE", "GIT_REPLACE_REF_BASE", "GIT_GRAFT_FILE", "GIT_SHALLOW_FILE", "GIT_ATTR_SOURCE", "GIT_CONFIG",
+    "GIT_EXTERNAL_DIFF", "GIT_LITERAL_PATHSPECS", "GIT_EXEC_PATH", "GIT_TEMPLATE_DIR", "GIT_TRACE", "GIT_EDITOR",
+    "GIT_SEQUENCE_EDITOR", "GIT_PAGER", "GIT_TEST_FSMONITOR", "GIT_PREFIX", "GIT_ANYTHING_NEW"
+  ]
+}

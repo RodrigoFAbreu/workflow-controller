@@ -55,12 +55,11 @@ import dataclasses
 import json
 import os
 import re
-import shutil
 import subprocess
 from pathlib import Path
 from typing import Mapping
 
-from controller import protocol, workflow_contract
+from controller import host_programs, protocol, workflow_contract
 from controller.errors import (
     DriftedInstallationError,
     MalformedInstallationManifestError,
@@ -163,12 +162,14 @@ class ManagedRepository:
     drift: DriftedInstallationError | None = None
 
 
-def _run(args: list[str]) -> subprocess.CompletedProcess:
-    return subprocess.run(args, capture_output=True, text=True, check=False)
+def _run(args: list[str], root: Path) -> subprocess.CompletedProcess:
+    """The Workflow Manager; it may start Git itself."""
+    return subprocess.run(args, capture_output=True, text=True, check=False,
+                          **host_programs.start_options(args[0], root))
 
 
 def _resolve_repository_root(path: Path) -> Path:
-    result = _run(["git", "-C", str(path), "rev-parse", "--show-toplevel"])
+    result = host_programs.run_git(path, ["rev-parse", "--show-toplevel"], text=True)
     if result.returncode != 0:
         raise NotARepositoryError(
             f"{path} is not a Git repository (or none of its parents is): "
@@ -253,30 +254,33 @@ def _resolve_manager_bin(manager_bin: str | None) -> str:
     candidate first is final: a candidate that fails to resolve is a
     refusal, never a silent fall-through to the next source."""
     if manager_bin:
-        resolved = shutil.which(manager_bin)
+        resolved = host_programs.which(manager_bin)
         if resolved is None:
             raise WorkflowManagerUnavailableError(
-                f"--workflow-manager {manager_bin!r} does not resolve to an executable",
+                f"--workflow-manager {manager_bin!r} does not resolve to an executable"
+                + host_programs.where_left_out(manager_bin),
                 evidence={"source": "--workflow-manager", "requested": manager_bin},
             )
         return resolved
 
     env_value = os.environ.get(MANAGER_ENV)
     if env_value:
-        resolved = shutil.which(env_value)
+        resolved = host_programs.which(env_value)
         if resolved is None:
             raise WorkflowManagerUnavailableError(
-                f"{MANAGER_ENV}={env_value!r} does not resolve to an executable",
+                f"{MANAGER_ENV}={env_value!r} does not resolve to an executable"
+                + host_programs.where_left_out(env_value),
                 evidence={"source": MANAGER_ENV, "requested": env_value},
             )
         return resolved
 
-    resolved = shutil.which("workflow-manager")
+    resolved = host_programs.which("workflow-manager")
     if resolved is None:
         raise WorkflowManagerUnavailableError(
             "no workflow-manager executable found: not passed via --workflow-manager, not "
             f"set via {MANAGER_ENV}, and shutil.which('workflow-manager') found nothing -- "
-            "absence is never treated as a clean installation",
+            "absence is never treated as a clean installation"
+            + host_programs.where_left_out("workflow-manager"),
             evidence={"source": "PATH", "env_var": MANAGER_ENV},
         )
     return resolved
@@ -284,7 +288,7 @@ def _resolve_manager_bin(manager_bin: str | None) -> str:
 
 def _run_manager(manager_bin: str, subcommand: str, root: Path) -> dict:
     try:
-        result = _run([manager_bin, subcommand, str(root)])
+        result = _run([manager_bin, subcommand, str(root)], root)
     except OSError as exc:
         raise WorkflowManagerUnavailableError(
             f"{manager_bin} {subcommand} {root} could not be run: {exc}",

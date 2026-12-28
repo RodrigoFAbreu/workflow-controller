@@ -340,8 +340,8 @@ The script set is every `scripts/<name>.py` the installation record's
 `managed` map lists (a `*_test.py` excepted), plus the exact name
 `scripts/workflow` (Workflow's native executable) when the map lists it, and
 its digests are derived afresh for every call; a file in `scripts/` that the
-map does not list is never copied. The executable's digest must equal the
-record's, it is copied with mode `0700`, and the launcher reaches it through
+map does not list is never copied. Every script's digest must equal the
+record's, or nothing runs. The executable is copied with mode `0700`, and the launcher reaches it through
 `WORKFLOW_PRIVATE_EXECUTABLE` (an inherited value is removed). The private
 directory must not be on a `noexec` mount: point `TMPDIR` at an executable
 filesystem (see [troubleshooting](troubleshooting.md#workflow_protocol_failed-and-workflow_protocol_unsupported)). Every answer is validated against the protocol schema the
@@ -386,7 +386,10 @@ becomes the next action, as `workflow_unknown_action`.
 `/satisfy-gate`; the Controller reads no `GATE_POLICY.json` and checks no
 requirement itself. When every requirement is met the phase moves, and the
 job sends `approval_recorded` (and `milestone_accepted` at acceptance)
-only because the phase moved. When a requirement is unmet nothing is written
+only because the phase moved. `milestone_accepted` is sent when the
+completed state is committed: a job that leaves it uncommitted sends no such
+notice, and a `resume` within 30 minutes of the job sends it once the commit
+is there. When a requirement is unmet nothing is written
 and the phase is unchanged: the step ends with no progress and sends only
 `step_done`, `explain` shows the unmet requirement from the worker's report,
 and the loop guard (`no_progress_repeated`) lets two such steps run and blocks
@@ -550,8 +553,8 @@ Workflow answers them first and the Controller launches `/prepare-functional-rev
 The outcomes: `recorded` (every flow passed; the next decision is the Workflow's, normally
 acceptance), `findings` (a `defect` flow failed: the Controller writes the findings file at the path
 the Workflow names, under a header that names the tested head, checklist and run, so a retest with the
-identical failure text is not skipped as already applied; the next decision is row 38 and the
-`/apply-functional-review` worker, then a new technical approval and a fresh tester run at the new
+identical failure text is not skipped as already applied. The file is written before the results are
+recorded; the next decision is row 38 and the `/apply-functional-review` worker, then a new technical approval and a fresh tester run at the new
 head), `environment_limited` (every failed flow is `environment`: the results are recorded, no
 findings are written and the applier is not started) and `unchanged` (the Controller already tested
 this head and recorded every flow, yet the Workflow still needs evidence, for example a policy's
@@ -749,7 +752,9 @@ naming the field and the value.
 **Before a launch.** A decision is checked again against the Workflow
 before the job is recorded and once more immediately before the worker
 starts (`next-action --expect-state-identity`; for `plan.start`, the same
-answer and the same work items). A stale answer is discarded and the step
+answer and the same work items). After each check the managed scripts are
+read once more; one that changed meanwhile ends the step with
+`WORKFLOW_RELEASE_CHANGED` and no worker starts. A stale answer is discarded and the step
 decides again, at most three times; then it stops at the
 `decision_unstable` gate. A decision found stale immediately before the
 spawn leaves a `FAILED` job with `reconciliation_evidence.code`

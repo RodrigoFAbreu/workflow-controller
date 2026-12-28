@@ -384,7 +384,7 @@ def _scripts(root: Path) -> protocol.ScriptSet:
         raise WorkflowProtocolFailedError(
             f"{root}'s installation record does not list {protocol.SCRIPT_KEY}: the Workflow does not ship "
             f"the orchestration protocol", evidence={"reason": "no_protocol", "operation": "review recorder"})
-    return protocol.script_set(root, managed)
+    return protocol.script_set(root, managed, verify_record=False)  # `_run` holds them to the record
 
 
 def _run(root: Path, scripts: protocol.ScriptSet, operation: str, args: list[str], *, work_item_id: str,
@@ -396,6 +396,7 @@ def _run(root: Path, scripts: protocol.ScriptSet, operation: str, args: list[str
         "operation": operation, "cwd": str(root), "argv": None, "returncode": None,
         "stdout_tail": "", "stderr_tail": "",
     }
+    protocol.require_recorded(protocol.read_managed(root), scripts)
     sources = {**scripts.sources, DRIVER_KEY: driver_source().encode("utf-8")}
     completed = workflow_contract.run_in_private_copy(
         root, sources, DRIVER_KEY, [operation, *args], timeout=timeout, context=context, real_index=real_index)

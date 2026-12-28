@@ -287,6 +287,8 @@ class FakeLaunchTest(unittest.TestCase):
         self.assertEqual(record["argv"], review.claude_argv(binary=Path("claude"), model=MODEL, effort="high")[1:])
         layout = review.JobLayout(self.runtime, self.jid("job1"))
         expected = review.claude_environment(layout, Path(record["env"]["PATH"].split(":")[0]) / "claude", self.jid("job1"), {})
+        self.assertRegex(record["env"].pop(review.OWNERSHIP_VAR), f"^{self.jid('job1')}:run-[0-9a-f]{{16}}$")
+        del expected[review.OWNERSHIP_VAR]
         self.assertEqual(record["env"], expected)
         self.assertNotIn("evil", json.dumps(record["env"]))
         self.assertEqual(record["config_dir"], str(layout.claude_home))

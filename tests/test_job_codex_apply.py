@@ -27,10 +27,13 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
 from controller import (  # noqa: E402
-    codex_carry, codex_worker as cw, generator_run, codex_worker_sandbox, harness, job, managed_repo, review, review_recorder, routing,
+    codex_carry, codex_worker as cw, generator_run, codex_worker_sandbox, gitrepo, harness, job, managed_repo, review,
+    review_recorder, routing,
 )
 from controller import runtime as runtime_module  # noqa: E402
+from controller.errors import GitOperationError  # noqa: E402
 from tests import fixtures  # noqa: E402
+from tests.process_fixtures import per_test_job_id  # noqa: E402
 from tests.test_codex_review_role import RoleCase, message  # noqa: E402
 from tests.test_job import FAKE_IDENTITY  # noqa: E402
 from tests.test_review_recorder import (  # noqa: E402
@@ -178,7 +181,7 @@ class ApplyCase(RoleCase):
 
     def next_id(self) -> str:
         self.ids += 1
-        return f"job{self.ids}"
+        return per_test_job_id(self.id(), self.ids)
 
     def fake_launch(self, task, *, runtime_root, job_id, operator_home, cwd, timeout, model, effort, prompt=None,
                     on_spawn=None, **rest):
@@ -201,8 +204,9 @@ class ApplyCase(RoleCase):
     def resume(self, target=None) -> list[dict]:
         return job.resume(target or self.target, identity=FAKE_IDENTITY, runtime=self.runtime)
 
-    def abandon(self, job_id: str = "job1") -> dict:
-        return job.abandon(self.target, identity=FAKE_IDENTITY, runtime=self.runtime, job_id=job_id)
+    def abandon(self, job_id: str | None = None) -> dict:
+        return job.abandon(self.target, identity=FAKE_IDENTITY, runtime=self.runtime,
+                           job_id=job_id or self.job1)
 
     def records(self) -> list[dict]:
         return [json.loads(path.read_text()) for path in sorted((self.runtime / "jobs").glob("*.json"))]
@@ -212,7 +216,7 @@ class ApplyCase(RoleCase):
         return record
 
     def clone(self) -> Path:
-        return codex_worker_sandbox.WorkerLayout(self.runtime, "job1").worktree
+        return codex_worker_sandbox.WorkerLayout(self.runtime, self.job1).worktree
 
     def kill_at(self, target: str, name: str, *, after: int = 0):
         """Raise ``KeyboardInterrupt`` from ``target.name`` on its ``after``-th call (0 = the first): the Controller
@@ -637,7 +641,7 @@ class PlanEndingsTest(PlanCase):
         self.assertEqual(evidence["clone"], str(self.clone()))  # ... and named
         self.assertNotEqual(record["codex_carry"]["stage"], "done")
         # the rest of the worker's directory is settled as a refused landing's is: the clone and the sessions stay
-        layout = codex_worker_sandbox.WorkerLayout(self.runtime, "job1")
+        layout = codex_worker_sandbox.WorkerLayout(self.runtime, self.job1)
         self.assertLessEqual({path.name for path in layout.base.iterdir()}, {"tree", "codex-home"})
         self.assertFalse((layout.base / "carry").exists())
         if layout.codex_home.exists():
@@ -960,6 +964,30 @@ class ImplRecoveryTest(ImplCase):
         self.assertEqual(_git(self.root, "rev-parse", "HEAD").strip(), head)
         self.assertEqual((self.root / ITEM / "current" / "IMPLEMENTATION_SUMMARY.md").read_bytes(), before)
         self.assertTrue(self.clone().exists())
+
+    def killed_before_the_landing_ref_is_deleted(self) -> None:
+        self.worked()
+        with self.kill_at(gitrepo, "landing_delete_ref"), self.assertRaises(KeyboardInterrupt):
+            self.step()
+        self.assertEqual(self.only_record()["codex_worker"]["landing"]["outcome"], "started")
+
+    def assert_ref_left(self, record: dict) -> None:
+        block, ref = record["codex_worker"]["landing"], f"refs/controller/landing/{self.job1}"
+        self.assertEqual((block["outcome"], block["ref_left"], block["ref"]), ("landed", True, ref))
+        self.assertIn(f"git update-ref -d {ref}", block["message"])
+        self.assertIn(ref, _git(self.root, "for-each-ref", "refs/controller"))
+
+    def test_resume_records_a_landing_ref_that_stays(self) -> None:
+        self.killed_before_the_landing_ref_is_deleted()
+        with mock.patch.object(gitrepo, "landing_delete_ref", side_effect=GitOperationError("denied")):
+            (resumed,) = self.resume()
+        self.assertEqual(resumed["status"], job.STATUS_GATE_BLOCKED, resumed.get("reconciliation_evidence"))
+        self.assert_ref_left(resumed)
+
+    def test_abandon_records_a_landing_ref_that_stays(self) -> None:
+        self.killed_before_the_landing_ref_is_deleted()
+        with mock.patch.object(gitrepo, "landing_delete_ref", side_effect=GitOperationError("denied")):
+            self.assert_ref_left(self.abandon())
 
     def test_abandon_before_the_landing_lands_nothing_and_keeps_the_clone(self) -> None:
         self.worked()
@@ -1738,6 +1766,15 @@ class SelfReviewSitesTest(unittest.TestCase):
         self.assertEqual(ended["regeneration"]["cause"], "surface_landing_touched")
         self.assertEqual(ended["regeneration"]["argument"], "implementation")
 
+    def test_a_head_that_cannot_be_read_after_the_landing_stops_before_a_query(self) -> None:
+        record = {"codex_carry": {"stage": "done", "role": self.ROLE, "base_commit": "a" * 40},
+                  "work_item_id": "wi-1", "pre_state": {"phase": "SELF_REVIEWING_IMPLEMENTATION"}}
+        with mock.patch.object(job, "_current_head", return_value=None), \
+                mock.patch.object(job, "_carry_gate_fields", return_value=None):
+            ended = job._landing_gate_before_queries(record, managed_repo=mock.Mock(root="/nowhere"), decision=None)
+        self.assertEqual(ended["status"], job.STATUS_FAILED)
+        self.assertIn("cannot be read", json.dumps(ended["reconciliation_evidence"]))
+
     def test_abandon_of_a_record_with_a_begun_landing_runs_the_landings_recover_and_deletes_its_ref(self) -> None:
         record = {"job_id": "job1", "codex_carry": {"stage": "worker_ran", "role": self.ROLE},
                   "codex_worker": {"landing": {"outcome": "started"}}}
@@ -1750,6 +1787,34 @@ class SelfReviewSitesTest(unittest.TestCase):
         delete.assert_called_once()
         self.assertIs(found, recovery)
         self.assertEqual(ended["codex_worker"]["landing"], {"outcome": "refused"})
+
+
+class GenerationRecordAtTest(unittest.TestCase):
+    """The look-up of a work item's generation record by the text of its trailer."""
+
+    def setUp(self) -> None:
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())) / "repo"
+        fixtures.git_init(self.root)
+
+    def record(self, wid: str) -> str:
+        fixtures.commit_all(self.root, f"record\n\nWorkflow-Bundle-Generation-Record: {wid}/1\nWorkflow-Work-Item: {wid}",
+                            allow_empty=True)
+        return _git(self.root, "rev-parse", "HEAD").strip()
+
+    def test_the_identifier_is_searched_as_it_is_written(self) -> None:
+        for pattern_type in ("default", "extended", "perl"):
+            _git(self.root, "config", "grep.patternType", pattern_type)
+            for wid in ("a[b", "a*b", "a+b", "a.b", "wi-1"):
+                with self.subTest(pattern_type=pattern_type, wid=wid):
+                    commit = self.record(wid)
+                    self.record("another")
+                    self.assertEqual(job._generation_record_at(self.root, wid, "HEAD"), commit)
+
+    def test_a_revision_never_becomes_an_option(self) -> None:
+        self.record("wi-1")
+        written = self.root.parent / "written"
+        self.assertIsNone(job._first_parent_commits(self.root, f"--output={written}"))
+        self.assertFalse(written.exists())
 
 
 class GuardedRegenerationEndingTest(unittest.TestCase):

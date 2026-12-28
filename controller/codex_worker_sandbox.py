@@ -250,9 +250,10 @@ def child_environment(layout: WorkerLayout, binary: Path, ownership_tag: str, in
 
 def command_environment(layout: WorkerLayout) -> dict[str, str]:
     """What the commands inside the sandbox see (``shell_environment_policy``): nothing inherited, no identity and
-    no git configuration beyond the repository's own."""
+    no git configuration beyond the repository's own. The mark of the job lets `resume` find them."""
     return {"PATH": f"{layout.bin}:{review.SYSTEM_PATH}", "HOME": str(layout.home), "TMPDIR": str(layout.scratch_tmp),
-            "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8", "GIT_CONFIG_NOSYSTEM": "1", "GIT_TERMINAL_PROMPT": "0"}
+            "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8", "GIT_CONFIG_NOSYSTEM": "1", "GIT_TERMINAL_PROMPT": "0",
+            review.OWNERSHIP_VAR: layout.job_id}
 
 
 def shell_policy_overrides(layout: WorkerLayout) -> list[str]:

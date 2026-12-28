@@ -1110,7 +1110,7 @@ class FakeStreamingModeTest(unittest.TestCase):
                 argv0 = f"wlo-cp1-{mode}-{os.getpid()}"
                 run = self.run_turns([[{"step": "bash_bg", "id": "b", "seconds": 30, "orphan": mode,
                                         "argv0": argv0, "orphan_seconds": 20}]],
-                                     extra_env={"WORKFLOW_CONTROLLER_OWNERSHIP": f"tag-{mode}"})
+                                     extra_env={"WORKFLOW_CONTROLLER_OWNERSHIP": f"tag-{mode}-{os.getpid()}"})
                 self.assertTrue(_wait(lambda: _find(argv0)))
                 fake_sid = os.getsid(run.proc.pid)
                 self.assertEqual(run.finish(), 0)
@@ -1118,7 +1118,7 @@ class FakeStreamingModeTest(unittest.TestCase):
                 self.addCleanup(_kill, pid)
                 self.assertTrue(_alive(pid), "the fake kills its own task, never the orphan")
                 environ = Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
-                self.assertIn(f"WORKFLOW_CONTROLLER_OWNERSHIP=tag-{mode}".encode(), environ)
+                self.assertIn(f"WORKFLOW_CONTROLLER_OWNERSHIP=tag-{mode}-{os.getpid()}".encode(), environ)
                 fds = {int(fd) for fd in os.listdir(f"/proc/{pid}/fd")}
                 self.assertTrue(fds <= {0, 1, 2})
                 sid = int(Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[3])
@@ -2026,7 +2026,7 @@ class ChildControllerLifetimeTest(unittest.TestCase):
         pid = self._read_pid(pid_file)
         process_fixtures.kill_bounded(follower)
         self.assertEqual(follower.wait(10), -signal.SIGKILL)
-        self.assertTrue(_gone(pid), "the follower process outlived the kill that the test waits on")
+        self._assert_gone_within(pid, 10)  # the wait above is for the wrapper; the follower ends in its own time
 
 
 class ReapRecordedWorkersTest(unittest.TestCase):

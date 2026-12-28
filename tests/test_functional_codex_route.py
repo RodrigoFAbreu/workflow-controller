@@ -17,7 +17,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from controller import codex_build, codex_tester, functional_review, job, review, routing, telemetry, usage, worker  # noqa: E402
 from tests.test_protocol_job import IDENTITY, TesterLifecycle  # noqa: E402
-from tests import test_protocol_job  # noqa: E402
+from controller.errors import LifecycleWorkerUnverifiableError  # noqa: E402
+from tests import process_fixtures, test_protocol_job  # noqa: E402
 
 CODEX_ROUTE = routing.RoutingOptions(
     cli_role_harnesses={"functional-tester": "codex"}, cli_role_models={"functional-tester": "gpt-6.1-sol"},
@@ -178,7 +179,7 @@ class ReconcileTest(unittest.TestCase):
                 (layout.base / selected.home_name / selected.credential_file).write_text("{}")
             record = {"job_id": "job-1", "status": job.STATUS_LAUNCHED, "target_repo": raw, "functional": {
                 "harness": harness, "captured_digest": "d", "operator_home": raw}}
-            with mock.patch.object(job, "_end_review_group"), \
+            with mock.patch.object(job, "_end_review_group", return_value=None), \
                     mock.patch.object(job, "_persist", lambda root, jid, rec, **kw: rec), \
                     mock.patch.object(review, "copy_back_credentials", return_value="copied") as copy:
                 result = job._reconcile_functional(record, runtime_root=runtime)

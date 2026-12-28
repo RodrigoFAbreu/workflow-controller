@@ -471,11 +471,12 @@ class LaunchPathTest(unittest.TestCase):
             self.tmp_root, phase="PLANNING", governing_workflow_version="2.1",
         )
         self._orig_job_id = job._new_job_id
-        job._new_job_id = lambda: "fixed-job-id"
+        self.fixed_id = process_fixtures.per_test_job_id(self.id(), 1)
+        job._new_job_id = lambda: self.fixed_id
         self.addCleanup(setattr, job, "_new_job_id", self._orig_job_id)
 
     def test_launched_record_present_on_disk_before_worker_starts(self) -> None:
-        expected_record_path = self.runtime_root / "jobs" / "fixed-job-id.json"
+        expected_record_path = self.runtime_root / "jobs" / f"{self.fixed_id}.json"
         import os
         env = {"FAKE_CLAUDE_REQUIRE_FILE": str(expected_record_path)}
         old = {k: os.environ.get(k) for k in env}
@@ -718,7 +719,8 @@ class BootstrapRowSevenTest(unittest.TestCase):
         })
         self.managed_repo = fixtures.build_target_managed_repository(root)
         self._orig_job_id = job._new_job_id
-        job._new_job_id = lambda: "fixed-job-id"
+        self.fixed_id = process_fixtures.per_test_job_id(self.id(), 1)
+        job._new_job_id = lambda: self.fixed_id
         self.addCleanup(setattr, job, "_new_job_id", self._orig_job_id)
 
     def _run_far_enough_and_read_back(self) -> dict:
@@ -733,7 +735,7 @@ class BootstrapRowSevenTest(unittest.TestCase):
         )
         # A fresh, process-level read off disk -- never the in-process
         # value execute_step itself held.
-        job_path = self.runtime_root / "jobs" / "fixed-job-id.json"
+        job_path = self.runtime_root / "jobs" / f"{self.fixed_id}.json"
         return json.loads(job_path.read_text())
 
     def test_planned_launched_completed_flushes_are_durable_and_do_not_crash(self) -> None:
@@ -3497,6 +3499,26 @@ class ReattachTelemetryTest(unittest.TestCase):
                          ("milestone-implement", "2.6.0", "1.5.0"))
         self.assertTrue(event["reattached"])
         self.assertEqual(event["telemetry"]["turns"], 8)
+
+    def test_a_recorded_path_that_is_a_number_is_never_opened(self) -> None:
+        fd = os.open(os.devnull, os.O_RDONLY)
+        self.addCleanup(os.close, fd)
+        record = {"created_at": "2026-01-01T00:00:00Z"}
+        with TemporaryDirectory() as tmp:
+            stdout = Path(tmp) / "worker.stdout"
+            stdout.write_text("")
+            (Path(tmp) / "events.jsonl").write_text(
+                json.dumps({"event": "worker_spawned", "at": "2020-01-01T00:00:00Z"}) + "\n")
+            block = job._telemetry_block(record, {"stdout_path": str(stdout), "events_path": fd},
+                                         completed_at="2026-01-01T00:10:00Z", reattached=True)
+            self.assertIsInstance(block["worker_seconds"], int, "the event log beside the stream is read")
+            block = job._telemetry_block(record, {"stdout_path": fd}, completed_at="2026-01-01T00:10:00Z",
+                                         reattached=True)
+        self.assertTrue(block["failed"])
+        for read in (job.telemetry.read_events, job.telemetry.read_worker_stdout, job.telemetry.mtime_time):
+            with self.assertRaises(TypeError):
+                read(fd)
+        os.fstat(fd)  # still open
 
     def test_a_missing_spawn_event_gives_no_worker_time(self) -> None:
         with unittest.mock.patch.object(job.telemetry, "read_events", return_value=[]):

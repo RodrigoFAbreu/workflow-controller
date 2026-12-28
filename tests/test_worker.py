@@ -48,7 +48,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from controller import anchor, evidence, functional_review, job, lock, observe, routing, worker, worker_stream  # noqa: E402
-from controller.errors import UserOnlyCommandError, WorkerLaunchError  # noqa: E402
+from controller.errors import (  # noqa: E402
+    LifecycleWorkerUnverifiableError, UserOnlyCommandError, WorkerLaunchError,
+)
 from tests import fake_claude, fixtures, process_fixtures, test_observe  # noqa: E402
 
 FAKE_CLAUDE = Path(__file__).resolve().parent / "fake_claude.py"
@@ -1283,7 +1285,7 @@ class LivenessProcessTestRealTest(unittest.TestCase):
         self.assertEqual(matched.verdict, worker.ACTIVE)
         self.assertEqual(matched.process.basis, "leader_running")
 
-    def test_exited_leader_with_a_running_member_reads_active_by_member_scan(self) -> None:
+    def test_a_group_whose_leader_is_gone_is_not_judged(self) -> None:
         spawned: list[subprocess.Popen] = []
         members: list[int] = []
 
@@ -1320,16 +1322,19 @@ class LivenessProcessTestRealTest(unittest.TestCase):
 
         recorded = process_fixtures.worker_process_dict(leader.pid, start_ticks=leader_ticks)
         assessment = worker.assess_worker_liveness(recorded)
-        self.assertEqual(assessment.verdict, worker.ACTIVE)
-        self.assertEqual(assessment.process, worker.ProcessAnswer(worker.LIVE, "member_scan", (member,)))
-        self.assertEqual(worker.classify_worker_liveness(recorded), worker.ACTIVE)
+        self.assertEqual(assessment.verdict, worker.UNVERIFIABLE)
+        self.assertEqual(assessment.process, worker.ProcessAnswer(worker.POSSIBLY_LIVE, "leader_gone", (member,)))
+        owned = worker.rest_of_group(assessment, owned=[member], tags=[])
+        self.assertEqual((owned.verdict, owned.process),
+                         (worker.INACTIVE, worker.ProcessAnswer(worker.NOT_LIVE, "leader_gone")))
+        self.assertIsNone(worker.recorded_group(recorded))
 
-    def test_null_start_ticks_falls_to_the_member_scan_where_proc_is_available(self) -> None:
+    def test_a_process_with_the_number_of_a_leader_without_a_start_time_is_not_judged(self) -> None:
         sleeper = process_fixtures.spawn_sleeper(self)
         recorded = process_fixtures.worker_process_dict(sleeper.pid, start_ticks=None)
         assessment = worker.assess_worker_liveness(recorded)
-        self.assertEqual(assessment.verdict, worker.ACTIVE)
-        self.assertEqual(assessment.process, worker.ProcessAnswer(worker.LIVE, "member_scan", (sleeper.pid,)))
+        self.assertEqual(assessment.verdict, worker.UNVERIFIABLE)
+        self.assertEqual(assessment.process, worker.ProcessAnswer(worker.POSSIBLY_LIVE, "leader_start_unknown"))
 
     def test_null_start_ticks_falls_to_the_killpg_form_where_proc_is_unavailable(self) -> None:
         sleeper = process_fixtures.spawn_sleeper(self)
@@ -1707,10 +1712,7 @@ class LivenessBootKeyedVerdictTest(unittest.TestCase):
         for name, worker_process in (
             ("pid null", {**base, "pid": None}),
             ("empty mapping", {}),
-            ("pgid null", {**base, "pgid": None}),
             ("pid is a bool", {**base, "pid": True}),
-            ("pgid 1", {**base, "pgid": 1}),
-            ("pgid a string", {**base, "pgid": str(self.live)}),
             ("start_ticks a string", {**base, "start_ticks": "100"}),
             ("start_ticks a bool", {**base, "start_ticks": True}),
         ):
@@ -2309,6 +2311,31 @@ class WrongMatchTest(_SupervisedCase):
         self.assertLess(self.returned - self.started, 20)
 
 
+class ProcessNameTest(unittest.TestCase):
+    """A process may carry any bytes as its name; the kernel also cuts a name at 15 bytes, inside a character."""
+
+    def setUp(self) -> None:
+        code = ("import ctypes, sys\n"
+                "ctypes.CDLL(None).prctl(15, b'ab) \\xff\\xe9', 0, 0, 0)\n"
+                "print('ready', flush=True)\nsys.stdin.read()")
+        self.proc = subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                     env={**os.environ, anchor.OWNERSHIP_VAR: "name-test"})
+        self.addCleanup(self.proc.stdout.close)
+        self.addCleanup(self.proc.wait)
+        self.addCleanup(self.proc.stdin.close)
+        self.assertEqual(self.proc.stdout.readline(), b"ready\n")
+        self.path = Path(f"/proc/{self.proc.pid}/stat")
+        self.assertIn(b"\xff\xe9", self.path.read_bytes())
+
+    def test_the_worker_reads_the_stat_line(self) -> None:
+        stat = worker._read_stat(self.path)
+        self.assertEqual((stat.pgrp, stat.ppid), (os.getpgrp(), os.getpid()))
+
+    def test_the_anchor_reads_the_stat_line(self) -> None:
+        self.assertEqual(anchor._stat(self.proc.pid)[1], worker._read_stat(self.path).start_ticks)
+        self.assertTrue(anchor.tagged_process_alive("name-test"))
+
+
 _INNER_CONTROLLER = r'''
 import json, os, signal, sys, tempfile
 sys.path.insert(0, sys.argv[1])
@@ -2514,6 +2541,52 @@ class OtherNamespaceTest(_FixtureOwnershipCase):
         worker.end_recorded_process(self.identity, settle_seconds=0)
         worker._FollowedProcess(self.identity).kill()
         self.assertEqual([call.args[0] for call in self.kill.call_args_list], [self.ESCAPEE] * 3)
+
+    def test_a_number_without_its_start_time_gets_no_signal(self) -> None:
+        for start_ticks in (None, "500", True):
+            identity = {"pid": self.ESCAPEE, "start_ticks": start_ticks}
+            with self.subTest(start_ticks=start_ticks):
+                worker.end_recorded_process(identity, settle_seconds=0)
+                worker._FollowedProcess(identity).kill()
+        self.kill.assert_not_called()
+        self.assertFalse(worker.end_recorded_process({"pid": self.ESCAPEE, "start_ticks": None}, settle_seconds=0))
+
+    def test_a_reattach_refuses_an_anchor_without_its_start_time(self) -> None:
+        for worker_runs in (False, True):  # to end the anchor, and to ask it to close the worker's stdin
+            with self.subTest(worker_runs=worker_runs), tempfile.TemporaryDirectory() as folder:
+                self._process(self.ESCAPEE, pgrp=self.ESCAPEE, tag=False)
+                if worker_runs:
+                    self._process(self.PGID, pgrp=self.PGID, tag=False)
+                streams = {name: Path(folder) / name for name in ("stdout_path", "stderr_path")}
+                for path in streams.values():
+                    path.touch()
+                raised: list[BaseException] = []
+
+                def run() -> None:
+                    try:
+                        worker.reattach(
+                            **streams, worker_process={"pid": self.PGID, "pgid": self.PGID, "start_ticks": 500},
+                            anchor={"pid": self.ESCAPEE, "start_ticks": None}, ownership_tag=None, classify=False,
+                            ending_offset=0)
+                    except Exception as exc:  # noqa: BLE001 -- asserted below
+                        raised.append(exc)
+
+                thread = threading.Thread(target=run, daemon=True)
+                thread.start()
+                thread.join(10)
+                waited = thread.is_alive()
+                for pid in (self.PGID, self.ESCAPEE):  # both are gone: a wait for either ends
+                    shutil.rmtree(self.fake.root / str(pid), ignore_errors=True)
+                thread.join(10)
+                self.assertFalse(waited, "it waits for a process that gets no signal")
+                [error] = raised
+                self.assertIsInstance(error, LifecycleWorkerUnverifiableError)
+                self.assertEqual(
+                    error.message,
+                    f"the stdin anchor (pid {self.ESCAPEE}) was recorded without its start time: the process with that "
+                    "number may be another program's and got no signal. It ends itself 60 s after the last process of "
+                    "the job; then run this again")
+        self.kill.assert_not_called()
 
     def test_a_look_from_a_record_cannot_tell_in_another(self) -> None:
         self.assertEqual([entry["pid"] for entry in worker.scan_recorded_owned_processes(

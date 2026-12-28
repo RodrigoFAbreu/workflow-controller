@@ -27,7 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from controller import cli, job, milestone_branch as mb, notify, runtime, usage  # noqa: E402
 from controller.notify import Credentials, NotifierConfig  # noqa: E402
-from tests import process_fixtures, test_job, test_milestone_branch, test_trunk_preflight, test_usage_command  # noqa: E402
+from tests import fixtures, process_fixtures, test_job, test_milestone_branch, test_trunk_preflight, test_usage_command  # noqa: E402
 from tests.fake_signalhub import FakeSignalHub  # noqa: E402
 
 KEY = "shpk1_wiring-test-key"
@@ -1246,6 +1246,25 @@ class RecoveryTest(_StepCase):
         self.resume()
         self.assertEqual(self.request_types(), [])
         self.assertTrue(record["job_id"])
+
+    def test_a_milestone_is_announced_as_accepted_only_once_its_state_is_committed(self) -> None:
+        root = self.managed_repo.root
+        record = {**self.finish_job_unnotified(), "observed_phase_after": "MILESTONE_COMPLETE"}
+        wid = record["work_item_id"]
+        state_path = root / "docs" / "ai-workflow" / "WORKFLOW_STATE.json"
+        state = json.loads(state_path.read_text())
+        state["work_items"].setdefault(wid, {})["phase"] = "MILESTONE_COMPLETE"
+        state_path.write_text(json.dumps(state))
+        self.active_log({"status": "notifier_active"})
+        install_notifier(self, self.hub, self.runtime_root)
+        job._notify_job_record(record, self.run.run_id)
+        self.assertEqual(self.request_types(), ["step_done"])
+        fixtures.commit_all(root, "complete")
+        self.hub.requests.clear()
+        notify.uninstall()
+        install_notifier(self, self.hub, self.runtime_root)
+        job._recover_job_notices([record], self.runtime_root, self.managed_repo)
+        self.assertEqual(self.request_types(), ["milestone_accepted"])
 
     def test_nothing_is_recovered_without_a_notifier_active_line(self) -> None:
         self.finish_job_unnotified()

@@ -7,6 +7,7 @@ a worker's clone, a candidate or a copy is made for the target, and only the tar
 
 from __future__ import annotations
 
+import errno
 import os
 import signal
 import subprocess
@@ -28,7 +29,10 @@ READING = frozenset({
 })
 _OPTIONS_WITH_A_VALUE = frozenset({"-C", "-c"})
 
-_target: str | None = None
+#: Is the target while the working folder is gone and the target was named by a relative path: no folder can be left out.
+UNKNOWN = object()
+
+_target: "str | object | None" = None
 
 
 def keep_exit_codes() -> None:
@@ -39,14 +43,18 @@ def keep_exit_codes() -> None:
 
 
 def set_target(repo: str | os.PathLike | None) -> None:
-    """The repository that the command works on; ``None`` for the one that holds the working folder."""
+    """The repository that the command works on; ``None`` for the one that holds the working folder. A relative path
+    in a working folder that is gone raises ``FileNotFoundError``, and then no program is started until a target is set."""
     global _target
+    _target = UNKNOWN
     _target = None if repo is None else os.path.abspath(repo)
 
 
 def folders(*places: str | os.PathLike) -> list[str]:
     """The checkouts of the target and of the repositories that hold ``places``. A target that was named counts also
-    when it is no repository, unless it is the home folder."""
+    when it is no repository, unless it is the home folder. ``FileNotFoundError`` while the target is unknown."""
+    if _target is UNKNOWN:
+        raise FileNotFoundError(errno.ENOENT, "the working folder does not exist any more")
     if _target is None:
         try:
             return programs.repository_folders(os.getcwd(), *places)
@@ -77,6 +85,19 @@ def where_left_out(name: str, *places: str | os.PathLike) -> str:
     """The end of a message that ``name`` was not found: which file of ``PATH`` is not taken, or nothing."""
     found = programs.left_out(name, folders(*places))
     return "" if found is None else f" ({found} is not used: it lies in the repository, or its PATH entry is not absolute)"
+
+
+def unused_repository(place: str | os.PathLike) -> str | None:
+    """:func:`controller.programs.unused_repository` with a Git from outside the target and ``place``. Nothing while
+    the target is unknown."""
+    env = dict(os.environ)
+    try:
+        path = programs.path_for("git", env.get("PATH"), folders(place))
+    except FileNotFoundError:
+        return None
+    if path is not None:
+        env["PATH"] = path
+    return programs.unused_repository(place, env)
 
 
 def with_read_options(argv: Sequence[str]) -> list[str]:

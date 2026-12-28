@@ -111,8 +111,17 @@ class LifecycleLock:
         self.release()
 
 
+#: How often :func:`acquire_lifecycle_lock` starts again when the git directory is replaced while it takes the lock.
+_ACQUIRE_ATTEMPTS = 5
+
+
 def acquire_lifecycle_lock(target_root: str | os.PathLike) -> LifecycleLock:
     """Take the lifecycle lock on ``target_root``'s git directory.
+
+    The lock counts only when the directory that was locked is still the one
+    at the path: a directory replaced between the open and the lock is
+    opened and locked again, at most :data:`_ACQUIRE_ATTEMPTS` times, and
+    then refused as :class:`~controller.errors.LifecycleLockError`.
 
     Only ``BlockingIOError`` from ``flock`` (``EWOULDBLOCK``/``EAGAIN``) is
     contention: :class:`~controller.errors.LifecycleWorkerActiveError`
@@ -124,7 +133,29 @@ def acquire_lifecycle_lock(target_root: str | os.PathLike) -> LifecycleLock:
     emulation refuses an exclusive lock on a read-only directory descriptor
     (NFS without ``local_lock``) therefore cannot be driven: the
     fail-closed direction."""
-    path = resolve_git_dir(target_root)
+    for _ in range(_ACQUIRE_ATTEMPTS):
+        held = _lock_git_dir(resolve_git_dir(target_root))
+        try:
+            now = os.stat(held.path)
+        except OSError as exc:
+            held.release()
+            raise LifecycleLockError(
+                f"the lifecycle lock on {held.path} could not be taken: stat failed with "
+                f"{_errno_name(exc)} ({exc.strerror})",
+                evidence={"lock_path": str(held.path), "operation": "stat", "errno": _errno_name(exc)},
+            ) from exc
+        if os.path.samestat(os.fstat(held.fd), now):
+            return held
+        held.release()
+    raise LifecycleLockError(
+        f"the lifecycle lock on {held.path} could not be taken: the directory was replaced "
+        f"{_ACQUIRE_ATTEMPTS} times while it was being locked",
+        evidence={"lock_path": str(held.path), "operation": "stat", "errno": "None"},
+    )
+
+
+def _lock_git_dir(path: Path) -> LifecycleLock:
+    """One open and one ``flock`` of the git directory at ``path``."""
     try:
         fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
     except OSError as exc:

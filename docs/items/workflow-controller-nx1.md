@@ -28,7 +28,7 @@ A Controller that does not know the executable must not meet such a release. Thi
 Every release that has no `scripts/workflow` (all current ones) behaves exactly as today:
 
 - The same files are selected, copied and run, with the same identity map, the same admission result and the same diagnostics.
-- The executable record-digest check is not extended to the Python files of those releases; that needs a separate decision.
+- The executable record-digest check is not extended to the Python files of those releases; that needs a separate decision. Decided since: the check covers every managed script that is copied, see [ADR 0010](../adr/0010-orchestration-protocol-admission-by-capability.md).
 - No `WORKFLOW_PRIVATE_EXECUTABLE` reaches the child, and one inherited from the caller is removed.
 - The fixed legacy state and fingerprint query contracts keep their Python-only verified sources until their launchers convert.
 

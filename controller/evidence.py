@@ -954,19 +954,20 @@ _SUPERSEDES_TRAILER = "Workflow-Supersedes"
 
 
 def commit_trailers(root: Path, commit: str) -> dict[str, str] | None:
-    """A commit's trailers, parsed exactly as
-    ``workflow_state._commit_trailers`` parses them: the full message piped
-    through ``git interpret-trailers --parse``, one ``key: value`` per
-    line, a later duplicate key overwriting an earlier one. ``None`` when
-    the commit or the parse cannot be read."""
-    body = _run_git(root, ["log", "-1", "--format=%B", commit])
+    """A commit's trailers, parsed as ``workflow_state._commit_trailers``
+    parses them: the full message piped through ``git interpret-trailers
+    --parse``, one ``key: value`` per line, a later duplicate key
+    overwriting an earlier one. Only a line feed ends a line here, as in
+    Git: any other separator is a part of the value. ``None`` when the
+    commit or the parse cannot be read."""
+    body = host_programs.run_git(root, ["log", "-1", "--format=%B", commit])
     if body.returncode != 0:
         return None
-    parsed = host_programs.run_git(root, ["interpret-trailers", "--parse"], input=body.stdout, text=True)
+    parsed = host_programs.run_git(root, ["interpret-trailers", "--parse"], input=body.stdout)
     if parsed.returncode != 0:
         return None
     trailers: dict[str, str] = {}
-    for line in parsed.stdout.splitlines():
+    for line in parsed.stdout.decode("utf-8", errors="replace").split("\n"):
         if ":" not in line:
             continue
         key, _, value = line.partition(":")

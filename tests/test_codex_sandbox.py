@@ -21,6 +21,7 @@ sys.path.insert(0, str(REPO_ROOT))
 
 from controller import codex_sandbox as cs, review  # noqa: E402
 from controller.errors import ReviewLaunchRefusedError  # noqa: E402
+from tests.process_fixtures import per_test_job_id  # noqa: E402
 
 NO_SERVERS = b"No MCP servers configured yet.\n"
 FEATURES = b"shell_tool    stable    true\nbrowser_use   stable    false\n"
@@ -52,13 +53,14 @@ class Fixture(unittest.TestCase):
         (self.prefix / "bin").mkdir()
         self.binary = self.prefix / "bin" / "codex"
         self.binary.symlink_to(entry)
-        self.layout = cs.TesterLayout(self.runtime, "job1")
+        self.job1, self.job2 = (per_test_job_id(self.id(), n) for n in (1, 2))
+        self.layout = cs.TesterLayout(self.runtime, self.job1)
         self.system = self.tmp / "etc-codex"
         self.system.mkdir()
 
     def build(self, **kw) -> cs.Built:
         kw.setdefault("runtime_root", self.runtime)
-        kw.setdefault("job_id", "job1")
+        kw.setdefault("job_id", self.job1)
         kw.setdefault("ownership_tag", kw["job_id"])
         kw.setdefault("operator_home", self.operator)
         kw.setdefault("binary", self.binary)
@@ -92,7 +94,7 @@ class OutsideLayerTest(Fixture):
         self.build()
         (self.system / "managed_config.toml").mkdir()  # a directory cannot be read as a file
         with self.assertRaises(ReviewLaunchRefusedError):
-            self.build(job_id="job2")
+            self.build(job_id=self.job2)
 
 
 class ListingControlsTest(Fixture):
@@ -207,7 +209,7 @@ class ReadableRootsTest(Fixture):
                 self.roots(extra=[bad])
 
     def test_a_runtime_root_under_the_controller_package_parent_refuses_the_parent_but_not_the_package(self) -> None:
-        layout = cs.TesterLayout(REPO_ROOT / ".controller", "job1")
+        layout = cs.TesterLayout(REPO_ROOT / ".controller", self.job1)
         cs.readable_roots(layout, self.binary, operator_home=self.real_home)
         with self.assertRaises(ReviewLaunchRefusedError):
             cs.readable_roots(layout, self.binary, package_dir=REPO_ROOT, operator_home=self.real_home)
@@ -285,11 +287,11 @@ class ProfileTest(Fixture):
             with self.subTest(path=bad), self.assertRaises(ReviewLaunchRefusedError):
                 cs.profile_toml(self.layout, [Path(bad)])
         with self.assertRaises(ReviewLaunchRefusedError):
-            cs.profile_toml(cs.TesterLayout(self.tmp / 'a"b', "job1"), [])
+            cs.profile_toml(cs.TesterLayout(self.tmp / 'a"b', self.job1), [])
 
     def test_supplementary_unicode_paths_parse_and_are_preserved(self) -> None:
         runtime = self.tmp / "runtime-\U0001F600-\u00e9"
-        layout = cs.TesterLayout(runtime, "job1")
+        layout = cs.TesterLayout(runtime, self.job1)
         root = self.tmp / "root-\U0001F680"
         parsed = tomllib.loads(cs.config_toml(layout, [root]))
         access = parsed["permissions"]["tester"]["filesystem"]
@@ -315,7 +317,9 @@ class EnvironmentTest(Fixture):
         inherit, set_ = cs.shell_policy_overrides(self.layout)
         self.assertEqual(inherit, 'shell_environment_policy.inherit="none"')
         self.assertIn(f'PATH="{self.layout.bin}:{review.SYSTEM_PATH}"', set_)
-        self.assertEqual(set(cs.command_environment(self.layout)), {"PATH", "HOME", "TMPDIR", "LANG", "LC_ALL"})
+        self.assertEqual(set(cs.command_environment(self.layout)), {"PATH", "HOME", "TMPDIR", "LANG", "LC_ALL",
+                                                                   review.OWNERSHIP_VAR})
+        self.assertEqual(cs.command_environment(self.layout)[review.OWNERSHIP_VAR], self.layout.job_id)
         self.assertEqual(cs.command_environment(self.layout)["HOME"], str(self.layout.home))
 
 
@@ -378,7 +382,7 @@ class BuildTest(Fixture):
         default = self.build()
         self.assertEqual((default.credential_digest, default.model, default.effort),
                          (digest, review.DEFAULT_MODEL, review.DEFAULT_EFFORT))
-        routed = self.build(job_id="job2", model="gpt-x", effort="low")
+        routed = self.build(job_id=self.job2, model="gpt-x", effort="low")
         self.assertEqual((routed.model, routed.effort), ("gpt-x", "low"))
         bare = cs.Built(default.layout, default.config_text, default.roots, default.argv, default.environment)
         self.assertEqual((bare.credential_digest, bare.model, bare.binary), ("", review.DEFAULT_MODEL, ""))

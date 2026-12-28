@@ -371,7 +371,10 @@ contract test, not as a silent behaviour change.
   P11 measured that gap at 0 ms.
 - **H8 -- non-dumpable descendants.** A tagged process whose `environ` is
   unreadable (`PR_SET_DUMPABLE` 0, as `ssh-agent` and `gpg-agent` do) is not
-  owned by tag; it stays owned while in the worker's group or adopted.
+  owned by tag; it stays owned while adopted, or in the worker's group while
+  the worker's leader is there. When the leader has ended, a member of its
+  group without a readable tag cannot be decided: it gets no signal, and
+  `resume` exits 45 until it has ended or the operator closes the record.
 - **H9 -- daemon recognition is by name.** A daemon the list does not name
   holds the job until the drain bound detaches; a process imitating a listed
   name is not waited for. Extending the list is a Controller change with its

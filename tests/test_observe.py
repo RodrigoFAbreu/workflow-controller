@@ -27,7 +27,7 @@ from tempfile import TemporaryDirectory
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from controller import job, lock, observe, runtime, worker, worker_stream  # noqa: E402
+from controller import job, lock, notify, observe, runtime, worker, worker_stream  # noqa: E402
 from controller.errors import RuntimeContainmentError  # noqa: E402
 from tests import fake_claude, process_fixtures  # noqa: E402
 
@@ -70,6 +70,24 @@ class AppendJsonlTest(_RuntimeRootCase):
         with self.assertRaises(TypeError):
             runtime.append_jsonl(self.runtime_root, "jobs/j1/events.jsonl", {"detail": object()})
         self.assertFalse((self.runtime_root / "jobs" / "j1" / "events.jsonl").exists())
+
+
+class NameTest(_RuntimeRootCase):
+    def test_an_id_that_is_a_path_reads_and_writes_nothing_elsewhere(self) -> None:
+        for folder in ("runs", "jobs"):
+            (self.runtime_root / folder / "sub").mkdir(parents=True)
+            (self.runtime_root / folder / "plain.json").write_text('{"found": true}')
+            (self.runtime_root / folder / "sub" / "x.json").write_text('{"found": true}')
+        (self.runtime_root / "identity.json").write_text('{"found": true}')
+        for read in (observe.read_run, observe.read_job):
+            self.assertEqual(read(self.runtime_root, "plain"), {"found": True})
+            for name in ("../identity", "sub/x", str(self.runtime_root / "identity"), "", ".", "..", "a\0b"):
+                with self.subTest(read=read.__name__, name=name):
+                    self.assertIsNone(read(self.runtime_root, name))
+        sender = notify.Notifier.__new__(notify.Notifier)
+        self.assertEqual(sender._log_path("plain"), f"runs/plain/{notify.NOTIFICATIONS_LOG}")
+        for name in ("../jobs/plain", "..", None):
+            self.assertEqual(sender._log_path(name), notify.NOTIFICATIONS_LOG)
 
 
 class BestEffortTest(_RuntimeRootCase):
@@ -410,6 +428,14 @@ class _FollowCase(unittest.TestCase):
 
 
 class FollowRunTest(_FollowCase):
+    def test_a_run_id_that_is_a_path_adds_no_log(self) -> None:
+        follower = observe._Follower(self.runtime_root, self.sink, json_output=False, stop=None)
+        for run_id in ("../r1", "/r1", "a/b", "..", ""):
+            follower.add_run(run_id)
+        self.assertEqual(follower.tails, [])
+        follower.add_run("r1")
+        self.assertEqual(len(follower.tails), 1)
+
     def test_an_ended_run_is_replayed_and_the_follow_ends(self) -> None:
         self.write_run("r1", state="ended", exit_code=10, job_ids=["j1"])
         self.run_event("r1", 1, "run_started")

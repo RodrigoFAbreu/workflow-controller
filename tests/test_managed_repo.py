@@ -432,6 +432,7 @@ def _protocol_target(td: str, *, release: str = "2.7.0", edit=None) -> tuple[Pat
         script = root / "scripts" / "workflow_protocol.py"
         script.write_text(script.read_text().replace('WORKFLOW_RELEASE = "2.7.0"',
                                                      f'WORKFLOW_RELEASE = "{release}"'))
+        fixtures.record_scripts(root)
     if edit is not None:
         edit(root)
     fixtures.commit_all(root, "install")
@@ -505,6 +506,7 @@ class ProtocolAdmissionTest(unittest.TestCase):
             data = json.loads(record.read_text())
             data["managed"]["scripts/workflow_extra.py"] = {"sha256": "0" * 64, "executable": False}
             record.write_text(json.dumps(data))
+            fixtures.record_scripts(root)
         with tempfile.TemporaryDirectory() as td:
             root, stub = _protocol_target(td, edit=edit)
             result = managed_repo.inspect(root, manager_bin=str(stub))
@@ -603,6 +605,7 @@ class ProtocolAdmissionTest(unittest.TestCase):
         def edit(root: Path) -> None:
             script = root / "scripts" / "workflow_protocol.py"
             script.write_text(script.read_text().replace("PROTOCOL_MAJOR = 1", "PROTOCOL_MAJOR = 2"))
+            fixtures.record_scripts(root)
         with tempfile.TemporaryDirectory() as td:
             root, stub = _protocol_target(td, edit=edit)
             with self.assertRaises(UnsupportedWorkflowVersionError) as ctx:
@@ -638,6 +641,7 @@ class ProtocolIdentityTest(unittest.TestCase):
             first = protocol.identity(root)
             state = root / "scripts" / "workflow_state.py"
             state.write_text(state.read_text() + "\n# edited\n")
+            fixtures.record_scripts(root)
             second = protocol.identity(root)
             self.assertNotEqual(first, second)
             self.assertEqual(first.release, second.release)

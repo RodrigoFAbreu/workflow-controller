@@ -50,7 +50,7 @@ class LaunchFixture(TesterFixture):
         kw.setdefault("run", self.controls_for_launch())
         return ct.launch_codex_functional(
             candidate=candidate, flows=[fr.Flow("flow-1", "1", "run the thing")], runtime_root=self.runtime,
-            job_id=kw.pop("job_id", "job1"), work_item_id="item-1", operator_home=self.operator, timeout=20,
+            job_id=kw.pop("job_id", self.job1), work_item_id="item-1", operator_home=self.operator, timeout=20,
             binary_name=str(kw.pop("binary", self.binary)), system_dir=self.system, real_home=self.real_home, **kw)
 
     def controls_for_launch(self):
@@ -59,7 +59,7 @@ class LaunchFixture(TesterFixture):
         import json
 
         def run(command, **kw):
-            layout = ct.codex_sandbox.TesterLayout(self.runtime, "job1")
+            layout = ct.codex_sandbox.TesterLayout(self.runtime, self.job1)
             from controller import codex_sandbox as cs
             built_roots = cs.readable_roots(layout, self.binary, operator_home=self.real_home)
             if command[1] in ("mcp", "features"):
@@ -294,7 +294,7 @@ class SelectionErrorTest(LaunchFixture):
 class RefusalTest(LaunchFixture):
     def test_a_pre_existing_sandbox_refuses_and_is_left_alone(self) -> None:
         self.record()
-        base = self.runtime / "functional" / "job1"
+        base = self.runtime / "functional" / self.job1
         base.mkdir(parents=True)
         (base / "marker").write_text("mine")
         error = self.refusal()

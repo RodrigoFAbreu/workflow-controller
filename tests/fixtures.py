@@ -799,6 +799,17 @@ CANDIDATE_EXECUTABLE_BODY = b"#!/bin/sh\necho native \"$@\"\n"
 CANDIDATE_LAUNCHER_BODY = b'#!/bin/sh\nexec "$WORKFLOW_PRIVATE_EXECUTABLE" "$@"\n'
 
 
+def record_scripts(root: Path) -> None:
+    """Give the installation record of ``root`` the digests of the scripts as they are now, for a test that needs a
+    release with other scripts, not a changed file under the old record."""
+    path = root / ".workflow-manager" / "installation.json"
+    record = json.loads(path.read_text())
+    for rel, entry in record["managed"].items():
+        if rel.startswith("scripts/") and (root / rel).is_file():
+            entry["sha256"] = hashlib.sha256((root / rel).read_bytes()).hexdigest()
+    path.write_text(json.dumps(record, indent=2) + "\n")
+
+
 def install_native_candidate(root: Path, *, body: bytes = CANDIDATE_EXECUTABLE_BODY, launcher: bool = False) -> str:
     """Add the candidate native executable to an installed release: ``scripts/workflow`` at mode ``0755`` and its
     ``sha256`` in the installation record's ``managed`` map (``scripts/workflow_launcher.sh`` too when ``launcher``).

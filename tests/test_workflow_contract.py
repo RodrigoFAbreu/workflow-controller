@@ -1565,12 +1565,13 @@ class RunInPlaceTest(unittest.TestCase):
         _git(self.root, "add", "-A")
         _git(self.root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "base")
 
-    def run_script(self, script: str, **env) -> subprocess.CompletedProcess:
+    def run_script(self, script: str, module_dir: Path | None = None, **env) -> subprocess.CompletedProcess:
         context = {"query": "a test run", "release": "managed", "work_item_id": "x", "cwd": str(self.root),
                    "argv": None, "returncode": None, "stdout_tail": "", "stderr_tail": ""}
         with mock.patch.dict(os.environ, {"PYTHONSTARTUP": "/nonexistent", "PYTHONHOME": "/nonexistent",
                                           "BASH_ENV": "/nonexistent", "ENV": "/nonexistent", **env}):
-            return workflow_contract.run_in_place(self.root, ["bash", "-c", script], timeout=60.0, context=context)
+            return workflow_contract.run_in_place(self.root, ["bash", "-c", script], timeout=60.0, context=context,
+                                                  module_dir=module_dir)
 
     def probe(self, command: str) -> dict:
         completed = self.run_script(command)
@@ -1608,6 +1609,31 @@ class RunInPlaceTest(unittest.TestCase):
         (self.root / "probe.txt").write_text(self.PROBE)
         seen = self.probe(f"python3 -c \"$(cat '{self.root}/probe.txt')\"")
         self.assert_isolated(seen)
+
+    def test_a_script_imports_the_one_beside_it_from_the_folder_that_the_caller_verified(self) -> None:
+        scripts = self.root / "scripts"
+        for planted in ("sitecustomize.py", "secrets.py"):  # D3 refuses these
+            (scripts / planted).unlink()
+        (scripts / "beside.py").write_text("VALUE = 'found'\n")
+        (scripts / "start.py").write_text("import json, os, sys, beside\n"
+                                          "print(json.dumps([beside.VALUE, '' in sys.path, os.environ['PYTHONPATH']]))\n")
+        start = f'python3 "{scripts}/start.py"'
+        self.assertIn(b"No module named 'beside'", self.run_script(start).stderr)
+        done = self.run_script(start, module_dir=scripts)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(json.loads(done.stdout), ["found", False, str(scripts)])
+        self.assertFalse((self.root / "marker").exists())
+        self.assertEqual([p.name for p in (scripts / "__pycache__").iterdir()], ["forged.pyc"])
+
+    def test_a_repository_whose_path_holds_a_colon_is_refused_before_anything_starts(self) -> None:
+        self.root = self.root / "a:b"
+        self.root.mkdir()
+        with mock.patch.object(workflow_contract, "_execute_in_place") as started, \
+                self.assertRaises(WorkflowQueryError) as refused:
+            self.run_script("true", module_dir=self.root / "scripts")
+        self.assertEqual(refused.exception.evidence["reason"], "query_root_unusable")
+        self.assertIn("move the repository to a path without it", refused.exception.message)
+        started.assert_not_called()
 
     def test_the_run_is_in_the_target_and_nothing_is_written_to_its_bytecode_cache(self) -> None:
         (self.root / "scripts" / "mod.py").write_text("X = 1\n")

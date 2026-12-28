@@ -27,6 +27,7 @@ from controller import codex_review_role as crr, codex_worker as cw, codex_worke
 from controller import review, review_recorder, routing, usage, worker  # noqa: E402
 from controller.errors import WorkflowQueryError  # noqa: E402
 from tests import fixtures  # noqa: E402
+from tests.process_fixtures import per_test_job_id  # noqa: E402
 from tests.test_codex_review_role import ARMOUR, RoleCase, message  # noqa: E402
 from tests.test_job import FAKE_IDENTITY  # noqa: E402
 from tests.test_review_recorder import FEEDBACK, STATE, WID  # noqa: E402
@@ -87,7 +88,7 @@ class ReviewJobCase(RoleCase):
 
     def next_id(self) -> str:
         self.ids += 1
-        return f"job{self.ids}"
+        return per_test_job_id(self.id(), self.ids)
 
     def routing_options(self, *, fallback: bool = False) -> routing.RoutingOptions:
         entry = {"harness": "codex", "model": review.DEFAULT_MODEL, "effort": review.DEFAULT_EFFORT}
@@ -115,8 +116,8 @@ class ReviewJobCase(RoleCase):
         (path,) = sorted((self.runtime / "jobs").glob("*.json"))
         return json.loads(path.read_text())
 
-    def job_layout(self, job_id: str = "job1"):
-        return crr.codex_worker_sandbox.WorkerLayout(self.runtime, job_id)
+    def job_layout(self, job_id: str | None = None):
+        return crr.codex_worker_sandbox.WorkerLayout(self.runtime, job_id or self.job1)
 
     def refs(self) -> str:
         return self.snapshot()[2]
@@ -330,11 +331,11 @@ class RowTests:
         self.assertEqual((evidence["code"], evidence["cause"]), (crr.RECORD_REFUSED, "WorkflowQueryError"))
         self.assertIn("state_is_the_truth", evidence)
         kept = evidence["verdict_file"]
-        path = self.runtime / "reviews" / "job1-verdict.md"
+        path = self.runtime / "reviews" / f"{self.job1}-verdict.md"
         self.assertEqual(kept["path"], str(path))
         self.assertEqual((path.stat().st_mode & 0o777, kept["mode"]), (0o600, "0600"))
         self.assertEqual(kept["sha256"], crr.hashlib.sha256(path.read_bytes()).hexdigest())
-        self.assertEqual(sorted(p.name for p in self.runtime.rglob("*verdict*")), ["job1-verdict.md"])
+        self.assertEqual(sorted(p.name for p in self.runtime.rglob("*verdict*")), [f"{self.job1}-verdict.md"])
         self.assertNotIn("verdict", evidence)
         self.assertEqual(calls["n"], 1)
         self.assertFalse(self.layout.worktree.exists())
@@ -365,10 +366,10 @@ class RowTests:
             record = self.step()
         self.assertEqual(record["status"], job.STATUS_FAILED)
         self.assertNotIn(marker, json.dumps(record, default=str))
-        self.assertEqual(self.holders(marker), ["reviews/job1-verdict.md"])
-        self.assertEqual((self.runtime / "reviews/job1-verdict.md").stat().st_mode & 0o777, 0o600)
-        stderr = (self.runtime / "jobs/job1/worker.stderr").read_text()
-        self.assertEqual((self.runtime / "jobs/job1/worker.stdout").read_text(), "")
+        self.assertEqual(self.holders(marker), [f"reviews/{self.job1}-verdict.md"])
+        self.assertEqual((self.runtime / f"reviews/{self.job1}-verdict.md").stat().st_mode & 0o777, 0o600)
+        stderr = (self.runtime / f"jobs/{self.job1}/worker.stderr").read_text()
+        self.assertEqual((self.runtime / f"jobs/{self.job1}/worker.stdout").read_text(), "")
         self.assertIn("OpenAI Codex v0.162.1", stderr)  # the rest of the transcript stays as the diagnostic
 
     def test_a_recorded_review_leaves_the_verdict_text_in_no_stream_file(self) -> None:
@@ -376,8 +377,8 @@ class RowTests:
         self.realistic(marker)
         record = self.step()
         self.assertNotIn(marker, json.dumps(record, default=str))
-        self.assertNotIn("jobs/job1/worker.stdout", self.holders(marker))
-        self.assertNotIn("jobs/job1/worker.stderr", self.holders(marker))
+        self.assertNotIn(f"jobs/{self.job1}/worker.stdout", self.holders(marker))
+        self.assertNotIn(f"jobs/{self.job1}/worker.stderr", self.holders(marker))
 
     def test_a_nonzero_exit_keeps_the_verdict_text_out_of_the_diagnostic_detail(self) -> None:
         """Review round 5, I1: a failed run's ``stream_diagnosis.detail`` is a stdout/stderr tail; the marker is in no
@@ -388,7 +389,7 @@ class RowTests:
                     stderr="OpenAI Codex v0.162.1\nuser\nreview it\ncodex\n" + text + "\ntokens used\n")
         record = self.step()
         self.assertNotIn(marker, json.dumps(record, default=str))
-        persisted = (self.runtime / "jobs/job1.json").read_text()
+        persisted = (self.runtime / f"jobs/{self.job1}.json").read_text()
         self.assertNotIn(marker, persisted)
         self.assertEqual(self.holders(marker), [])
         diagnosis = record["worker"]["stream_diagnosis"]
@@ -554,14 +555,17 @@ class RecoveryTests:
             self.resumed()
 
     def active(self):
-        return worker.LivenessAssessment(verdict=worker.ACTIVE, row="same_boot", reason="test", process=None,
-                                         recorded={"pid": FAKE_GROUP, "pgid": FAKE_GROUP}, current={})
+        return worker.LivenessAssessment(verdict=worker.ACTIVE, row="same_boot", reason="test",
+                                         process=worker.ProcessAnswer(worker.LIVE, "leader_running"),
+                                         recorded={"pid": FAKE_GROUP, "pgid": FAKE_GROUP, "start_ticks": 1}, current={})
 
     def test_resume_phase_one_never_re_attaches_to_a_review_whose_process_is_alive(self) -> None:
         record = self.interrupt_at("preparing")
-        job._persist(self.runtime, record["job_id"], {**record, "worker_process": {"pid": FAKE_GROUP, "pgid": FAKE_GROUP}},
+        job._persist(self.runtime, record["job_id"], {**record, "worker_process": {
+            "pid": FAKE_GROUP, "pgid": FAKE_GROUP, "start_ticks": 1}},
                      event="test")
-        with mock.patch.object(worker, "assess_worker_liveness", return_value=self.active()), \
+        gone = dataclasses.replace(self.active(), verdict=worker.INACTIVE)
+        with mock.patch.object(worker, "assess_worker_liveness", side_effect=[*[self.active()] * 2, *[gone] * 9]), \
                 mock.patch.object(worker, "reattach", side_effect=AssertionError("re-attached")) as reattach, \
                 mock.patch.object(os, "killpg") as killpg, mock.patch.object(os, "kill") as kill:
             self.resumed()

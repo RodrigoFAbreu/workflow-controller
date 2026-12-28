@@ -441,9 +441,17 @@ def find_credentials(*, env: Mapping[str, str] | None = None, url_setting: str |
     return cred
 
 
+#: What :func:`redact_url` answers for an address that it cannot cut safely.
+URL_NOT_SHOWN = "(not shown: it has an @ outside the user part)"
+
+
 def redact_url(url: str | None) -> str | None:
-    """``url`` without any user-info (``user:pass@``)."""
-    return re.sub(r"^(https?://)[^/@]*@", r"\1", url) if url else url
+    """``url`` without any user-info (``user:pass@``), whatever the case of its
+    scheme and up to the last ``@`` before the host. An address that still has
+    an ``@`` may hold a password that was not written percent-encoded:
+    :data:`URL_NOT_SHOWN` stands for the whole of it."""
+    shown = re.sub(r"^(https?://)[^/?#]*@", r"\1", url, flags=re.IGNORECASE) if url else url
+    return URL_NOT_SHOWN if shown and "@" in shown else shown
 
 
 # ---------------------------------------------------------------------------
@@ -550,7 +558,7 @@ class Notifier:
     # -- logging ----------------------------------------------------------
 
     def _log_path(self, run_id: str | None) -> str:
-        return f"runs/{run_id}/{NOTIFICATIONS_LOG}" if run_id else NOTIFICATIONS_LOG
+        return f"runs/{run_id}/{NOTIFICATIONS_LOG}" if runtime.plain_name(run_id) else NOTIFICATIONS_LOG
 
     def _append(self, run_id: str | None, line: dict) -> None:
         line = {"at": self._clock(), **line}

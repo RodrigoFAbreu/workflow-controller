@@ -27,8 +27,9 @@ including as a step of another command's execution, whatever the flag says.
 One run, one engine judgment. Never retry: after any refusal the run ends and the
 user runs the command again. Never an archive the user did not name: the apply
 passes the same names as the preview, none added. The engine stays the authority on
-which archive is prunable, which item is open or recent and which removal is
-interrupted, at the moment of `--apply`; this command re-derives none of it.
+which archive is prunable and belongs to this repository, which item is open or
+recent and which removal is interrupted, at the moment of `--apply`; this command
+re-derives none of it.
 
 1. **Resolve the names** from `$ARGUMENTS` only, never from the confirmation, never
    from `active_work_item_id` and never from a listing: pass the work item id of each

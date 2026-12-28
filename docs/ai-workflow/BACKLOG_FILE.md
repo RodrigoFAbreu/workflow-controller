@@ -34,7 +34,9 @@ Everything is done by one standard-library script,
 
    `file` is required. `roadmap` is optional and defaults to `docs/ROADMAP.md`.
    `generator` is optional: a non-empty array of non-empty strings, an argument
-   vector that is never run through a shell. Unknown keys inside `backlog` are
+   vector that is never run through a shell. A program named without a `/` is
+   looked up in the folders of `PATH` outside the repository; name one inside
+   the repository by its path, for example `.venv/bin/python3`. Unknown keys inside `backlog` are
    refused, and `backlog` must be an object. A missing key, a missing or
    unparsable config, or a config that is not an object all mean "no backlog":
    the repository behaves as before. Only `scripts/workflow_backlog.py` reads

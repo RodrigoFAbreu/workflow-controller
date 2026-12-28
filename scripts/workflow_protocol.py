@@ -46,7 +46,7 @@ import workflow_state  # noqa: E402
 #: The Workflow release these bytes are. A build refuses when it differs
 #: from the manifest's `workflow_version` (CP7); it never reads the
 #: installation record.
-WORKFLOW_RELEASE = "2.29.22"
+WORKFLOW_RELEASE = "2.29.24"
 
 PROTOCOL_NAME = "workflow-orchestration"
 PROTOCOL_MAJOR = 1
@@ -336,7 +336,7 @@ def state_identity(work_item_id: str, state: dict) -> str:
 
 
 def head_commit(repo_root: Path) -> str | None:
-    result = subprocess.run(
+    result = workflow_forge.run_program(
         ["git", "rev-parse", "--verify", "--quiet", "HEAD^{commit}"],
         cwd=repo_root, capture_output=True, text=True,
     )
@@ -1661,7 +1661,7 @@ def _row_37(ctx):
 def _worktree_blob(repo_root: Path, rel_path: str) -> str | None:
     if not (repo_root / rel_path).is_file():
         return None
-    result = subprocess.run(["git", "hash-object", "--", rel_path], cwd=repo_root, capture_output=True, text=True)
+    result = workflow_forge.run_program(["git", "hash-object", "--", rel_path], cwd=repo_root, capture_output=True, text=True)
     return result.stdout.strip() if result.returncode == 0 else None
 
 

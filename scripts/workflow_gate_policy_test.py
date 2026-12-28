@@ -7871,5 +7871,566 @@ class TestPlainCommandMalformedState(unittest.TestCase):
         self.assertIn("`null`", text)
 
 
+# --------------------------------------------------------------------------
+# workflow-2.29.24: the programs that the Workflow starts
+# --------------------------------------------------------------------------
+
+import ast  # noqa: E402
+import signal  # noqa: E402
+
+import workflow_backlog as backlog  # noqa: E402
+
+#: Cases of the shared look-up. `{top}` is an empty folder made for the test. Folders are made first, then files,
+#: programs (a file that can be run) and links (name, target). A place without a leading `/` starts at `{top}`.
+PROGRAM_CASES = json.loads("""
+{
+ "layout": {
+ "folders": [
+  "repo/.git/worktrees/one", "repo/.git/worktrees/gone", "repo/bin", "repo/deep/bin", "linked/bin",
+  "linked-relative", "outer/.git", "outer/inner/.git", "outer/inner/bin", "outer/bin", "outer/.git/modules/sub",
+  "outer/sub/bin", "home/.git/worktrees/away", "home/bin", "home/work/.git", "home/work/bin", "away/bin",
+  "repo-other/bin", "tools", "more", "plain", "odd/.git/worktrees/bad", "broken"
+ ],
+ "files": {
+  "repo/.git/worktrees/one/gitdir": "{top}/linked/.git\\n", "repo/.git/worktrees/one/commondir": "../..\\n",
+  "repo/.git/worktrees/gone/gitdir": "{top}/removed/.git\\n",
+  "linked/.git": "gitdir: {top}/repo/.git/worktrees/one\\n",
+  "linked-relative/.git": "gitdir: ../repo/.git/worktrees/one\\n", "outer/sub/.git": "gitdir: ../.git/modules/sub\\n",
+  "home/.git/worktrees/away/gitdir": "{top}/away/.git\\n", "home/.git/worktrees/away/commondir": "../..\\n",
+  "away/.git": "gitdir: {top}/home/.git/worktrees/away\\n", "odd/.git/worktrees/bad/gitdir": "",
+  "broken/.git": "something else\\n"
+ },
+ "programs": [
+  "repo/bin/tool", "linked/bin/tool", "home/bin/tool", "home/work/bin/tool", "more/tool", "repo-other/bin/tool"
+ ],
+ "links": [
+  ["tools/tool", "../repo/bin/tool"], ["into-repo", "repo/bin"], ["also-repo", "repo"], ["loop", "loop"]
+ ]
+ },
+ "folders": [
+  {"name": "top folder", "place": "repo", "is": ["repo", "linked", "removed"]},
+  {"name": "folder below", "place": "repo/deep", "is": ["repo", "linked", "removed"]},
+  {"name": "by a link", "place": "also-repo/deep", "is": ["repo", "linked", "removed"]},
+  {"name": "folder that does not exist yet", "place": "repo/later/still", "is": ["repo", "linked", "removed"]},
+  {"name": "linked worktree", "place": "linked", "is": ["linked", "repo", "removed"]},
+  {"name": "linked worktree with a relative name", "place": "linked-relative", "is": ["linked-relative", "repo", "linked", "removed"]},
+  {"name": "repository in a repository", "place": "outer/inner", "is": ["outer/inner", "outer"]},
+  {"name": "submodule", "place": "outer/sub", "is": ["outer/sub", "outer"]},
+  {"name": "no repository", "place": "plain", "is": []},
+  {"name": "file of Git without a name", "place": "odd", "is": ["odd"]},
+  {"name": "file .git with another text", "place": "broken", "is": ["broken"]},
+  {"name": "top folder is the home folder", "place": "home", "home": "home", "is": ["away"]},
+  {"name": "folder below that home folder", "place": "home/bin", "home": "home", "is": ["away"]},
+  {"name": "repository below the home folder", "place": "home/work", "home": "home", "is": ["home/work", "away"]},
+  {"name": "home folder by a link", "place": "repo", "home": "also-repo", "is": ["linked", "removed"]},
+  {"name": "home folder above the repository", "place": "outer/inner", "home": ".", "is": ["outer/inner", "outer"]},
+  {"name": "home folder below the top folder", "place": "repo", "home": "repo/deep", "is": ["repo", "linked", "removed"]},
+  {"name": "worktree of a home repository", "place": "away", "home": "home", "is": ["away"]},
+  {"name": "another home folder", "place": "home", "home": "plain", "is": ["home", "away"]}
+ ],
+ "path": [
+  {"name": "missing", "place": "repo", "path": null, "is": null},
+  {"name": "nothing inside", "place": "repo", "path": "{top}/more:/usr/bin", "is": "{top}/more:/usr/bin"},
+  {"name": "order and repeats stay", "place": "repo", "path": "/usr/bin:{top}/more:/usr/bin", "is": "/usr/bin:{top}/more:/usr/bin"},
+  {"name": "folder of the repository", "place": "repo", "path": "{top}/repo/bin:{top}/more", "is": "{top}/more"},
+  {"name": "folder of a linked worktree", "place": "repo", "path": "{top}/linked/bin:{top}/more", "is": "{top}/more"},
+  {"name": "folder of the main checkout", "place": "linked", "path": "{top}/repo/bin:{top}/more", "is": "{top}/more"},
+  {"name": "folder of the outer repository", "place": "outer/inner", "path": "{top}/outer/bin:{top}/more", "is": "{top}/more"},
+  {"name": "folder that begins with the same letters", "place": "repo", "path": "{top}/repo-other/bin", "is": "{top}/repo-other/bin"},
+  {"name": "link to a folder of the repository", "place": "repo", "path": "{top}/into-repo:{top}/more", "is": "{top}/more"},
+  {"name": "two dots", "place": "repo", "path": "{top}/more/../repo/bin:{top}/more", "is": "{top}/more"},
+  {"name": "relative entries", "place": "repo", "path": "bin:./bin:../more:{top}/more", "is": "{top}/more"},
+  {"name": "relative entries without a repository", "place": "plain", "path": "bin:.:{top}/more", "is": "{top}/more"},
+  {"name": "empty entries", "place": "plain", "path": ":{top}/more::", "is": "{top}/more"},
+  {"name": "nothing left", "place": "repo", "path": "bin:{top}/repo/bin:", "is": "/nonexistent"},
+  {"name": "empty", "place": "plain", "path": "", "is": "/nonexistent"},
+  {"name": "home folder is the repository", "place": "home", "home": "home", "path": "{top}/home/bin", "is": "{top}/home/bin"},
+  {"name": "worktree of the repository in the home folder", "place": "home", "home": "home", "path": "{top}/away/bin:{top}/home/bin", "is": "{top}/home/bin"},
+  {"name": "repository below the home folder", "place": "home/work", "home": "home", "path": "{top}/home/work/bin:{top}/home/bin", "is": "{top}/home/bin"}
+ ],
+ "program": [
+  {"name": "found outside", "place": "repo", "path": "{top}/more", "is": "more/tool", "options": false},
+  {"name": "the next one", "place": "repo", "path": "{top}/repo/bin:{top}/more", "is": "more/tool", "options": false},
+  {"name": "link that leads into the repository", "place": "repo", "path": "{top}/tools:{top}/more", "is": "more/tool", "options": true},
+  {"name": "only such a link", "place": "repo", "path": "{top}/tools", "is": null, "options": true, "left_out": "{top}/tools/tool"},
+  {"name": "only one in the repository", "place": "repo", "path": "{top}/repo/bin", "is": null, "options": false, "left_out": "{top}/repo/bin/tool"},
+  {"name": "none at all", "place": "repo", "path": "{top}/plain", "is": null, "options": false},
+  {"name": "the same link for another repository", "place": "outer", "path": "{top}/tools:{top}/more", "is": "tools/tool", "options": false},
+  {"name": "home folder is the repository", "place": "home", "home": "home", "path": "{top}/home/bin:{top}/more", "is": "home/bin/tool", "options": false}
+ ],
+ "kept": [
+  "PATH", "HOME", "SSH_ASKPASS", "GITHUB_TOKEN", "GIT", "GIT_ASKPASS", "GIT_SSH", "GIT_SSH_COMMAND",
+  "GIT_SSH_VARIANT", "GIT_PROXY_COMMAND", "GIT_TERMINAL_PROMPT", "GIT_ALLOW_PROTOCOL", "GIT_PROTOCOL_FROM_USER",
+  "GIT_ATTR_NOSYSTEM", "GIT_CEILING_DIRECTORIES", "GIT_DISCOVERY_ACROSS_FILESYSTEM", "GIT_AUTHOR_DATE",
+  "GIT_AUTHOR_NAME", "GIT_COMMITTER_EMAIL", "GIT_HTTP_USER_AGENT", "GIT_SSL_CAINFO", "GIT_PROXY_SSL_CERT",
+  "GIT_LFS_SKIP_SMUDGE", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_COUNT",
+  "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "GIT_CONFIG_PARAMETERS", "GIT_NO_REPLACE_OBJECTS", "GIT_OPTIONAL_LOCKS"
+ ],
+ "not_kept": [
+  "GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+  "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_REPLACE_REF_BASE", "GIT_GRAFT_FILE", "GIT_SHALLOW_FILE",
+  "GIT_ATTR_SOURCE", "GIT_CONFIG", "GIT_EXTERNAL_DIFF", "GIT_LITERAL_PATHSPECS", "GIT_EXEC_PATH",
+  "GIT_TEMPLATE_DIR", "GIT_TRACE", "GIT_EDITOR", "GIT_SEQUENCE_EDITOR", "GIT_PAGER", "GIT_TEST_FSMONITOR",
+  "GIT_PREFIX", "GIT_ANYTHING_NEW"
+ ]
+}
+""")
+PROGRAM_MODULES = ("workflow_state", "workflow_fingerprint", "workflow_gate_policy", "workflow_protocol",
+                   "workflow_retention", "workflow_backlog", "workflow_forge")
+SHARED_FIRST, SHARED_LAST = "# ---- the shared look-up:", "# ---- end of the shared look-up"
+
+
+def write_program(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    path.chmod(0o755)
+
+
+class ProgramsCase(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.top = Path(temporary.name).resolve()
+        self.home = self.top / "plain-home"
+        self.home.mkdir()
+
+    def env(self, **more) -> dict:
+        kept = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
+        return {**kept, "HOME": str(self.home), "GIT_CONFIG_NOSYSTEM": "1", "GIT_CEILING_DIRECTORIES": str(self.top),
+                "PYTHONDONTWRITEBYTECODE": "1", **more}
+
+    def git(self, place: Path, *args: str) -> str:
+        return subprocess.run(["git", "-c", "user.name=a", "-c", "user.email=a@example.invalid", *args], cwd=place,
+                              env=self.env(), check=True, capture_output=True, text=True).stdout.strip()
+
+    def repository(self, name: str) -> Path:
+        place = self.top / name
+        place.mkdir()
+        self.git(place, "init", "-q", "-b", "main")
+        (place / "file").write_text(name)
+        self.git(place, "add", ".")
+        self.git(place, "commit", "-q", "-m", name)
+        return place
+
+    def python(self, place: Path, code: str, *args: str, **more) -> subprocess.CompletedProcess:
+        """`code` in a process of its own, with `f` for `workflow_forge`."""
+        return subprocess.run([sys.executable, "-B", "-c", f"import sys; sys.path.insert(0, {str(SCRIPTS)!r})\n"
+                               f"import workflow_forge as f\n{code}", *args], cwd=place, env=self.env(**more),
+                              capture_output=True, text=True)
+
+
+class TestProgramTable(ProgramsCase):
+    def setUp(self):
+        super().setUp()
+        layout = PROGRAM_CASES["layout"]
+        for name in layout["folders"]:
+            (self.top / name).mkdir(parents=True, exist_ok=True)
+        for name, text in layout["files"].items():
+            (self.top / name).write_text(self.filled(text))
+        for name in layout["programs"]:
+            write_program(self.top / name, "#!/bin/sh\necho \"$0\"\n")
+        for name, target in layout["links"]:
+            (self.top / name).symlink_to(target)
+
+    def filled(self, text):
+        return None if text is None else text.replace("{top}", str(self.top))
+
+    def folders(self, module, case: dict) -> list[str]:
+        # The folder of the test can lie in the home folder, so a case always has one.
+        return module.repository_folders(self.top / case["place"], home=str(self.top / case.get("home", "plain")))
+
+    def each(self, kind: str):
+        for module in (forge, backlog):
+            for case in PROGRAM_CASES[kind]:
+                yield module, case
+
+    def test_the_folders_of_a_repository(self):
+        for module, case in self.each("folders"):
+            with self.subTest(case["name"], module=module.__name__):
+                own = [folder for folder in self.folders(module, case) if folder.startswith(str(self.top))]
+                self.assertEqual(sorted(own), sorted(str(self.top / name) for name in case["is"]))
+
+    def test_the_path_of_a_program(self):
+        for module, case in self.each("path"):
+            with self.subTest(case["name"], module=module.__name__):
+                self.assertEqual(module.trusted_path(self.filled(case["path"]), self.folders(module, case)),
+                                 self.filled(case["is"]))
+
+    def test_the_program_that_is_found(self):
+        for module, case in self.each("program"):
+            with self.subTest(case["name"], module=module.__name__):
+                folders, path = self.folders(module, case), self.filled(case["path"])
+                found = None if case["is"] is None else str(self.top / case["is"])
+                self.assertEqual(module.which("tool", folders, path), found)
+                home = str(self.top / case.get("home", "plain"))
+                with mock.patch.dict(os.environ, {"HOME": home, "PATH": path}):
+                    if found is None:
+                        with self.assertRaises(FileNotFoundError):
+                            module.run_program(["tool"], cwd=self.top / case["place"], capture_output=True)
+                    else:
+                        ran = module.run_program(["tool"], cwd=self.top / case["place"], capture_output=True)
+                        self.assertEqual(ran.stdout.decode(), f"{found}\n")
+
+    def test_the_variables(self):
+        names = PROGRAM_CASES["kept"] + PROGRAM_CASES["not_kept"]
+        for module in (forge, backlog):
+            self.assertEqual(sorted(module.kept_environment(dict.fromkeys(names, "x"))), sorted(PROGRAM_CASES["kept"]))
+
+    def test_prepare_ai_review_has_the_same_rule(self):
+        text = (SCRIPTS / "prepare-ai-review.sh").read_text()
+        rule = text[text.index("# The physical path of the folder $1."):text.index('UNUSED_REPOSITORY=""')]
+        for name in PROGRAM_CASES["layout"]["programs"] + [name for name, _ in PROGRAM_CASES["layout"]["links"]]:
+            tool = self.top / name
+            if tool.name == "tool":
+                git = tool.with_name("git")
+                git.symlink_to("tool") if tool.is_symlink() else shutil.copy(tool, git)
+        for kind in ("path", "program"):
+            for case in PROGRAM_CASES[kind]:
+                if case["path"] is None:
+                    continue
+                with self.subTest(case["name"]):
+                    ran = subprocess.run(["bash", "-euc", rule + 'printf %s "$PATH"'], cwd=self.top / case["place"],
+                                         env={"PATH": self.filled(case["path"]),
+                                              "HOME": str(self.top / case.get("home", "plain"))},
+                                         executable=shutil.which("bash"), capture_output=True, text=True)
+                    self.assertEqual(ran.stdout, forge.path_for("git", self.filled(case["path"]),
+                                                                self.folders(forge, case)), ran.stderr)
+        for name in re.search(r"for name in (git .*); do", rule)[1].split():
+            with self.subTest(name):
+                tools = self.top / f"tools-{name}"
+                tools.mkdir()
+                (tools / name).symlink_to(self.top / "repo/bin/tool")
+                ran = subprocess.run(["bash", "-euc", rule + 'printf %s "$PATH"'], cwd=self.top / "repo",
+                                     env={"PATH": f"{tools}:{self.top}/more", "HOME": str(self.top / "plain")},
+                                     executable=shutil.which("bash"), capture_output=True, text=True)
+                self.assertEqual(ran.stdout, f"{self.top}/more", ran.stderr)
+        def path_of(place: str, path: str, **env) -> str:
+            return subprocess.run(["bash", "-euc", rule + 'printf %s "$PATH"'], cwd=self.top / place,
+                                  env={"PATH": self.filled(path), "HOME": str(self.top / "plain"), **env},
+                                  executable=shutil.which("bash"), capture_output=True, text=True).stdout
+
+        (self.top / "gone").mkdir()
+        (self.top / "gone/sed").symlink_to("no/such/sed")
+        self.assertEqual(path_of("repo", "{top}/gone"), f"{self.top}/gone")
+        self.assertEqual(path_of("repo", "{top}/linked/bin:{top}/more", SHELLOPTS="noglob"), f"{self.top}/more")
+        file = self.top / "linked/.git"
+        file.write_bytes(file.read_bytes().rstrip(b"\n") + b"\r\n")
+        self.assertEqual(path_of("linked", "{top}/repo/bin:{top}/more"), f"{self.top}/more")
+        names = set(PROGRAM_CASES["kept"] + PROGRAM_CASES["not_kept"]) - {"PATH", "HOME", "GIT_INDEX_FILE"}
+        left = text[text.index('UNUSED_REPOSITORY=""'):text.index("usage() {")]
+        ran = subprocess.run(["bash", "-euc", left + 'printf "%s\\n" "${!GIT_@}" UNUSED="$UNUSED_REPOSITORY"'],
+                             env={**dict.fromkeys(names, "x"), "PATH": os.environ["PATH"]}, capture_output=True,
+                             text=True)
+        self.assertEqual(sorted(ran.stdout.splitlines()),
+                         sorted([name for name in PROGRAM_CASES["kept"] if name.startswith("GIT")
+                                 and name not in ("GIT", "GITHUB_TOKEN")] + ["UNUSED=GIT_DIR and GIT_WORK_TREE"]))
+
+
+class TestProgramStarts(ProgramsCase):
+    def test_both_copies_of_the_look_up_are_equal(self):
+        copies = []
+        for name in ("workflow_forge.py", "workflow_backlog.py"):
+            text = (SCRIPTS / name).read_text()
+            self.assertEqual((text.count(SHARED_FIRST), text.count(SHARED_LAST)), (1, 1), name)
+            copies.append(text[text.index(SHARED_FIRST):text.index(SHARED_LAST)])
+        self.assertEqual(*copies)
+
+    def test_no_module_starts_a_program_in_another_way(self):
+        allowed = {"workflow_retention": {("_start_zstd", "Popen")}, "workflow_forge": {("resolve_gh", "which")}}
+        shared = {("run_program", "run"), ("index_stays", "run"), ("unused_repository", "run"), ("which", "which"),
+                  ("left_out", "which"), ("start_options", "which")}
+        starts = {"subprocess": {"run", "Popen", "call", "check_call", "check_output", "getoutput", "getstatusoutput"},
+                  "shutil": {"which"}, "os": {"system", "popen", "posix_spawn", "posix_spawnp", "fork"}}
+        for name in PROGRAM_MODULES:
+            tree, found = ast.parse((SCRIPTS / f"{name}.py").read_text()), set()
+
+            def visit(node, function):
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and function is None:
+                    function = node.name
+                if isinstance(node, ast.ImportFrom):
+                    self.assertNotIn(node.module, starts, name)
+                if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) \
+                        and isinstance(node.func.value, ast.Name):
+                    owner, attribute = node.func.value.id, node.func.attr
+                    if attribute in starts.get(owner, ()) or owner == "os" and attribute.startswith(("exec", "spawn")):
+                        found.add((function, attribute))
+                for child in ast.iter_child_nodes(node):
+                    visit(child, function)
+            visit(tree, None)
+            with self.subTest(name):
+                self.assertEqual(found, allowed.get(name, set())
+                                 | (shared if name in ("workflow_forge", "workflow_backlog") else set()))
+
+    def test_the_python_in_prepare_ai_review_starts_no_program_in_another_way(self):
+        text = (SCRIPTS / "prepare-ai-review.sh").read_text()
+        for name in ("subprocess", "os.system", "os.popen", "os.exec", "os.spawn"):
+            self.assertNotIn(name, text)
+
+    def install(self, repo: Path) -> None:
+        (repo / "scripts").mkdir()
+        for name in [f"{module}.py" for module in PROGRAM_MODULES] + ["prepare-ai-review.sh"]:
+            shutil.copy(SCRIPTS / name, repo / "scripts" / name)
+        (repo / "docs/ai-workflow").mkdir(parents=True)
+        (repo / STATE_REL).write_text(json.dumps(h.base_state(wi=h.base_work_item())))
+
+    def test_prepare_ai_review_in_a_commit_hook_reads_the_index_of_the_commit(self):
+        """Also with an index that Git writes for this commit alone. A module of the working directory is not read."""
+        repo, linked = self.repository("repo"), self.top / "linked"
+        self.install(repo)
+        (repo / "second").write_text("one")
+        (repo / ".gitignore").write_text(".ai-review/\n")
+        (repo / "deep").mkdir()
+        for name in ("json.py", "workflow_forge.py", "deep/workflow_forge.py", "deep/json.py"):
+            (repo / name).write_text(f"open({str(self.top / 'mark')!r}, 'w').close()\n")
+        self.git(repo, "add", ".")
+        self.git(repo, "commit", "-q", "-m", "installed")
+        self.git(repo, "worktree", "add", "-q", "-b", "other", str(linked))
+        seen = self.top / "seen"
+        write_program(repo / ".git/hooks/pre-commit", f"""#!/bin/sh
+cd deep && '{shutil.which("bash")}' ../scripts/prepare-ai-review.sh HEAD functional-review > '{seen}' 2>&1
+echo "exit $?" >> '{seen}'
+""")
+        for place in (repo, linked):
+            for args, status in ((("-a",), ["M  file", "M  second"]), (("--", "second"), [" M file", "M  second"])):
+                with self.subTest(place.name, args=args):
+                    for name in ("file", "second"):
+                        (place / name).write_text(f"{place.name}{args}")
+                    self.git(place, "commit", "-q", "-m", "x", *args)
+                    self.need_hook(seen)
+                    self.assertIn("exit 0", seen.read_text())
+                    self.assertFalse((self.top / "mark").exists())
+                    changed = (place / ".ai-review/current/CHANGED_FILES.txt").read_text()
+                    self.assertEqual([line for line in changed.splitlines() if line[2:] in (" file", " second")], status)
+                    self.git(place, "add", "file", "second")
+                    self.git(place, "commit", "-q", "--no-verify", "--allow-empty", "-m", "rest")
+                    seen.unlink()
+
+        other = self.repository("other")
+        script = [shutil.which("bash"), "scripts/prepare-ai-review.sh", "HEAD"]
+        ran = subprocess.run([*script, "functional-review"], cwd=repo, capture_output=True, text=True,
+                             env=self.env(GIT_INDEX_FILE=str(other / ".git/index")))
+        self.assertEqual(ran.returncode, 0, ran.stderr)
+        changed = (repo / ".ai-review/current/CHANGED_FILES.txt").read_text()
+        self.assertEqual([line for line in changed.splitlines() if line.startswith(("D", " D", "M", " M", "A", "??"))], [])
+        ran = subprocess.run([*script, "plan", "wi"], cwd=repo, env=self.env(), capture_output=True, text=True)
+        self.assertIn("wi", ran.stderr)
+        self.assertFalse((self.top / "mark").exists())
+
+    def need_hook(self, seen: Path) -> None:
+        """A Git that runs no hook at all, seen with a hook that only writes, cannot run this test."""
+        if seen.exists():
+            return
+        probe, mark = self.repository("probe"), self.top / "probe-mark"
+        write_program(probe / ".git/hooks/pre-commit", f"#!/bin/sh\n: > '{mark}'\n")
+        self.git(probe, "commit", "-q", "--allow-empty", "-m", "x")
+        if mark.exists():
+            self.fail("the hook did not run")
+        self.skipTest("this Git runs no hook")
+
+    def test_programs_of_the_repository_are_not_started(self):
+        """Each command, installed in the repository, starts the Git outside it and nothing inside it."""
+        repo, linked = self.repository("repo"), self.top / "linked"
+        mark, used = self.top / "mark", self.top / "used"
+        self.install(repo)
+        self.git(repo, "remote", "add", "origin", "https://github.com/o/r.git")
+        for name in ("git", "python3", "zstd", "gh", "tar", "mktemp"):
+            write_program(repo / "bin" / name, f"#!/bin/sh\necho {name} >> '{mark}'\nexit 1\n")
+        self.git(repo, "add", ".")
+        self.git(repo, "commit", "-q", "-m", "installed")
+        self.git(repo, "worktree", "add", "-q", "--detach", str(linked))
+        write_program(self.top / "outside/git", f"#!/bin/sh\necho x >> '{used}'\nexec '{shutil.which('git')}' \"$@\"\n")
+        write_program(self.top / "outside/gh", "#!/bin/sh\nexit 1\n")
+        tools = self.top / "tools"
+        tools.mkdir()
+        for name in ("git", "python3"):
+            (tools / name).symlink_to(repo / "bin" / name)
+        python, bash = [sys.executable, "-B"], [shutil.which("bash")]
+        commands = ([*python, "scripts/workflow_state.py", "--acceptance-gate", "wi"],
+                    [*python, "scripts/workflow_fingerprint.py", "HEAD", "--work-item-id", "wi"],
+                    [*python, "scripts/workflow_backlog.py", "check"],
+                    [*python, "scripts/workflow_protocol.py", "verify"],
+                    [*python, "scripts/workflow_retention.py", "report"],
+                    [*bash, "scripts/prepare-ai-review.sh", "HEAD", "plan", "wi"])
+        for place, entry in ((repo, "bin"), (repo, "./bin"), (repo, str(repo / "bin")), (repo, str(tools)),
+                             (linked, "bin"), (linked, str(repo / "bin"))):
+            for command in commands:
+                with self.subTest(" ".join(command[-2:]), place=place.name, entry=entry):
+                    for file in (mark, used):
+                        file.unlink(missing_ok=True)
+                    ran = subprocess.run(command, cwd=place, capture_output=True, text=True,
+                                         env=self.env(PATH=f"{entry}:{self.top}/outside:{os.environ['PATH']}"))
+                    self.assertFalse(mark.exists(), ran.stderr)
+                    self.assertTrue(used.exists(), ran.stdout + ran.stderr)
+
+    def test_gh_is_taken_only_from_an_absolute_folder(self):
+        repo, near = self.repository("repo"), self.top / "near"
+        for place in (near / "bin", self.top / "far"):
+            write_program(place / "gh", "#!/bin/sh\n")
+        code = ("f._temp_roots = lambda: []\n"
+                "try:\n    print(f.resolve_gh(sys.argv[1])['path'])\n"
+                "except f.ForgeUnavailableError as error:\n    print(error)")
+        for place, entries in ((near, "bin"), (near, "./bin"), (near / "bin", ""), (near / "bin", ".")):
+            with self.subTest(entries):
+                ran = self.python(place, code, str(repo), PATH=f"{entries}:{self.top}/far")
+                self.assertEqual((ran.stdout, ran.stderr), (f"{self.top}/far/gh\n", ""))
+                ran = self.python(place, code, str(repo), PATH=f"{entries}:{self.top}/none")
+                self.assertEqual((ran.stdout, ran.stderr), ("gh is not installed (not found on PATH)\n", ""))
+
+    def test_a_checkout_that_git_does_not_list_refuses_its_gh(self):
+        outer = self.repository("outer")
+        inner = self.repository("outer/inner")
+        write_program(outer / "bin/gh", "#!/bin/sh\n")
+        with mock.patch.dict(os.environ, {"PATH": f"{outer}/bin"}), mock.patch.object(forge, "_temp_roots", list):
+            with self.assertRaisesRegex(forge.ForgeUndecidableError, "inside the repository or a worktree"):
+                forge.resolve_gh(inner)
+
+    def test_the_query_of_a_repository_takes_no_program_of_it(self):
+        repo = self.repository("repo")
+        write_program(repo / "bin/tool", "#!/bin/sh\necho inside\n")
+        write_program(self.top / "more/tool", "#!/bin/sh\necho outside\n")
+        with mock.patch.dict(os.environ, {"PATH": f"{repo}/bin:{self.top}/more:{os.environ['PATH']}"}):
+            self.assertEqual(forge._default_run(["tool"], 60, repo), "outside\n")
+
+    def test_every_temporary_checkout_names_its_repository(self):
+        found = {}
+        for name in ("workflow_state", "workflow_fingerprint"):
+            for node in ast.parse((SCRIPTS / f"{name}.py").read_text()).body:
+                calls = [call for call in ast.walk(node) if isinstance(call, ast.Call)
+                         and isinstance(call.func, ast.Attribute) and call.func.attr == "belongs_to"]
+                if calls:
+                    found.setdefault(name, {})[node.name] = len(calls)
+        self.assertEqual(found, {
+            "workflow_state": {"_materialize_pinned_worktree_at_commit": 1, "_execute_verifier_isolated": 1,
+                               "replay_completion_obligation": 1},
+            "workflow_fingerprint": {"_plan_pin_diff": 1}})
+
+    def test_which_index_of_the_caller_stays(self):
+        repo, other, linked = self.repository("repo"), self.repository("other"), self.top / "linked"
+        self.git(repo, "worktree", "add", "-q", "--detach", str(linked))
+        (repo / "deep").mkdir()
+        scratch = self.repository("scratch")
+        own = self.git(linked, "rev-parse", "--absolute-git-dir")
+        with mock.patch.dict(forge._FOR, clear=True):
+            forge.belongs_to(scratch, repo)
+            for place, index, stays in (
+                    (repo, repo / ".git/index", True), (repo, ".git/index", True), (repo / "deep", ".git/index", True),
+                    (repo, repo / ".git/next-index-1.lock", True), (repo, self.top / "index", True),
+                    (linked, f"{own}/index", True), (linked, repo / ".git/index", False),
+                    (linked, ".git/index", False), (repo, f"{own}/index", False), (repo, other / ".git/index", False),
+                    (repo / "deep", "../other/.git/index", False),
+                    (scratch, self.top / "index", False), (scratch, scratch / ".git/index", False)):
+                with self.subTest(place=place, index=index), \
+                        mock.patch.dict(os.environ, {"GIT_INDEX_FILE": str(index)}):
+                    self.assertIs(forge.index_stays(place), stays)
+
+    def test_a_temporary_folder_belongs_to_a_repository(self):
+        repo, scratch = self.repository("repo"), self.repository("scratch")
+        write_program(repo / "bin/tool", "#!/bin/sh\n")
+        with mock.patch.dict(os.environ, {"PATH": f"{repo}/bin:{os.environ['PATH']}"}), \
+                mock.patch.dict(forge._FOR, clear=True):
+            self.assertEqual(forge.run_program(["tool"], cwd=scratch).returncode, 0)
+            forge.belongs_to(scratch, repo)
+            for place in (scratch, scratch / ".git"):
+                with self.assertRaises(FileNotFoundError):
+                    forge.run_program(["tool"], cwd=place)
+
+    def test_a_generator_is_found_by_its_path_only_when_it_is_in_the_repository(self):
+        repo = self.repository("repo")
+        write_program(repo / "bin/make-page", "#!/bin/sh\necho \"$WORKFLOW_BACKLOG_SHA256\"\n")
+        with mock.patch.dict(os.environ, {"PATH": f"{repo}/bin:{os.environ['PATH']}"}):
+            self.assertIsNone(backlog.which("make-page", backlog.repository_folders(repo)))
+            with self.assertRaises(FileNotFoundError):
+                backlog.run_program(["make-page"], cwd=str(repo), capture_output=True)
+            ran = backlog.run_program(["bin/make-page"], cwd=str(repo), capture_output=True,
+                                      env=dict(os.environ, WORKFLOW_BACKLOG_SHA256="abc"))
+            self.assertEqual((ran.returncode, ran.stdout), (0, b"abc\n"))
+
+    def test_the_folder_decides_which_repository_is_read(self):
+        one, two = self.repository("one"), self.repository("two")
+        code = ("r = lambda *a: f.run_program(['git', *a], cwd=sys.argv[1], capture_output=True, text=True)\n"
+                "print(r('rev-parse', '--absolute-git-dir').stdout + r('status', '--porcelain').stdout, end='')")
+        for name, value in (("GIT_DIR", two / ".git"), ("GIT_WORK_TREE", two), ("GIT_COMMON_DIR", two / ".git"),
+                            ("GIT_OBJECT_DIRECTORY", two / ".git/objects"), ("GIT_INDEX_FILE", two / ".git/index")):
+            with self.subTest(name):
+                ran = self.python(self.top, code, str(one), **{name: str(value)})
+                self.assertEqual((ran.stdout, ran.stderr), (f"{one}/.git\n", ""))
+
+    def test_a_setting_of_the_caller_and_one_of_the_workflow_reach_git(self):
+        one = self.repository("one")
+        code = "print(f.run_program(['git', 'config', 'a.b'], capture_output=True, text=True).stdout, end='')"
+        ran = self.python(one, code, GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="a.b", GIT_CONFIG_VALUE_0="c")
+        self.assertEqual(ran.stdout, "c\n")
+        ran = self.python(one, code, GIT_CONFIG_PARAMETERS="'a.b'='d'")
+        self.assertEqual(ran.stdout, "d\n")
+        env = {**os.environ, "GIT_NO_REPLACE_OBJECTS": "1"}
+        self.assertEqual(forge.program_options("git", one, env)["env"]["GIT_NO_REPLACE_OBJECTS"], "1")
+
+    def test_a_commit_hook_reads_the_index_of_its_commit(self):
+        """In the main checkout and in a linked worktree, for a whole commit and for `git commit -a`, for which Git
+        writes an index of its own."""
+        repo, linked = self.repository("repo"), self.top / "linked"
+        self.git(repo, "worktree", "add", "-q", "-b", "other", str(linked))
+        seen = self.top / "seen"
+        code = (f"import sys; sys.path.insert(0, {str(SCRIPTS)!r}); import workflow_forge as f; "
+                "print(f.run_program(['git', 'diff', '--cached', '--name-only'], capture_output=True, "
+                "text=True).stdout, end='')")
+        write_program(repo / ".git/hooks/pre-commit",
+                      f"#!/bin/sh\n'{sys.executable}' -B -c \"{code}\" > '{seen}' 2>&1\n")
+        for place in (repo, linked):
+            for step, args in enumerate((("commit", "-q", "-m", "x"), ("commit", "-q", "-a", "-m", "y"),
+                                         ("commit", "-q", "-m", "z", "--", "file"))):
+                with self.subTest(place.name, args=args):
+                    (place / "file").write_text(f"{place.name}{step}")
+                    if "-a" not in args:
+                        self.git(place, "add", "file")
+                    self.git(place, *args)
+                    self.need_hook(seen)
+                    self.assertEqual(seen.read_text(), "file\n")
+                    seen.unlink()
+
+    def test_the_line_about_a_repository_of_the_environment(self):
+        one, plain = self.repository("one"), self.top / "plain"
+        plain.mkdir()
+        line = f"note: no Git repository at or above {plain}; GIT_DIR of the environment is not used\n"
+        named = {"GIT_DIR": str(one / ".git")}
+        code = "[f.run_program(['git', 'rev-parse', 'HEAD', 'no-such'], capture_output=True) for _ in 'ab']"
+        self.assertEqual(self.python(plain, code, **named).stderr, line)
+        self.assertEqual(self.python(plain, code).stderr, "")
+        self.assertEqual(self.python(one, code, **named).stderr, "")
+        script = [shutil.which("bash"), str(SCRIPTS / "prepare-ai-review.sh"), "HEAD", "plan", "wi"]
+        ran = subprocess.run(script, cwd=plain, env=self.env(**named), capture_output=True, text=True)
+        self.assertEqual((ran.returncode, ran.stderr), (1, line + "error: not inside a git repository\n"))
+        ran = subprocess.run(script, cwd=plain, env=self.env(), capture_output=True, text=True)
+        self.assertEqual((ran.returncode, ran.stderr), (1, "error: not inside a git repository\n"))
+
+    def test_an_exit_code_is_read_when_the_caller_ignores_sigchld(self):
+        code = ("import workflow_backlog as b, workflow_retention as r, subprocess\n"
+                "print(f.run_program(['false']).returncode, b.run_program(['false']).returncode)\n")
+        zstd = "import workflow_retention as r\np = r._start_zstd(['/bin/sh', '-c', 'exit 3'])\nprint(p.wait())"
+        for text, shown in ((code, "1 1\n"), (zstd, "3\n")):
+            ran = subprocess.run([sys.executable, "-B", "-c", f"import sys; sys.path.insert(0, {str(SCRIPTS)!r})\n"
+                                  f"import workflow_forge as f\n{text}"], env=self.env(), capture_output=True,
+                                 text=True,
+                                 preexec_fn=lambda: signal.signal(signal.SIGCHLD, signal.SIG_IGN))
+            self.assertEqual((ran.stdout, ran.stderr), (shown, ""))
+
+    def test_a_start_from_a_thread_when_the_caller_ignores_sigchld(self):
+        code = ("import signal, threading\nseen = []\n"
+                "def start():\n"
+                "    try:\n        seen.append(f.run_program(['false']).returncode)\n"
+                "    except OSError as error:\n        seen.append(type(error).__name__)\n"
+                "def thread():\n"
+                "    one = threading.Thread(target=start)\n    one.start()\n    one.join()\n"
+                "signal.signal(signal.SIGCHLD, signal.SIG_IGN)\n"
+                "thread()\nstart()\nthread()\nprint(*seen)")
+        ran = self.python(self.top, code)
+        self.assertEqual((ran.stdout, ran.stderr), ("ChildProcessError 1 1\n", ""))
+
+    def test_the_syntax_is_that_of_python_3_10(self):
+        for name in PROGRAM_MODULES:
+            ast.parse((SCRIPTS / f"{name}.py").read_text(), feature_version=(3, 10))
+
+
+
 if __name__ == "__main__":
     unittest.main()

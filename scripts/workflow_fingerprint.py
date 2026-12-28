@@ -220,6 +220,8 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Callable, Mapping, NamedTuple
 
+import workflow_forge as forge
+
 # A bundle-verification run must never write bytecode into a bundle
 # directory it is hashing -- that would change bundle_id as a side effect
 # of verifying it. Set unconditionally, not left to the caller's
@@ -728,9 +730,9 @@ def literal_pathspec_env() -> dict[str, str]:
 
 def _run(args: list[str], cwd: Path, input_bytes: bytes | None = None) -> str:
     if input_bytes is None:
-        result = subprocess.run(args, cwd=cwd, check=True, capture_output=True, text=True)
+        result = forge.run_program(args, cwd=cwd, check=True, capture_output=True, text=True)
         return result.stdout
-    result = subprocess.run(args, cwd=cwd, check=True, capture_output=True, input=input_bytes)
+    result = forge.run_program(args, cwd=cwd, check=True, capture_output=True, input=input_bytes)
     return result.stdout.decode()
 
 
@@ -745,7 +747,7 @@ def resolve_base(repo_root: Path, base: str) -> str:
     invalid base must fail before any manifest work starts — resolves
     PROTO-R7-002."""
     try:
-        out = subprocess.run(
+        out = forge.run_program(
             ["git", "rev-parse", "--verify", f"{base}^{{commit}}"],
             cwd=repo_root, check=True, capture_output=True, text=True,
         ).stdout
@@ -793,7 +795,7 @@ def _core_file_mode_enabled(repo_root: Path) -> bool:
     """Whether Git honours the filesystem executable bit in this repository
     — resolves OPUS-R8-003. Git's own default is true; `--type=bool`
     normalizes any spelling (`true`/`1`/`yes`) to `true`/`false`."""
-    result = subprocess.run(
+    result = forge.run_program(
         ["git", "config", "--type=bool", "core.fileMode"],
         cwd=repo_root, capture_output=True, text=True,
     )
@@ -829,7 +831,7 @@ def _read_bytes_at_source(repo_root: Path, rel_path: Path | str, at_commit: str 
     rel = _to_posix(rel_path)
     if at_commit is None:
         return (repo_root / rel).read_bytes()
-    result = subprocess.run(
+    result = forge.run_program(
         ["git", "show", f"{at_commit}:{rel}"], cwd=repo_root, capture_output=True,
     )
     if result.returncode != 0:
@@ -842,7 +844,7 @@ def _path_exists_at_source(repo_root: Path, rel_path: Path | str, at_commit: str
     if at_commit is None:
         full = repo_root / rel
         return full.is_file() and not full.is_symlink()
-    result = subprocess.run(
+    result = forge.run_program(
         ["git", "cat-file", "-e", f"{at_commit}:{rel}"], cwd=repo_root, capture_output=True,
     )
     return result.returncode == 0
@@ -975,7 +977,7 @@ def _validate_plan_stage_metadata_path(
 ) -> None:
     if at_commit is None:
         _validate_repo_relative_file(repo_root, field_name, value)
-        tracked = subprocess.run(
+        tracked = forge.run_program(
             ["git", "--literal-pathspecs", "ls-files", "--error-unmatch", "--", value],
             cwd=repo_root, capture_output=True, env=literal_pathspec_env(),
         )
@@ -983,7 +985,7 @@ def _validate_plan_stage_metadata_path(
             raise InvalidPlanStageMetadataPathError(f"{field_name} {value!r} is not a tracked path")
     else:
         _validate_repo_relative_path_grammar(field_name, value)
-        out = subprocess.run(
+        out = forge.run_program(
             ["git", "--literal-pathspecs", "ls-tree", at_commit, "--", value],
             cwd=repo_root, check=True, capture_output=True, text=True, env=literal_pathspec_env(),
         ).stdout.strip()
@@ -1624,7 +1626,7 @@ def _snapshot_commit(repo_root: Path, commit: str, rel_path: str) -> dict:
     `:x` names that file, never pathspec magic for `x` (implementation
     review round 2, `I1`); the output's own (possibly quoted) path field
     is never read."""
-    out = subprocess.run(
+    out = forge.run_program(
         ["git", "--literal-pathspecs", "ls-tree", commit, "--", rel_path],
         cwd=repo_root, check=True, capture_output=True, text=True, env=literal_pathspec_env(),
     ).stdout.strip()
@@ -3226,7 +3228,7 @@ def _pinned_git_diff(args: list[str], cwd: Path, *, prefixes: tuple[str, str] = 
     diff driver, no textconv, no colour, explicit prefixes, no renames,
     `-U3`, `GIT_DIFF_OPTS` removed from the environment), as bytes. A
     `--no-index` diff exits 1 when the sides differ; that is not a failure."""
-    result = subprocess.run(
+    result = forge.run_program(
         ["git", "--literal-pathspecs", "diff", *_PINNED_DIFF_OPTIONS,
          f"--src-prefix={prefixes[0]}", f"--dst-prefix={prefixes[1]}", *args],
         cwd=cwd, capture_output=True,
@@ -3611,6 +3613,7 @@ def _plan_pin_diff(old_pin_dir: Path, new_pin_dir: Path) -> bytes:
     new_files = _pin_files(Path(new_pin_dir))
     diff = b""
     with tempfile.TemporaryDirectory() as tmp:
+        forge.belongs_to(tmp, new_pin_dir)
         os.symlink(Path(old_pin_dir).resolve(), Path(tmp) / "a")
         os.symlink(Path(new_pin_dir).resolve(), Path(tmp) / "b")
         for rel in sorted(set(old_files) | set(new_files)):
@@ -5399,7 +5402,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     repo_root = Path(
-        subprocess.run(
+        forge.run_program(
             ["git", "rev-parse", "--show-toplevel"],
             check=True, capture_output=True, text=True,
         ).stdout.strip()

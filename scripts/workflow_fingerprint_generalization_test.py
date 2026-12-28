@@ -141,7 +141,8 @@ class TestSecondWorkItemProducesDistinctIdentity(unittest.TestCase):
             repo.commit_plan_docs_as_base()
             scripts_dir = repo.root / "scripts"
             scripts_dir.mkdir(parents=True, exist_ok=True)
-            shutil.copy(_REAL_SCRIPTS_DIR / "workflow_fingerprint.py", scripts_dir / "workflow_fingerprint.py")
+            for name in ("workflow_fingerprint.py", "workflow_forge.py"):
+                shutil.copy(_REAL_SCRIPTS_DIR / name, scripts_dir / name)
             result = subprocess.run(
                 ["python3", str(scripts_dir / "workflow_fingerprint.py"),
                  "--work-item-id", "second-item"],
@@ -161,7 +162,8 @@ class TestSecondWorkItemProducesDistinctIdentity(unittest.TestCase):
             repo.commit_plan_docs_as_base()
             scripts_dir = repo.root / "scripts"
             scripts_dir.mkdir(parents=True, exist_ok=True)
-            shutil.copy(_REAL_SCRIPTS_DIR / "workflow_fingerprint.py", scripts_dir / "workflow_fingerprint.py")
+            for name in ("workflow_fingerprint.py", "workflow_forge.py"):
+                shutil.copy(_REAL_SCRIPTS_DIR / name, scripts_dir / name)
             result = subprocess.run(
                 ["python3", str(scripts_dir / "workflow_fingerprint.py"),
                  repo.base, "--write-manifest"],
@@ -2422,8 +2424,9 @@ class TestPrepareAiReviewShImplementationStageHeadGuard(unittest.TestCase):
             self._write_review_request(repo, work_item_id, repo.base, impl_head_2)
             self._write_state_entry(repo, work_item_id, base=repo.base, head=impl_head_2, revision=2)
 
-            fake_bin = repo.root / "fake-bin"
-            fake_bin.mkdir()
+            # Outside the repository: a program in it is never started.
+            fake_bin = Path(tempfile.mkdtemp(prefix="wf-fake-bin-"))
+            self.addCleanup(shutil.rmtree, fake_bin, ignore_errors=True)
             fake_tar = fake_bin / "tar"
             fake_tar.write_text(
                 "#!/bin/sh\n"

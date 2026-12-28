@@ -430,7 +430,7 @@ def clear_caches() -> None:
 
 
 def _git(repo_root: Path, *args: str, input: bytes | None = None, check: bool = True) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", *args], cwd=repo_root, input=input, capture_output=True, check=check)
+    return forge.run_program(["git", *args], cwd=repo_root, input=input, capture_output=True, check=check)
 
 
 def _git_text(repo_root: Path, *args: str) -> str:

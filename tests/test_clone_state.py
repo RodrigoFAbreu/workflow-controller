@@ -141,7 +141,8 @@ class UnseenWorkTest(CloneCase):
                 clone = self.fresh(job)
                 self.assertEqual((clone / "a.bin").read_bytes(), pointer)
                 self.assert_holds_none(clone, job)
-        with unittest.mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": str(settings)}):
+        # Without the system's settings: Git prefers a `process` of the same filter that they may name.
+        with unittest.mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": str(settings), "GIT_CONFIG_NOSYSTEM": "1"}):
             git(self.tmp, "clone", "-q", str(self.root), str(self.tmp / "own"))
         self.assertTrue(mark.exists())  # a clone of the person's own does run it
 

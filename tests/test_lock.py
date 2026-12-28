@@ -39,11 +39,12 @@ import threading
 import time
 import unittest
 import unittest.mock
+import uuid
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from controller import job, lock  # noqa: E402
+from controller import job, lock, worker  # noqa: E402
 from controller.errors import (  # noqa: E402
     ControllerError,
     GitDirectoryUnresolvableError,
@@ -96,6 +97,11 @@ if member == 0:
 print(member, flush=True)
 sys.stdin.readline()
 '''.replace("__LIFETIME__", str(process_fixtures.LEFTOVER_LIFETIME_SECONDS))
+
+
+def _marked(tag: str) -> dict:
+    """The environment of a worker whose job has this mark."""
+    return {**os.environ, worker.OWNERSHIP_VAR: tag}
 
 
 def _spawn(test_case: unittest.TestCase, args: list[str], **kwargs) -> subprocess.Popen:
@@ -267,6 +273,7 @@ class InheritedDescriptorTest(unittest.TestCase):
         lock.acquire_lifecycle_lock(root).release()
 
     def test_background_grandchild_keeps_the_lock_and_exit_45_names_recorded_worker_and_other_holder(self) -> None:
+        # As a worker leaves it: what it started carries the mark of the job.
         root = process_fixtures.scratch_git_repo(self)
         held = lock.acquire_lifecycle_lock(root)
         self.addCleanup(held.release)
@@ -279,8 +286,9 @@ class InheritedDescriptorTest(unittest.TestCase):
 
         # Runs after _spawn's own cleanup has killed the group (LIFO order).
         self.addCleanup(_await_member_gone)
+        tag = f"job-orphan-{uuid.uuid4().hex}"
         leader = _spawn(self, [sys.executable, "-c", _LEADER_WITH_BACKGROUND_MEMBER, str(held.fd)],
-                        pass_fds=(held.fd,), stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+                        pass_fds=(held.fd,), stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=_marked(tag))
         member = int(leader.stdout.readline())
         member_box.append(member)
         leader_stat = process_fixtures.read_stat(leader.pid)
@@ -309,6 +317,7 @@ class InheritedDescriptorTest(unittest.TestCase):
         record = {
             "schema_version": 1,
             "job_id": "job-orphan",
+            "ownership_tag": tag,
             "target_repo": str(root),
             "status": "LAUNCHED",
             "worker_process": process_fixtures.worker_process_dict(leader.pid, start_ticks=leader_ticks),
@@ -322,17 +331,16 @@ class InheritedDescriptorTest(unittest.TestCase):
         git_dir = lock.resolve_git_dir(root)
         self.assertIn(f"holds the lifecycle lock on {git_dir}", message)
         self.assertIn(f"fuser -v {git_dir}", message)
-        # The recorded worker, named through the member scan (its leader is gone).
-        self.assertIn("job-orphan", message)
-        self.assertIn(f"pid {leader.pid}", message)
-        self.assertIn(f"running process(es) {member} are in its recorded process group {leader.pid}", message)
-        self.assertIn("verify those processes", message)
-        self.assertIn(f"kill -TERM -- -{leader.pid}", message)
+        # What the recorded worker left is named by its mark (the leader is gone, so no group is named).
+        self.assertIn(f"Job job-orphan's worker has ended, but 1 process(es) it owns are still running: pid {member} (",
+                      message)
+        self.assertIn(f"or end them (`kill {member}`)", message)
+        self.assertNotIn("kill -TERM", message)
         # ... and the other-holder sentence.
         self.assertIn("is that job's recorded stdin anchor (worker_anchor)", message)
         self.assertEqual(ctx.exception.evidence["lock_path"], str(git_dir))
         self.assertEqual(ctx.exception.evidence["recorded_workers"],
-                         [{"job_id": "job-orphan", "verdict": "active"}])
+                         [{"job_id": "job-orphan", "verdict": "inactive"}])
 
         # Ending the group frees the lock.
         process_fixtures.kill_group(leader.pid)
@@ -402,8 +410,9 @@ class InheritedDescriptorTest(unittest.TestCase):
         self.assertNotIn("waiting_run", ctx.exception.evidence)
 
     def test_exit_45_keeps_recorded_worker_guidance_when_a_worker_holds_the_lock_and_a_bystander_run_waits(self) -> None:
-        # Implementation review round 9, missing test: a recorded worker holds
-        # the lock while an unrelated live run has a waiting-looking record.
+        # Implementation review round 9, missing test: what a recorded worker
+        # left holds the lock while an unrelated live run has a waiting-looking
+        # record. It carries no mark, so it is named, and no command ends it.
         root = process_fixtures.scratch_git_repo(self)
         held = lock.acquire_lifecycle_lock(root)
         self.addCleanup(held.release)
@@ -439,13 +448,14 @@ class InheritedDescriptorTest(unittest.TestCase):
         with self.assertRaises(LifecycleWorkerActiveError) as ctx:
             job._acquire_lifecycle_lock(runtime, managed_repo)
         message = ctx.exception.message
-        self.assertIn("job-orphan", message)
-        self.assertIn(f"kill -TERM -- -{leader.pid}", message)
+        self.assertIn("Job job-orphan's recorded worker cannot be verified from here", message)
+        self.assertIn(f"running process(es) {member} have the number of its process group", message)
+        self.assertNotIn("`kill", message)
         self.assertNotIn("run-w", message)
         self.assertNotIn("no worker is running", message)
         self.assertNotIn("waiting_run", ctx.exception.evidence)
         self.assertEqual(ctx.exception.evidence["recorded_workers"],
-                         [{"job_id": "job-orphan", "verdict": "active"}])
+                         [{"job_id": "job-orphan", "verdict": "unverifiable"}])
 
 
 # ---------------------------------------------------------------------------
@@ -455,6 +465,50 @@ class InheritedDescriptorTest(unittest.TestCase):
 
 def _open_fds() -> set[str]:
     return set(os.listdir("/proc/self/fd"))
+
+
+class ReplacedGitDirectoryTest(unittest.TestCase):
+    """The git directory may be replaced between the open and the lock: a lock on the old one excludes nobody."""
+
+    def _replacing(self, git_dir: Path, times: int):
+        real, left = lock.fcntl.flock, [times]
+
+        def flock(fd, operation):
+            if left[0]:
+                left[0] -= 1
+                old = git_dir.with_name(f"old-{left[0]}")
+                git_dir.rename(old)
+                shutil.copytree(old, git_dir)
+            return real(fd, operation)
+
+        return unittest.mock.patch.object(lock.fcntl, "flock", side_effect=flock)
+
+    def test_the_lock_is_on_the_directory_that_is_there_afterwards(self) -> None:
+        root = process_fixtures.scratch_git_repo(self)
+        git_dir, before = lock.resolve_git_dir(root), _open_fds()
+        with self._replacing(git_dir, 1):
+            held = lock.acquire_lifecycle_lock(root)
+        self.addCleanup(held.release)
+        self.assertEqual(os.fstat(held.fd).st_ino, git_dir.stat().st_ino)
+        self.assertEqual(_try_acquire_in_another_process(root), "LifecycleWorkerActiveError")
+        held.release()
+        self.assertEqual(_open_fds(), before)
+
+    def test_a_directory_that_keeps_being_replaced_or_is_gone_is_refused(self) -> None:
+        root = process_fixtures.scratch_git_repo(self)
+        git_dir, before = lock.resolve_git_dir(root), _open_fds()
+        with self._replacing(git_dir, 1000), self.assertRaises(LifecycleLockError):
+            lock.acquire_lifecycle_lock(root)
+        real = lock.fcntl.flock
+
+        def removing(fd, operation):
+            git_dir.rename(git_dir.with_name("gone"))
+            return real(fd, operation)
+
+        with unittest.mock.patch.object(lock.fcntl, "flock", side_effect=removing), \
+                self.assertRaises(LifecycleLockError):
+            lock.acquire_lifecycle_lock(root)
+        self.assertEqual(_open_fds(), before)
 
 
 class LifecycleLockErrorTest(unittest.TestCase):

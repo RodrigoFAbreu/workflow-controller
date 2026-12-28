@@ -37,8 +37,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from controller import cli, handoff, job, protocol, review, settings, usage, worker  # noqa: E402
 from controller.anchor import OWNERSHIP_VAR  # noqa: E402
 from controller.errors import (  # noqa: E402
-    JobAbandonRefusedError, PendingJobReconciliationError, ReviewLaunchRefusedError, RuntimeContainmentError,
-    WorkflowProtocolRefusedError,
+    JobAbandonRefusedError, LifecycleWorkerActiveError, LifecycleWorkerUnverifiableError, PendingJobReconciliationError,
+    ReviewLaunchRefusedError, RuntimeContainmentError, WorkflowProtocolRefusedError,
+    WorkflowReleaseChangedError,
 )
 from tests import fake_codex, fixtures, process_fixtures  # noqa: E402
 from tests.test_protocol_decision import IDENTITY  # noqa: E402
@@ -1309,6 +1310,111 @@ class ReplayTest(_ReviewCase):
         self.assertEqual(len(self.resume()), 1)
         self.assertEqual(len(self.shared()["ledger"]), 1)
 
+    def names_another_process(self, record: dict, **fields) -> subprocess.Popen:
+        """The record's number is now that of a process of somebody else, which leads a group of its own."""
+        time.sleep(0.05)  # a start time has steps of 10 ms: the two must differ
+        other = process_fixtures.spawn_sleeper(self)
+        process = {**record["worker_process"], "pid": other.pid, "pgid": other.pid, **fields}
+        path = self.runtime_root / "jobs" / f"{record['job_id']}.json"
+        path.write_text(json.dumps({**record, "worker_process": process}))
+        return other
+
+    def test_a_group_recorded_without_a_start_time_is_not_ended(self) -> None:
+        record, proc = self.killed_controller(flush_process=True)
+        other = self.names_another_process(record, start_ticks=None)
+        with self.assertRaises(LifecycleWorkerUnverifiableError) as raised:
+            self.resume()
+        self.assertIn(record["job_id"], raised.exception.message)
+        self.assertIsNone(other.poll())
+        proc.wait(timeout=10)  # what carries the job's own mark is ended all the same
+        self.assertEqual(self.records()[0]["status"], job.STATUS_LAUNCHED)
+        other.kill()
+        other.wait()
+        [resumed] = self.resume()
+        self.assertEqual(resumed["status"], job.STATUS_INTERRUPTED)
+
+    def group_without_its_leader(self, record: dict) -> int:
+        """The recorded leader has ended; a process without the job's mark is in a group with its number."""
+        pgid, member = process_fixtures.spawn_group_without_leader(self)
+        process = {**record["worker_process"], "pid": pgid, "pgid": pgid}
+        path = self.runtime_root / "jobs" / f"{record['job_id']}.json"
+        path.write_text(json.dumps({**record, "worker_process": process}))
+        return member
+
+    def abandon(self, record: dict, *, acknowledge: bool = False) -> dict:
+        return job.abandon(self.life.inspect(), identity=IDENTITY, runtime=self.runtime_root,
+                           job_id=record["job_id"], acknowledge_unverifiable_worker=acknowledge)
+
+    def test_a_group_without_its_recorded_leader_gets_no_signal_and_the_operator_closes_the_record(self) -> None:
+        record, proc = self.killed_controller(flush_process=True)
+        member = self.group_without_its_leader(record)
+        for call in (self.resume, lambda: self.abandon(record)):
+            with self.assertRaises(LifecycleWorkerUnverifiableError) as raised:
+                call()
+            self.assertIn(f"running process(es) {member} have the number of its process group",
+                          raised.exception.message)
+            self.assertNotIn("`kill", raised.exception.message)
+            self.assertEqual(self.records()[0]["status"], job.STATUS_LAUNCHED)
+        proc.wait(timeout=10)  # what carries the job's own mark is ended all the same
+        closed = self.abandon(record, acknowledge=True)
+        self.assertEqual(closed["status"], job.STATUS_INTERRUPTED)
+        self.assertEqual((closed["worker_liveness"]["verdict"], closed["worker_liveness"]["acknowledged"]),
+                         (worker.UNVERIFIABLE, True))
+        self.assertIsNotNone(process_fixtures.read_stat(member))
+
+    def test_the_operators_statement_closes_no_record_whose_own_processes_run(self) -> None:
+        for flush in (True, False):  # known by its start time; by the mark of the job alone
+            with self.subTest(flush=flush):
+                self.setUp()
+                record, proc = self.killed_controller(flush_process=flush)
+                before = self.records()
+                with self.assertRaises(LifecycleWorkerActiveError) as raised:
+                    self.abandon(record, acknowledge=True)
+                self.assertIn("no flag overrides it", raised.exception.message)
+                self.assertIn(f"`workflow-controller resume {self.life.inspect().root}` ends them",
+                              raised.exception.message)
+                self.assertIsNone(proc.poll())
+                self.assertEqual(self.records(), before)
+
+    def test_a_record_of_another_pid_namespace_is_closed_by_the_operators_statement(self) -> None:
+        record, proc = self.killed_controller(flush_process=True)
+        proc.kill()
+        proc.wait()
+        record["worker_process"]["pid_namespace"] = "pid:[4026539999]"
+        (self.runtime_root / "jobs" / f"{record['job_id']}.json").write_text(json.dumps(record))
+        with self.assertRaises(LifecycleWorkerUnverifiableError) as raised:
+            self.abandon(record)
+        self.assertIn(f"resume --abandon {record['job_id']} --acknowledge-unverifiable-worker", raised.exception.message)
+        self.assertEqual(self.abandon(record, acknowledge=True)["status"], job.STATUS_INTERRUPTED)
+
+    def test_a_group_of_an_earlier_boot_is_not_looked_for_among_the_processes_of_this_one(self) -> None:
+        record, proc = self.killed_controller(flush_process=True)
+        proc.kill()
+        proc.wait()
+        other = self.names_another_process(record, boot_id="00000000-0000-4000-8000-000000000000")
+        [resumed] = self.resume()
+        self.assertEqual(resumed["status"], job.STATUS_INTERRUPTED)
+        self.assertIsNone(other.poll())
+
+    def test_a_group_whose_number_another_process_has_now_is_not_ended(self) -> None:
+        record, proc = self.killed_controller(flush_process=True)
+        proc.kill()
+        proc.wait()
+        other = self.names_another_process(record)  # the start time stays that of the ended process
+        [resumed] = self.resume()
+        self.assertEqual(resumed["status"], job.STATUS_INTERRUPTED)
+        self.assertIsNone(other.poll())
+
+    def test_the_record_names_a_release_that_changed_before_the_start(self) -> None:
+        changed = WorkflowReleaseChangedError("the scripts are not the ones", evidence={})
+        for error, message in ((changed, "the scripts are not the ones"),
+                               (WorkflowProtocolRefusedError("no answer", evidence={}), "the currency check could not run")):
+            with self.subTest(error=type(error).__name__), \
+                    mock.patch.object(job.protocol_decision, "check_currency", side_effect=error), \
+                    self.assertRaises(type(error)):
+                self.step()
+            self.assertEqual(self.records()[-1]["reconciliation_evidence"]["message"], message)
+
     def test_a_record_that_never_launched_is_released_with_no_charge(self) -> None:
         record, proc = self.killed_controller(flush_process=False)
         proc.kill()
@@ -1372,7 +1478,8 @@ class ReplayTest(_ReviewCase):
             with self.assertRaises(Exception) as caught:
                 self.resume()
         self.assertEqual(type(caught.exception).__name__, "LifecycleWorkerUnverifiableError")
-        self.assertIsNone(proc.poll())
+        self.assertEqual(self.records()[0]["status"], job.STATUS_LAUNCHED)
+        proc.wait(timeout=10)  # it carries the mark of the job
 
 
 if __name__ == "__main__":

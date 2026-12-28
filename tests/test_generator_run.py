@@ -111,10 +111,13 @@ class CheckLandingTest(Fixture):
         mutate()
         return self.commit()
 
-    def test_a_clean_range_none_and_the_base_itself_pass(self) -> None:
+    def test_a_head_that_cannot_be_read_is_refused(self) -> None:
+        exc = self.refused("surface_landing_touched", gr.check_landing, self.root, self.base, None)
+        self.assertIn("cannot be read", exc.message)
+
+    def test_a_clean_range_and_the_base_itself_pass(self) -> None:
         head = self.land(lambda: write(self.root, "src/b.txt", "b\n"))
         gr.check_landing(self.root, self.base, head)
-        gr.check_landing(self.root, self.base, None)
         gr.check_landing(self.root, self.base, self.base)
 
     def test_each_status_letter_on_the_surface_is_refused(self) -> None:
@@ -312,14 +315,17 @@ class CheckCopySourcesTest(Fixture):
 
     def test_the_guarded_run_passes_the_implementation_stage_to_the_generator(self) -> None:
         argv: list[list[str]] = []
+        folders: list[Path] = []
 
         def fake(root, args, **kw):
             argv.append(args)
+            folders.append(kw["module_dir"])
             return mock.Mock(returncode=0, stdout=b"", stderr=b"")
 
         with mock.patch.object(gr.workflow_contract, "run_in_place", side_effect=fake):
             gr.run(self.root, stage="implementation", base_commit=self.base, work_item_id=WID)
         self.assertEqual(argv[0][-3:], [self.base, "implementation", WID])
+        self.assertEqual(folders, [self.root / "scripts"])
 
     def test_a_changed_link_tracked_or_untracked_is_refused_and_an_ignored_one_is_not_a_candidate(self) -> None:
         os.symlink(str(self.canary), self.root / "src/tracked-link")

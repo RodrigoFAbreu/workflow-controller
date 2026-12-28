@@ -194,6 +194,12 @@ class TagVersionTest(unittest.TestCase):
             _tag(self.checkout, name)
         self.assertEqual(version.tag_version(self.checkout), "1.0.0")
 
+    def test_a_separator_inside_a_tag_name_does_not_start_another_name(self) -> None:
+        _tag(self.checkout, "v1.0.0")
+        for separator in ("\u2028", "\u2029", "\x85"):
+            _tag(self.checkout, f"other{separator}v9.9.9")
+        self.assertEqual(version.tag_version(self.checkout), "1.0.0")
+
     def test_a_tag_off_the_history_is_ignored(self) -> None:
         base = fixtures.current_head(self.checkout)
         _tag(self.checkout, "v1.0.0")

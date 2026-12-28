@@ -76,6 +76,7 @@ class _Target:
         script = self.root / "scripts" / "workflow_protocol.py"
         script.write_text(script.read_text().replace(f'WORKFLOW_RELEASE = "{self.release(script=True)}"',
                                                      f'WORKFLOW_RELEASE = "{release}"'))
+        fixtures.record_scripts(self.root)
         fixtures.commit_all(self.root, f"release {release}")
         self.stub = fixtures.write_stub_workflow_manager(self.td / "workflow-manager", release=release)
 
@@ -115,11 +116,11 @@ class _Target:
         with contextlib.ExitStack() as stack:
             stack.enter_context(mock.patch.object(worker, "launch", launch or launch_double))
             stack.enter_context(mock.patch.object(protocol, "next_action", wrapped))
+            self.calls = calls
             try:
                 result = job.execute_step(target, identity=IDENTITY, runtime=self.runtime)
             except _Stopped:
                 result = None
-        self.calls = calls
         return result, launches
 
 
@@ -294,6 +295,61 @@ class ExecutedBytesBindingTest(unittest.TestCase):
                 call()
             self.assertEqual(raised.exception.evidence["changed_scripts"], ["scripts/workflow_state.py"])
 
+    def test_a_changed_script_is_named_in_the_text_of_the_change(self) -> None:
+        target = _Target(self)
+        target.step()
+        (record,) = target.records()
+        admitted = target.inspect()
+        script = target.root / "scripts" / "workflow_state.py"
+        script.write_text(script.read_text() + "\n# edited\n")
+        what, _then, evidence = job._protocol_identity_change(admitted)
+        self.assertTrue(what.startswith(
+            f"{target.root}'s Workflow identity changed since this step was admitted under Workflow 2.7.0; managed "
+            "scripts changed: scripts/workflow_state.py (the Workflow script scripts/workflow_state.py differs"), what)
+        self.assertEqual(evidence["changed_scripts"], ["scripts/workflow_state.py"])
+        message = job._protocol_release_change(target.root, record)["message"]
+        self.assertTrue(message.startswith(
+            f"{target.root}'s Workflow identity changed since the job was decided under Workflow 2.7.0; managed "
+            "scripts changed: scripts/workflow_state.py (the Workflow script scripts/workflow_state.py differs"), message)
+
+    def test_a_script_removed_while_the_last_check_runs_is_a_changed_release(self) -> None:
+        target = _Target(self)
+        script = target.root / "scripts" / "workflow_state.py"
+
+        def answered_then_removed(real, number, *args, **kwargs):
+            answer = real(*args, **kwargs)
+            if number == 3:
+                script.unlink()
+            return answer
+
+        with self.assertRaises(WorkflowReleaseChangedError) as raised:
+            target.step(next_action=answered_then_removed)
+        self.assertEqual(raised.exception.evidence["changed_scripts"], ["scripts/workflow_state.py"])
+        self.assertTrue(job.never_launched(target.records()[0]))
+
+    def test_a_script_replaced_while_the_last_check_runs_starts_no_worker(self) -> None:
+        target = _Target(self)
+        script = target.root / "scripts" / "workflow_state.py"
+        launches = []
+
+        def answered_then_replaced(real, number, *args, **kwargs):
+            answer = real(*args, **kwargs)
+            if number == 3:  # after the decision and the check before the record: the check before the spawn
+                script.write_text(script.read_text() + "\n# replaced after the last answer\n")
+            return answer
+
+        def launch(*args, **kwargs):
+            launches.append(args)
+            raise _Stopped
+
+        with self.assertRaises(WorkflowReleaseChangedError) as raised:
+            target.step(launch=launch, next_action=answered_then_replaced)
+        self.assertEqual((len(target.calls), launches), (3, []))
+        self.assertEqual(raised.exception.evidence["changed_scripts"], ["scripts/workflow_state.py"])
+        (record,) = target.records()
+        self.assertEqual(record["status"], job.STATUS_FAILED)
+        self.assertTrue(job.never_launched(record))
+
     def test_a_script_replaced_between_the_identity_check_and_reconcile_fails_the_job(self) -> None:
         target = _Target(self)
         target.step()
@@ -341,7 +397,7 @@ class NativeExecutableJobTest(unittest.TestCase):
         self.assertEqual(caught.exception.code, "WORKFLOW_RELEASE_CHANGED")
         error = caught.exception.evidence["protocol_error"]["evidence"]
         self.assertEqual((error["reason"], error["path"]), ("protocol_script_modified", "scripts/workflow"))
-        self.assertNotIn("changed_scripts", caught.exception.evidence)
+        self.assertEqual(caught.exception.evidence["changed_scripts"], ["scripts/workflow"])
 
     def test_a_coherent_change_of_record_and_bytes_moves_the_digest_and_is_refused(self) -> None:
         target = _native_target(self)
@@ -389,6 +445,7 @@ class IdentityRecheckTest(unittest.TestCase):
         admitted = target.inspect()
         script = target.root / "scripts" / "workflow_protocol.py"
         script.write_text(script.read_text().replace('WORKFLOW_RELEASE = "2.7.0"', 'WORKFLOW_RELEASE = "2.7.1"'))
+        fixtures.record_scripts(target.root)
         exc = self._refused(target, admitted)
         self.assertEqual(exc.evidence["installed_protocol_release"], "2.7.1")
 
@@ -403,8 +460,9 @@ class IdentityRecheckTest(unittest.TestCase):
         target = _Target(self)
         admitted = target.inspect()
         (target.root / "scripts" / "workflow_protocol.py").write_text("raise SystemExit(3)\n")
+        fixtures.record_scripts(target.root)
         exc = self._refused(target, admitted)
-        self.assertIn("protocol_error", exc.evidence)
+        self.assertEqual(exc.evidence["protocol_error"]["evidence"]["reason"], "protocol_no_document")
 
     def test_a_release_change_between_invocations_admits_a_fresh_run_and_fails_the_old_jobs_resume(self) -> None:
         target = _Target(self)
@@ -926,6 +984,61 @@ class OutcomesEvidenceTest(_TesterCase):
         launched = len(life.tasks)
         self.assertEqual(life.step()["status"], job.STATUS_FINISHED)
         self.assertEqual(life.tasks[launched:], ["apply-functional-review"])
+
+    def test_a_stop_after_the_results_leaves_the_findings_for_the_applier(self) -> None:
+        class Stop(BaseException):
+            """The Controller is killed."""
+
+        life = self.life(flows=2)
+        life.plan = [("flow-1", "passed", None), ("flow-2", "failed", "defect")]
+        with mock.patch.object(functional_review, "outcome_of", side_effect=Stop), self.assertRaises(Stop):
+            life.step()
+        (record,) = life.tester_records()
+        self.assertEqual(record["status"], job.STATUS_LAUNCHED)
+        self.assertEqual(set(life.evidence()), {"flow-1", "flow-2"})
+        self.assertIn(f"Run: controller:{record['job_id']}", life.findings_path().read_text())
+        self.assertEqual(life.row(), "38")
+
+    def test_findings_that_cannot_be_written_leave_no_result_in_the_workflow(self) -> None:
+        life = self.life(flows=2)
+        life.plan = [("flow-1", "passed", None), ("flow-2", "failed", "defect")]
+        life.findings_path().mkdir(parents=True)
+        with self.assertRaises(OSError):
+            life.step()
+        life.findings_path().rmdir()
+        (record,) = life.tester_records()
+        self.assertEqual((record["status"], life.evidence()), (job.STATUS_FAILED, {}))
+        self.assertEqual(life.row(), "38e")  # the next step tests again
+
+    def test_a_refused_defect_puts_the_earlier_findings_file_back(self) -> None:
+        for earlier in (None, "# the findings of an earlier round\n"):
+            with self.subTest(earlier=earlier):
+                life = self.life(flows=2)
+                life.plan = [("flow-1", "passed", None), ("flow-2", "failed", "defect")]
+                if earlier is not None:
+                    life.findings_path().parent.mkdir(parents=True, exist_ok=True)
+                real = protocol.record_external_result
+
+                def refuse_the_defect(root, item, kind, path, **kwargs):
+                    if "flow-2" in Path(path).name:
+                        raise _stale()
+                    if earlier is not None:
+                        self.assertIn("flow-2", life.findings_path().read_text())
+                    return real(root, item, kind, path, **kwargs)
+
+                def earlier_file(*args, **kwargs):
+                    if earlier is not None:
+                        life.findings_path().write_text(earlier)
+                    return entries(*args, **kwargs)
+
+                entries = functional_review.complete_entries
+                with mock.patch.object(protocol, "record_external_result", refuse_the_defect), \
+                        mock.patch.object(functional_review, "complete_entries", earlier_file):
+                    record = life.step()
+                self.assertEqual(record["functional"]["gate"], functional_review.GATE_RECORDING_REFUSED)
+                self.assertEqual(record["functional"]["recorded"], ["flow-1"])
+                left = life.findings_path().read_text() if life.findings_path().exists() else None
+                self.assertEqual(left, earlier)
 
     def test_a_flow_the_tester_left_out_is_an_environment_limit_with_a_valid_log_digest(self) -> None:
         life = self.life(flows=2)

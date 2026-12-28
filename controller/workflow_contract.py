@@ -585,7 +585,7 @@ _OWNERSHIP_VAR = "WORKFLOW_CONTROLLER_OWNERSHIP"
 
 def run_in_place(
     root: Path, argv: list[str], *, timeout: float, context: dict, ownership_tag: str | None = None,
-    executable_path: Path | None = None,
+    executable_path: Path | None = None, module_dir: Path | None = None,
 ) -> subprocess.CompletedProcess:
     """Run ``argv`` from ``root``, in the target itself, with an interpreter configuration that loads nothing the
     target could have written (``workflow-controller-h4e3b``, D4). The caller has already verified the files the
@@ -604,9 +604,17 @@ def run_in_place(
     touches what it writes (I2 of the h4e3b review). ``executable_path``, when given (``controller.generator_run``,
     for a release that carries Workflow's native executable), is set last as ``WORKFLOW_PRIVATE_EXECUTABLE``, the
     path the in-place launchers exec; with none given the variable is absent, whatever the caller's environment
-    held (``workflow-controller-nx1``, D5, D6). ``context`` carries
+    held (``workflow-controller-nx1``, D5, D6). ``module_dir``, when given, is the folder whose files the caller has
+    verified: it is ``PYTHONPATH`` in place of the empty directory, because a script of the Workflow may import another
+    one beside it and ``PYTHONSAFEPATH`` keeps a script's own folder off ``sys.path``. A ``root`` with a ``:`` in it cannot
+    stand in ``PYTHONPATH``, which the generator needs too, and is refused before anything starts. ``context`` carries
     ``query``, the operation's name in messages, and is updated as :func:`run_in_private_copy`'s is. Raises only
     :class:`WorkflowQueryError`."""
+    if os.pathsep in str(root):
+        raise WorkflowQueryError(
+            f"{context['query']} was not run: the repository's path {root} holds a {os.pathsep!r}, which separates the "
+            "folders of PYTHONPATH; move the repository to a path without it",
+            evidence={**context, "reason": "query_root_unusable"})
     try:
         scratch = tempfile.TemporaryDirectory(prefix=_PRIVATE_DIR_PREFIX)
     except OSError as exc:
@@ -614,7 +622,7 @@ def run_in_place(
     try:
         completed = _prepare_and_execute_in_place(Path(scratch.name), argv, root=root, timeout=timeout,
                                                   context=context, ownership_tag=ownership_tag,
-                                                  executable_path=executable_path)
+                                                  executable_path=executable_path, module_dir=module_dir)
     except BaseException as exc:
         try:
             scratch.cleanup()
@@ -631,7 +639,7 @@ def run_in_place(
 
 def _prepare_and_execute_in_place(
     private_dir: Path, argv: list[str], *, root: Path, timeout: float, context: dict,
-    ownership_tag: str | None = None, executable_path: Path | None = None,
+    ownership_tag: str | None = None, executable_path: Path | None = None, module_dir: Path | None = None,
 ) -> subprocess.CompletedProcess:
     deadline = time.monotonic() + timeout
     try:
@@ -642,6 +650,8 @@ def _prepare_and_execute_in_place(
         raise _private_copy_failed(context, "prepare the private interpreter directories", exc) from exc
     env = _git_isolation(root, private_dir, context=context, timeout=timeout, deadline=deadline, real_index=True)
     env = interpreter_environment(env, private_dir)
+    if module_dir is not None:
+        env["PYTHONPATH"] = str(module_dir)
     if ownership_tag:
         inherited = env.get(_OWNERSHIP_VAR)
         env[_OWNERSHIP_VAR] = f"{inherited}:{ownership_tag}" if inherited else ownership_tag

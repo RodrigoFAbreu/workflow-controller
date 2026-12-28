@@ -162,6 +162,24 @@ def _runner(ceiling: Path, *, fetch: bool = False) -> gitrepo.Runner:
     return gitrepo.subprocess_runner(env)
 
 
+def _branch_commit(root: Path, branch: str, runner: gitrepo.Runner) -> str | None:
+    """The commit of the local branch ``branch``, or ``None`` when there is no such branch. A branch whose commit is
+    not in the object store is an unreadable one, never a missing one: it raises ``GitOperationError``."""
+    ref = f"refs/heads/{branch}"
+    commit = gitrepo.ref_commit(root, ref, runner=runner, no_optional_locks=True)
+    if commit is None:
+        gitrepo.check_ref_object(root, ref, f"the branch {branch}", runner=runner)
+    return commit
+
+
+def ref_left_fields(message: str | None, job_id: str) -> dict:
+    """The fields of a ``landing`` block whose landing ref could not be deleted: ``message`` keeps its words and gets
+    the ref and the command that deletes it."""
+    ref = f"{gitrepo.LANDING_REF_PREFIX}{job_id}"
+    left = f"the landing ref could not be deleted; delete it with `git update-ref -d {ref}`"
+    return {"ref_left": True, "ref": ref, "message": f"{message}; {left}" if message else left}
+
+
 def _refuse(cause: str, message: str, **kw: Any) -> CodexLandingError:
     return CodexLandingError(cause, message, **kw)
 
@@ -182,7 +200,7 @@ def verify_move(managed_repo: Any, tip: str, branch: str, *, runner: gitrepo.Run
         head = gitrepo.head_state(root, runner=runner, no_optional_locks=True)
         if head.branch != branch:
             return f"HEAD is on {head.branch or 'a detached commit'}, not on {branch}"
-        branch_commit = gitrepo.ref_commit(root, f"refs/heads/{branch}", runner=runner, no_optional_locks=True)
+        branch_commit = _branch_commit(root, branch, runner)
         if branch_commit != tip:
             return f"the branch {branch} is at {branch_commit}, not at {tip}"
         changes = gitrepo.tracked_changes(root, runner=runner, no_optional_locks=True)
@@ -324,8 +342,7 @@ def _check_managed(managed_root: Path, prepared: Any, runtime_root: Path, runner
     """D3 (3): the managed branch and tree are as the Controller left them, the runtime root lies outside the managed
     root and the managed repository defines no config hook."""
     head = gitrepo.head_state(managed_root, runner=runner, no_optional_locks=True)
-    branch_commit = gitrepo.ref_commit(managed_root, f"refs/heads/{prepared.branch}", runner=runner,
-                                       no_optional_locks=True)
+    branch_commit = _branch_commit(managed_root, prepared.branch, runner)
     if head.branch != prepared.branch or branch_commit != prepared.base:
         raise _refuse("managed_branch_moved",
                       f"the managed branch {prepared.branch} is at {branch_commit} (HEAD on "
@@ -351,8 +368,7 @@ def _classify_after_merge(managed_root: Path, prepared: Any, tip: str, runner: g
     classify by where the branch stands. ``None`` means the move holds (the merge did its work and only its report was
     lost) and the landing is ``landed``."""
     try:
-        branch_commit = gitrepo.ref_commit(managed_root, f"refs/heads/{prepared.branch}", runner=runner,
-                                           no_optional_locks=True)
+        branch_commit = _branch_commit(managed_root, prepared.branch, runner)
     except (GitOperationError, OSError, subprocess.TimeoutExpired) as exc:
         return _refuse("landing_unverified", f"the merge did not report success ({failure}) and the branch could not "
                        f"be read afterwards: {getattr(exc, 'message', exc)}", moved=True)
@@ -407,7 +423,7 @@ def land(managed_repo: Any, prepared: Any, runtime_root: Path, job_id: str, *, w
             _check_clone(prepared, read)
             _check_managed(managed_root, prepared, runtime_root, read)
             clone = Path(prepared.path)
-            tip = gitrepo.ref_commit(clone, f"refs/heads/{branch}", runner=read, no_optional_locks=True)
+            tip = _branch_commit(clone, branch, read)
             if tip is None:
                 raise _refuse("not_a_descendant", f"the clone has no branch {branch}")
             state["tip"] = tip
@@ -477,8 +493,9 @@ def land(managed_repo: Any, prepared: Any, runtime_root: Path, job_id: str, *, w
     assert result is not None
     if not ref_left:
         return result
+    left = ref_left_fields(result.message, job_id)
     return Landing(result.outcome, result.cause, result.base, result.tip, result.branch, result.commits,
-                   result.moved, True, result.dirty, result.message, f"{gitrepo.LANDING_REF_PREFIX}{job_id}")
+                   result.moved, left["ref_left"], result.dirty, left["message"], left["ref"])
 
 
 def unfinished_work(clone: Path | str, runtime_root: Path, job_id: str) -> dict | None:
@@ -589,7 +606,7 @@ def decide(managed_repo: Any, record: dict) -> Recovery:
         root = Path(managed_repo.root)
         job_id = str(record.get("job_id") or "")
         runner = _runner(Path(clone_path).parent)
-        branch_commit = gitrepo.ref_commit(root, f"refs/heads/{branch}", runner=runner, no_optional_locks=True)
+        branch_commit = _branch_commit(root, branch, runner)
         if branch_commit is None:
             raise ValueError(f"the branch {branch} cannot be read")
         delete_ref = bool(job_id)

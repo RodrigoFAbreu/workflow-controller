@@ -289,6 +289,7 @@ class InstalledReleaseRefusalTest(unittest.TestCase):
     def test_protocol_major_2_is_refused(self) -> None:
         script = self.root / "scripts" / "workflow_protocol.py"
         script.write_text(script.read_text().replace("PROTOCOL_MAJOR = 1", "PROTOCOL_MAJOR = 2"))
+        fixtures.record_scripts(self.root)
         with self.assertRaises(UnsupportedWorkflowVersionError) as ctx:
             _admit_installation(self.root)
         self.assertEqual("unsupported_protocol_major", ctx.exception.evidence["reason"])

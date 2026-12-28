@@ -8,6 +8,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -34,8 +35,8 @@ USER_ONLY = "---\ndescription: only the user\ndisable-model-invocation: true\n--
 class LaunchFixture(Fixture):
     def setUp(self) -> None:
         super().setUp()
-        # Each test's own inherited tag: the classes of this module run in parallel shards, and a deadline kills every
-        # process of the user carrying the exact tag, so a shared `...:job1` would let one shard kill another's fake.
+        # Each test's own inherited tag: the classes of this module run in parallel shards, and
+        # `tagged` below looks for the tag, so a shared `...:<job id>` would let one shard see another's fake.
         inherited = os.environ.get(review.OWNERSHIP_VAR)
         self.tag_prefix = f"{inherited + ':' if inherited else ''}{self.id().rsplit('.', 1)[-1]}-{os.getpid()}"
         self.enterContext(mock.patch.dict(os.environ, {review.OWNERSHIP_VAR: self.tag_prefix}))
@@ -64,9 +65,9 @@ class LaunchFixture(Fixture):
         self.recorded = True
         return digest
 
-    def controls(self, job_id: str = "job1", *, servers: bool = False, composed: dict | None = None):
+    def controls(self, job_id: str | None = None, *, servers: bool = False, composed: dict | None = None):
         """A runner for the controls that starts no process; the composed answer is the worker's own policy."""
-        layout = ws.WorkerLayout(self.runtime, job_id)
+        layout = ws.WorkerLayout(self.runtime, job_id or self.job1)
 
         def run(command, **kw):
             kind = command[1]
@@ -85,7 +86,7 @@ class LaunchFixture(Fixture):
     def launch(self, task: str = "/do-thing now", **kw) -> worker.WorkerResult:
         if not self.recorded:
             self.record()
-        job_id = kw.setdefault("job_id", "job1")
+        job_id = kw.setdefault("job_id", self.job1)
         kw.setdefault("run", self.controls(job_id))
         kw.setdefault("timeout", 20)
         kw.setdefault("cwd", ws.WorkerLayout(self.runtime, job_id).worktree)
@@ -101,8 +102,8 @@ class LaunchFixture(Fixture):
     def execs(self) -> list[dict]:
         return [entry for entry in fake_codex.read_log(self.log) if entry["kind"] == "exec"]
 
-    def credential_copy(self, job_id: str = "job1") -> Path:
-        return ws.WorkerLayout(self.runtime, job_id).codex_home / review.CODEX.credential_file
+    def credential_copy(self, job_id: str | None = None) -> Path:
+        return ws.WorkerLayout(self.runtime, job_id or self.job1).codex_home / review.CODEX.credential_file
 
     def tagged(self, tag: str) -> list[int]:
         found = []
@@ -112,7 +113,7 @@ class LaunchFixture(Fixture):
                     for item in (entry / "environ").read_bytes().split(b"\0"):
                         value = item.decode("utf-8", "replace").partition("=")[2] \
                             if item.startswith(f"{review.OWNERSHIP_VAR}=".encode()) else ""
-                        if value == f"{self.tag_prefix}:{tag}":
+                        if value.partition(":run-")[0] == f"{self.tag_prefix}:{tag}":
                             found.append(int(entry.name))
                 except OSError:
                     continue
@@ -151,7 +152,7 @@ class CleanRunTest(LaunchFixture):
     def test_the_child_environment_carries_the_job_id_as_its_ownership_tag(self) -> None:
         self.launch()
         (entry,) = self.execs()
-        self.assertEqual(entry["env"][review.OWNERSHIP_VAR], f"{self.tag_prefix}:job1")
+        self.assertRegex(entry["env"][review.OWNERSHIP_VAR], f"^{re.escape(self.tag_prefix)}:{self.job1}:run-[0-9a-f]{{16}}$")
 
     def test_a_deadline_kill_leaves_a_process_tagged_with_another_job_alive(self) -> None:
         other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"],
@@ -161,7 +162,7 @@ class CleanRunTest(LaunchFixture):
         self.script(verdict="hang", message="late", descendant=True)
         outcome = self.launch(timeout=2)
         self.assertEqual(outcome.outcome, worker.INTERRUPTED)
-        self.assertEqual(self.tagged("job1"), [])
+        self.assertEqual(self.tagged(self.job1), [])
         self.assertIsNone(other.poll())
         self.assertEqual(self.tagged("other-job"), [other.pid])  # the detector sees a live tagged process
 
@@ -245,7 +246,7 @@ class ControlsTest(LaunchFixture):
 
     def test_check_composed_refuses_before_exec_and_removes_the_credential_copy(self) -> None:
         import copy
-        layout = ws.WorkerLayout(self.runtime, "job1")
+        layout = ws.WorkerLayout(self.runtime, self.job1)
         roots = ws.readable_roots(layout, self.binary, python=Path(sys.executable).resolve(),
                                   operator_home=self.real_home)
         bad = copy.deepcopy(composed_for(layout, roots))
@@ -272,7 +273,7 @@ class OutcomeTest(LaunchFixture):
         outcome = self.launch(timeout=2)
         self.assertEqual((outcome.outcome, outcome.subtype), (worker.INTERRUPTED, cw.SUBTYPE_TIMEOUT))
         self.assertLess(time.monotonic() - started, 15)
-        self.assertEqual(self.tagged("job1"), [])
+        self.assertEqual(self.tagged(self.job1), [])
         self.assertFalse(self.credential_copy().exists())
 
     def test_termination_by_a_signal_without_a_timeout_is_interrupted(self) -> None:
@@ -417,7 +418,7 @@ class LauncherTest(LaunchFixture):
     def test_an_option_codex_has_no_counterpart_for_is_a_type_error(self) -> None:
         for option in ("stdout_path", "stderr_path", "permission_mode", "ownership_tag"):
             with self.subTest(option=option), self.assertRaises(TypeError):
-                cw.CodexLauncher().launch("/do-thing", runtime_root=self.runtime, job_id="job1",
+                cw.CodexLauncher().launch("/do-thing", runtime_root=self.runtime, job_id=self.job1,
                                           operator_home=self.operator, cwd=self.worktree, timeout=1, **{option: "x"})
 
     def test_the_launcher_satisfies_the_protocol_and_for_harness_reaches_it_for_a_fixture_role(self) -> None:

@@ -648,7 +648,7 @@ def snapshot_repository(root: Path, *, feedback_dir: Path | None = None, state_i
     modified file shows, which an unchanged ``status`` cannot), the real
     feedback directory's digest and the protocol's state identity. Git is run
     without optional locks, so the snapshot does not write ``.git``."""
-    quiet = ["--no-optional-locks", "-c", "core.fsmonitor=false"]
+    quiet = ["--no-optional-locks", *gitrepo.QUIET_READ_OPTIONS]
     head = gitrepo._git(root, [*quiet, "rev-parse", "HEAD"], None).strip()
     status = gitrepo._git(root, [*quiet, "status", "--porcelain=v1", "-z"], None)
     if exclude:  # the job's own directory, and a collapsed untracked parent of it, are not the worktree's change
@@ -1219,8 +1219,10 @@ _DRAIN_SECONDS = 2.0
 def run_bounded(command: Sequence[str], *, cwd: Path, env: Mapping[str, str], timeout: float,
                 stdin_text: str | None = None, on_spawn: Callable[[int, int], None] | None = None,
                 hold_open_until: Callable[[bytes], bool] | None = None) -> RunResult:
-    """Run ``command`` in its own session with ``env`` exactly as given, under
-    a hard deadline. On the deadline, or on any exception (``KeyboardInterrupt``
+    """Run ``command`` in its own session with ``env`` as given, under a hard
+    deadline. An ownership tag in ``env`` gets a mark of this run behind it: a
+    job of the same id in another state folder has the same tag, and only what
+    this run started is ended here. On the deadline, or on any exception (``KeyboardInterrupt``
     included), the whole process group is killed, and so is every process still
     carrying the child's ownership tag (a descendant that left the group with
     its own session), and the leader is reaped before the outcome or the
@@ -1230,11 +1232,14 @@ def run_bounded(command: Sequence[str], *, cwd: Path, env: Mapping[str, str], ti
     written but stdin stays open until that predicate accepts the output read so
     far (or the child exits, or the deadline passes): a server that cancels its
     pending requests on end-of-input needs the transport open until it answers."""
+    tag = env.get(OWNERSHIP_VAR)
+    if tag:
+        tag = f"{tag}:run-{secrets.token_hex(8)}"
+        env = {**env, OWNERSHIP_VAR: tag}
     proc = subprocess.Popen(list(command), cwd=cwd, env=dict(env), stdin=subprocess.PIPE if stdin_text is not None
                             else subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                             start_new_session=True, close_fds=True)
     pgid = proc.pid
-    tag = env.get(OWNERSHIP_VAR)
     try:
         if on_spawn is not None:
             on_spawn(proc.pid, pgid)
@@ -1328,7 +1333,7 @@ def _kill_group(pgid: int) -> None:
 
 def _kill_owned(pgid: int, tag: str | None) -> None:
     """Kill the group, then every other process of this user whose environment
-    carries ``tag`` (the job's ownership tag, which a descendant inherits).
+    carries ``tag`` (the run's whole ownership tag, which a descendant inherits).
     Without a ``/proc`` that numbers this pid namespace only the group is
     killed: a number read there names another process here."""
     _kill_group(pgid)

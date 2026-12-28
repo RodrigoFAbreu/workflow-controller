@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import ast
 import collections
+import hashlib
 import json
 import math
 import os
@@ -47,6 +48,20 @@ def build_dir() -> Path:
     """``BUILD_DIR``, created if a fresh checkout does not have it yet."""
     BUILD_DIR.mkdir(exist_ok=True)
     return BUILD_DIR
+
+
+def per_test_job_id(test_id: str, n: int) -> str:
+    """A job id that is the test's own: `t-<test name, last 24 characters>-<8 hex digits of sha256(test_id)>-<pid>-<n>`.
+
+    The job id is the ownership tag `resume` and the tag scans use, so two tests (or two parallel copies of one) must
+    never share it. The `t-` prefix is load-bearing: the id is a landing ref component and must pass
+    `gitrepo._LANDING_JOB_ID` (`^[A-Za-z0-9][A-Za-z0-9._-]*$`), while a test name's tail can start with `_`. The tail is
+    only for a human reading a tag; the digest of the full test id (module.class.method) is what keeps two names that end
+    alike apart.
+    """
+    digest = hashlib.sha256(test_id.encode()).hexdigest()[:8]
+    return f"t-{test_id.rsplit('.', 1)[-1][-24:]}-{digest}-{os.getpid()}-{n}"
+
 
 #: The most a process a test starts may live when a killed test could leave
 #: it behind in a new session or group (leftover-lifetime plan D12). A new
@@ -328,6 +343,8 @@ LEFTOVER_INVENTORY = (
      "the Workflow's own plan-stage `prepare-ai-review.sh` in a carried scratch clone, waited by the test"),
     ("test_job_codex_apply.py", "start:run", 1, "short",
      "the operator's `prepare-ai-review.sh` regeneration on a scratch repository, waited by the test"),
+    ("test_job_processes.py", "start:run", 1, "short",
+     "the `kill` command that a refusal names, waited by the test"),
     ("test_review_mode.py", "start:run", 1, "short",
      "the captures generator's --check run: a read-only comparison that exits by itself"),
     ("test_functional_enforcement.py", "start:run", 4, "bounded",
@@ -336,7 +353,9 @@ LEFTOVER_INVENTORY = (
     ("test_codex_sandbox_live.py", "start:run", 2, "bounded",
      "the live `codex sandbox` probe run (timeout=180) and the one-turn `codex exec` run (timeout=600), opt-in "
      "(CONTROLLER_LIVE_CODEX_TESTS=1, skipped without codex, bwrap or a credential file): both waited by the test"),
-    ("test_host_programs.py", "start:run", 1, "short", "a python -c that starts one shell and exits, waited by the test"),
+    ("test_host_programs.py", "start:run", 3, "short",
+     "a python -c that starts one shell and exits, and the Controller where no repository is found or from a checkout "
+     "of its own, waited by the test"),
     ("test_programs.py", "start:run", 3, "short", "stand-ins that write a mark and exit, waited by the test"),
     ("test_unsafe_process_group.py", "start:Popen", 1, "bounded", "sleep 60; the test ends it by its pid"),
     ("test_codex_worker_sandbox.py", "start:run", 10, "short",
@@ -348,6 +367,9 @@ LEFTOVER_INVENTORY = (
     ("test_job_codex_apply.py", "start:Popen", 1, "bounded",
      "the stand-in for a generator that outlives a killed Controller: a 60 s `sleep` that `resume` ends and the test "
      "waits for in a `finally`"),
+    ("test_job_processes.py", "start:Popen", 5, "bounded",
+     "TableTest.start, start_group, start_slow_group and the group with a zombie: each process sleeps for at most "
+     "LEFTOVER_LIFETIME_SECONDS in a group of its own, which the test ends"),
     ("test_job_codex_worker_interrupt.py", "start:Popen", 1, "bounded",
      "the child Controller (a `unittest` run of `ChildController`) of the killed-Controller tests: killed by the test, "
      "or by its cleanup, which also ends the fake Codex and the nested child (own session, from the test-side wrapper) it left; the fake's `hang_seconds` and "
@@ -364,8 +386,8 @@ LEFTOVER_INVENTORY = (
      "the fresh-interpreter import of one module: exits at once"),
     ("test_usage_record.py", "start:run", 1, "short",
      "the fresh-interpreter import of a copied package: exits at once"),
-    ("process_fixtures.py", "start:Popen", 3, "bounded",
-     "spawn_sleeper (LEFTOVER_LIFETIME_SECONDS), spawn_tagged_worker (its release wait has a total deadline) and the "
+    ("process_fixtures.py", "start:Popen", 4, "bounded",
+     "spawn_sleeper and spawn_group_without_leader (LEFTOVER_LIFETIME_SECONDS), spawn_tagged_worker (its release wait has a total deadline) and the "
      "ZombieGroup helper (its release wait has a total deadline)"),
     ("process_fixtures.py", "wait", 1, "exception",
      "the scan's own pattern text, not a loop"),
@@ -405,6 +427,7 @@ LEFTOVER_INVENTORY = (
     ("test_cli.py", "start:helper:run_controller_module", 3, "short",
      "read-only follow/--workflow-manager commands that exit, waited by the test"),
     ("test_cli.py", "start:helper:spawn_sleeper", 7, "bounded", "spawn_sleeper: LEFTOVER_LIFETIME_SECONDS"),
+    ("test_review_job.py", "start:helper:spawn_sleeper", 1, "bounded", "spawn_sleeper: LEFTOVER_LIFETIME_SECONDS"),
     ("test_review_job.py", "start:Popen", 1, "bounded",
      "ReplayTest's Codex stand-in: a 120 s sleep in its own session carrying the ownership tag; `resume` ends its group, "
      "and the test's cleanup kills it by exact pid"),
@@ -459,7 +482,7 @@ LEFTOVER_INVENTORY = (
      "_LOST_CONTROLLER is a pinned -c script and takes the parent guard (D9, D11)"),
     ("test_resume.py", "start:run:controller", 1, "short",
      "_CHILD_ABANDON is a pinned -c script that abandons a job record and exits"),
-    ("test_resume.py", "start:helper:spawn_sleeper", 7, "bounded", "spawn_sleeper: LEFTOVER_LIFETIME_SECONDS"),
+    ("test_resume.py", "start:helper:spawn_sleeper", 8, "bounded", "spawn_sleeper: LEFTOVER_LIFETIME_SECONDS"),
     ("test_resume.py", "wait", 1, "parent-guard",
      "_LOST_CONTROLLER's hang() loop ends with the guarded child (D9, D11)"),
     ("test_run_tests.py", "start:run", 3, "short",
@@ -480,7 +503,7 @@ LEFTOVER_INVENTORY = (
     ("test_trunk_orchestration_e2e.py", "start:run", 1, "short", "a bash command the test waits for"),
     ("test_trunk_preflight.py", "start:Popen:controller", 1, "parent-guard",
      "_CHILD_CLI is a pinned -c script (D11); its cleanup already kills the Controller itself"),
-    ("test_worker.py", "start:Popen", 15, "bounded",
+    ("test_worker.py", "start:Popen", 16, "bounded",
      "sleepers of LEFTOVER_LIFETIME_SECONDS or 60 s or less, helpers that exit, and the leader/member scripts (LEFTOVER_LIFETIME_SECONDS)"),
     ("test_worker.py", "start:helper:spawn_sleeper", 13, "bounded", "spawn_sleeper: LEFTOVER_LIFETIME_SECONDS"),
 )
@@ -600,6 +623,17 @@ def spawn_sleeper(test_case: unittest.TestCase) -> subprocess.Popen:
     test_case.addCleanup(_cleanup)
     assert wait_until(lambda: read_stat(proc.pid) is not None)
     return proc
+
+
+def spawn_group_without_leader(test_case: unittest.TestCase) -> tuple[int, int]:
+    """A process group whose leader has ended, with one member that carries no ownership tag: ``(pgid, member)``."""
+    env = {name: value for name, value in os.environ.items() if name != OWNERSHIP_VAR}
+    leader = subprocess.Popen(["sh", "-c", f"sleep {LEFTOVER_LIFETIME_SECONDS} >/dev/null & echo $!"],
+                              start_new_session=True, stdout=subprocess.PIPE, text=True, env=env)
+    member = int(leader.communicate(timeout=30)[0])
+    test_case.addCleanup(end_pid, member)
+    assert read_stat(leader.pid) is None and read_stat(member)[1] == leader.pid
+    return leader.pid, member
 
 
 def spawn_tagged_worker(test_case: unittest.TestCase, tag: str, directory: "str | os.PathLike", *,

@@ -87,7 +87,7 @@ class AccountingTest(GateFixture):
         record = self.run_gated()
         block = record["usage"]
         self.assertEqual(block["accounting"], "done")
-        self.assertEqual(record["job_id"], "job1")
+        self.assertEqual(record["job_id"], self.job1)
         self.assertEqual((block["five_hour_end"], block["weekly_end"]), (7.0, 3.0))
         self.assertLessEqual(set(job._usage_end_fields({}, {}, {})) | {"token", "accounting"}, set(block) | {"token"})
         snap = self.snapshot()

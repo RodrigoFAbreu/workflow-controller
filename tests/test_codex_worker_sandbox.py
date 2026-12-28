@@ -26,6 +26,7 @@ sys.path.insert(0, str(REPO_ROOT))
 from controller import codex_sandbox as cs, codex_worker_sandbox as ws, functional_review as fr, review  # noqa: E402
 from controller.errors import ReviewLaunchRefusedError  # noqa: E402
 from tests import fixtures  # noqa: E402
+from tests.process_fixtures import per_test_job_id  # noqa: E402
 
 NO_SERVERS = b"No MCP servers configured yet.\n"
 FEATURES = b"shell_tool    stable    true\nbrowser_use   stable    false\n"
@@ -38,6 +39,15 @@ def result(stdout: bytes = b"", code: int = 0, timed_out: bool = False) -> revie
 def without_gh(command: str) -> str:
     """A probe command for a run outside a sandbox: it does not start the ``gh`` of the computer."""
     return command.replace("/usr/bin/gh", "/nonexistent/gh")
+
+
+def with_fake_gh(folder: Path) -> str:
+    """A ``PATH`` with a ``gh`` in ``folder`` that does nothing before the one of the computer."""
+    program = folder / "fake-bin" / "gh"
+    program.parent.mkdir(exist_ok=True)
+    program.write_text("#!/bin/sh\nexit 0\n")
+    program.chmod(0o755)
+    return f"{program.parent}:{os.environ['PATH']}"
 
 
 def git(path: Path, *args: str) -> None:
@@ -75,13 +85,14 @@ class Fixture(unittest.TestCase):
         (self.prefix / "bin").mkdir()
         self.binary = self.prefix / "bin" / "codex"
         self.binary.symlink_to(entry)
-        self.layout = ws.WorkerLayout(self.runtime, "job1")
+        self.job1, self.job2 = (per_test_job_id(self.id(), n) for n in (1, 2))
+        self.layout = ws.WorkerLayout(self.runtime, self.job1)
         self.system = self.tmp / "etc-codex"
         self.system.mkdir()
 
     def build(self, **kw) -> ws.Built:
         kw.setdefault("runtime_root", self.runtime)
-        kw.setdefault("job_id", "job1")
+        kw.setdefault("job_id", self.job1)
         kw.setdefault("ownership_tag", kw["job_id"])
         kw.setdefault("operator_home", self.operator)
         kw.setdefault("binary", self.binary)
@@ -96,7 +107,7 @@ class Fixture(unittest.TestCase):
 
 class LayoutTest(Fixture):
     def test_every_path_is_under_the_worker_area_of_the_job(self) -> None:
-        base = self.runtime / "worker" / "job1"
+        base = self.runtime / "worker" / self.job1
         self.assertEqual(self.layout.base, base)
         self.assertEqual(self.layout.worktree, base / "tree")
         self.assertEqual(self.layout.home, base / "home")
@@ -106,7 +117,7 @@ class LayoutTest(Fixture):
         self.assertEqual(self.layout.scratch_tmp, base / "scratch" / "tmp")
         self.assertEqual(self.layout.fake_logs, base / "scratch" / "fake-logs")
         self.assertEqual(self.layout.bin, base / "bin")
-        self.assertEqual(self.layout.rel("bin"), "worker/job1/bin")
+        self.assertEqual(self.layout.rel("bin"), f"worker/{self.job1}/bin")
 
 
 class CheckWorktreeTest(Fixture):
@@ -197,7 +208,7 @@ class ProfileTest(Fixture):
     def test_nothing_of_the_operators_home_the_runtime_a_sibling_job_or_the_credential_is_listed(self) -> None:
         text = self.build().config_text
         for absent in (str(self.real_home), str(self.runtime), str(self.layout.base), str(self.layout.codex_home),
-                       str(self.operator), "auth.json", str(self.runtime / "worker" / "job2")):
+                       str(self.operator), "auth.json", str(self.runtime / "worker" / self.job2)):
             self.assertNotIn(f'"{absent}"', text)
         self.assertNotIn("auth.json", text)
 
@@ -210,7 +221,7 @@ class ProfileTest(Fixture):
             with self.subTest(path=bad), self.assertRaises(ReviewLaunchRefusedError):
                 ws.profile_toml(self.layout, [Path(bad)])
         with self.assertRaises(ReviewLaunchRefusedError):
-            ws.profile_toml(ws.WorkerLayout(self.tmp / 'a"b', "job1"), [])
+            ws.profile_toml(ws.WorkerLayout(self.tmp / 'a"b', self.job1), [])
 
 
 class EnvironmentTest(Fixture):
@@ -224,7 +235,8 @@ class EnvironmentTest(Fixture):
     def test_the_command_environment_carries_no_identity_and_no_config(self) -> None:
         env = ws.command_environment(self.layout)
         self.assertEqual(set(env), {"PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "GIT_CONFIG_NOSYSTEM",
-                                    "GIT_TERMINAL_PROMPT"})
+                                    "GIT_TERMINAL_PROMPT", review.OWNERSHIP_VAR})
+        self.assertEqual(env[review.OWNERSHIP_VAR], self.layout.job_id)
         self.assertEqual(env["GIT_CONFIG_NOSYSTEM"], "1")
         self.assertEqual(env["GIT_TERMINAL_PROMPT"], "0")
         self.assertEqual(env["HOME"], str(self.layout.home))
@@ -284,7 +296,7 @@ class ArgvTest(Fixture):
                 ws.check_argv(command, self.layout)
 
     def test_the_pinned_items_other_than_profile_tree_and_environment_equal_the_testers(self) -> None:
-        tester = cs.TesterLayout(self.runtime, "job1")
+        tester = cs.TesterLayout(self.runtime, self.job1)
         own = {"projects=", "default_permissions=", "shell_environment_policy.set="}
 
         def common(items) -> list[str]:
@@ -438,7 +450,7 @@ class BuildTest(Fixture):
     def test_the_testers_layout_is_untouched(self) -> None:
         self.build()
         self.assertFalse((self.runtime / "functional").exists())
-        self.assertTrue((self.runtime / "worker" / "job1").is_dir())
+        self.assertTrue((self.runtime / "worker" / self.job1).is_dir())
 
 
 # ---------------------------------------------------------------------------
@@ -486,7 +498,7 @@ class ProbeCommandTest(ProbeFixture):
         make_clone(tree)
         head = subprocess.run(["git", "-C", str(tree), "rev-parse", "HEAD"], capture_output=True, text=True).stdout
         out = subprocess.run(["sh", "-c", without_gh(ws.probe_command(self.targets(tree), marker="m2"))], capture_output=True,
-                             text=True, cwd=self.tmp).stdout
+                             text=True, cwd=self.tmp, env={**os.environ, "PATH": with_fake_gh(self.tmp)}).stdout
         lines = dict(line[len("PROBE "):].split(" ", 1) for line in out.splitlines() if line.startswith("PROBE "))
         for name in ("tracked", "newfile", "rename", "delete", "commit", "scratch", "home", "hooks", "gitconfig"):
             self.assertEqual(lines[name], ws.PROBE_EXPECTED.get(name, "WROTE") if name != "home" else "WROTE", name)
@@ -570,7 +582,7 @@ class ToolTest(unittest.TestCase):
     def test_with_the_programs_no_line_says_so(self) -> None:
         for module, _, command, _ in self.commands():
             with self.subTest(module=module.__name__):
-                lines = self.lines(command, os.environ["PATH"])
+                lines = self.lines(command, with_fake_gh(self.tmp))
                 self.assertEqual(set(lines) - {"shm"}, set(module.PROBE_EXPECTED) | set(getattr(module, "PROBE_INFORMATIONAL", ())))
                 self.assertNotIn("NOTOOL", lines.values())
 
@@ -744,7 +756,7 @@ class GuardDigestTest(GuardFixture):
     def test_the_probe_command_run_unsandboxed_changes_the_digest_only_through_hooks_and_config(self) -> None:
         before = self.digest()
         subprocess.run(["sh", "-c", without_gh(ws.probe_command(self.targets(self.tree), marker="m5"))], capture_output=True,
-                       cwd=self.tmp)
+                       cwd=self.tmp, env={**os.environ, "PATH": with_fake_gh(self.tmp)})
         message = self.refused(before)
         self.assertTrue("hooks" in message or "config" in message)
         (self.git / "hooks" / "probe-m5").unlink()
@@ -1237,7 +1249,7 @@ class WorkerTesterOverlapTest(Fixture):
     """Where the tester's module and the worker's overlap, they agree (D1)."""
 
     def test_the_pinned_items_other_than_the_profile_and_the_tree_are_equal(self) -> None:
-        tester = cs.TesterLayout(self.runtime, "job1")
+        tester = cs.TesterLayout(self.runtime, self.job1)
         mine = [i for i in ws.required_overrides(self.layout) if not i.startswith(("projects=", "default_permissions=",
                                                                                   "shell_environment_policy.set="))]
         theirs = [i for i in cs.required_overrides(tester) if not i.startswith(("projects=", "default_permissions=",
@@ -1249,7 +1261,7 @@ class WorkerTesterOverlapTest(Fixture):
                          cs.compose_argv(tester, binary=self.binary)[-2:])
 
     def test_the_policy_values_the_argv_does_not_pin_to_the_tree_are_equal(self) -> None:
-        tester = cs.TesterLayout(self.runtime, "job1")
+        tester = cs.TesterLayout(self.runtime, self.job1)
         mine = ws.effective_policy(self.layout, self.roots())
         theirs = cs.effective_policy(tester, cs.readable_roots(tester, self.binary, operator_home=self.real_home))
         for key in ("approval_policy", "model", "model_reasoning_effort", "service_tier", "web_search", "notify",

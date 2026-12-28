@@ -168,8 +168,23 @@ def _run(args: list[str], root: Path) -> subprocess.CompletedProcess:
                           **host_programs.start_options(args[0], root))
 
 
+def working_folder_gone(path: str | os.PathLike) -> NotARepositoryError:
+    """The refusal of a relative ``path`` when the working folder is gone."""
+    return NotARepositoryError(f"{path} is not a Git repository: the working folder does not exist any more",
+                               evidence={"path": str(path), "git_stderr": ""})
+
+
 def _resolve_repository_root(path: Path) -> Path:
-    result = host_programs.run_git(path, ["rev-parse", "--show-toplevel"], text=True)
+    try:
+        result = host_programs.run_git(path, ["rev-parse", "--show-toplevel"], text=True)
+    except FileNotFoundError as exc:
+        try:
+            os.path.abspath(path)
+        except FileNotFoundError:
+            raise working_folder_gone(path) from exc
+        why = (f"cannot tell whether {path} is in a Git repository: git was not found on PATH outside that folder"
+               f"{host_programs.where_left_out('git', path)}")
+        raise NotARepositoryError(why, evidence={"path": str(path), "git_stderr": ""}) from exc
     if result.returncode != 0:
         raise NotARepositoryError(
             f"{path} is not a Git repository (or none of its parents is): "

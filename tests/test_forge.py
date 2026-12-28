@@ -251,6 +251,21 @@ class ReleaseTest(_Case):
     def test_view_absent_release_is_none(self) -> None:
         self.assertIsNone(self.forge.view_release("v9.9.9"))
 
+    def test_a_tag_that_would_be_read_as_an_option_reaches_no_gh_call(self) -> None:
+        asset, before = self._asset("pkg.whl", "x"), len(self.calls)
+        for name, call in {
+            "view": lambda tag: self.forge.view_release(tag),
+            "create": lambda tag: self.forge.create_release(tag, [asset], "title", "notes"),
+            "upload": lambda tag: self.forge.upload_assets(tag, [asset]),
+            "publish": lambda tag: self.forge.publish_draft(tag),
+            "download": lambda tag: self.forge.download_assets(tag, self.tmp / "out"),
+        }.items():
+            for tag in ("--repo=other/project", "-x", ""):
+                with self.subTest(call=name, tag=tag), self.assertRaises(ForgeError) as caught:
+                    call(tag)
+                self.assertNotIsInstance(caught.exception, ForgeUndecidableError)
+        self.assertEqual(len(self.calls), before)
+
     def test_create_requires_the_remote_tag(self) -> None:
         with self.assertRaises(ForgeUndecidableError):
             self.forge.create_release("v1.0.0", [], "1.0.0", "notes")

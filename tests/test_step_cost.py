@@ -235,7 +235,11 @@ class InspectCacheTest(unittest.TestCase):
         script = self.root / protocol.qualifying_script_keys(managed)[0]
         before = self.cached().script_digests
 
-        self.assert_moved(lambda: script.write_text(script.read_text() + "\n# changed\n"))
+        def change() -> None:
+            script.write_text(script.read_text() + "\n# changed\n")
+            fixtures.record_scripts(self.root)
+
+        self.assert_moved(change)
         self.assertNotEqual(self.cached().script_digests, before)
 
     def test_the_key_moves_when_the_stub_changes(self) -> None:

@@ -245,6 +245,12 @@ def vet_gh(gh: str, repo_root: Path) -> None:
                            "directory", argv)
 
 
+def _check_tag(tag: str) -> None:
+    """Refuse a tag that ``gh`` would read as an option or as no tag."""
+    if not tag or tag.startswith("-"):
+        raise ForgeError(f"{tag!r} is not a tag that gh can be given", evidence={"tag": tag})
+
+
 class GhForge:
     """The ``gh`` implementation of :class:`Forge` for ``repository``
     (``OWNER/NAME``). ``runner`` executes an argv whose first element is
@@ -476,6 +482,7 @@ class GhForge:
     def view_release(self, tag: str) -> Release | None:
         """The release for ``tag``, or ``None`` when ``gh`` says it does not
         exist."""
+        _check_tag(tag)
         argv, result = self._call(["release", "view", tag, "--json", RELEASE_FIELDS])
         if result.returncode == 1 and not _text(result.stdout).strip() \
                 and _RELEASE_NOT_FOUND_MESSAGE in _text(result.stderr):
@@ -496,6 +503,7 @@ class GhForge:
         """Create and publish the release for the existing remote tag
         ``tag`` with ``files`` attached (``--verify-tag``; never a draft,
         never ``--clobber``)."""
+        _check_tag(tag)
         self._ok(["release", "create", tag, *(str(f) for f in files), "--verify-tag",
                   "--title", title, "--notes", notes])
 
@@ -510,11 +518,13 @@ class GhForge:
         self._ok(["release", "upload", tag, *(str(f) for f in files)])
 
     def publish_draft(self, tag: str) -> None:
+        _check_tag(tag)
         self._ok(["release", "edit", tag, "--draft=false"])
 
     def download_assets(self, tag: str, directory: Path) -> None:
         """Download every asset of ``tag``'s release into ``directory``;
         ``gh`` refuses to overwrite an existing file."""
+        _check_tag(tag)
         self._ok(["release", "download", tag, "--dir", str(directory)])
 
 

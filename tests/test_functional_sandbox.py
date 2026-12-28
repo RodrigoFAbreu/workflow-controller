@@ -854,9 +854,9 @@ class UnavailableTest(Fixture):
 
     def test_the_clis_own_refusal_to_start_without_its_sandbox_is_unavailable_and_the_sandbox_is_removed(self) -> None:
         with self.assertRaises(fr.TesterUnavailable) as caught:
-            self.launch({"verdict": "unavailable"}, job_id="gone")
+            self.launch({"verdict": "unavailable"}, job_id=f"gone-{os.getpid()}")
         self.assertEqual(caught.exception.evidence["cause"], fr.UNAVAILABLE_ENFORCEMENT)
-        self.assertFalse((self.runtime / "functional" / "gone").exists())
+        self.assertFalse((self.runtime / "functional" / f"gone-{os.getpid()}").exists())
 
     def test_a_clone_that_does_not_match_the_manifest_is_unavailable_before_the_tester_starts(self) -> None:
         repo = self.tmp / "crlf"

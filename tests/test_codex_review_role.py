@@ -99,7 +99,7 @@ class RoleCase(LaunchFixture):
         shutil.rmtree(self.layout.base, ignore_errors=True)  # a launch takes a fresh job
         if verified:
             self.record()
-        kw = dict(runtime_root=self.runtime, job_id="job1", operator_home=self.operator, stage=self.STAGE,
+        kw = dict(runtime_root=self.runtime, job_id=self.job1, operator_home=self.operator, stage=self.STAGE,
                   work_item_id=WID, base=self.base, model=review.DEFAULT_MODEL, effort=review.DEFAULT_EFFORT, timeout=20,
                   launch=self.seam, on_progress=self.events.append)
         kw.setdefault("state_identity", None)
@@ -639,7 +639,7 @@ class RunTests:
         separately, so a later `.gitattributes` applies to the earlier blobs), after ``edit(clone)``."""
         area = Path(tempfile.mkdtemp(prefix="after-check-"))
         self.addCleanup(shutil.rmtree, area, ignore_errors=True)
-        origin, layout = area / "origin", ws.WorkerLayout(area / "runtime", "job1")
+        origin, layout = area / "origin", ws.WorkerLayout(area / "runtime", self.job1)
         origin.mkdir()
         layout.base.mkdir(parents=True)
         git = ["-c", "user.name=t", "-c", "user.email=t@t"]

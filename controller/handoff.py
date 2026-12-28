@@ -121,7 +121,8 @@ def _read_committed_version(source_root: Path) -> str | None:
         return None
     try:
         static = version.parse_static_version(result.stdout, where=f"HEAD:{_VERSION_REL_PATH}")
-        return static if static is not None else version.tag_version(source_root, "HEAD")
+        return static if static is not None else version.tag_version(
+            source_root, "HEAD", outside=host_programs.folders(source_root))
     except ValueError:
         return None
 

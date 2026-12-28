@@ -292,6 +292,32 @@ class CallersVariablesTest(HostCase):
         self.assertIn(f"note: no Git repository at or above {plain}; GIT_DIR of the environment is not used\n",
                       said.getvalue())
 
+    def test_the_line_about_a_repository_of_the_environment_needs_no_git_of_the_target(self) -> None:
+        plain, mark = self.top / "plain", self.top / "started"
+        (plain / "bin").mkdir(parents=True)
+        write_program(plain / "bin/git", f"#!/bin/sh\n: > '{mark}'\nexit 1\n")
+        links = self.top / "links"
+        links.mkdir()
+        (links / "git").symlink_to(plain / "bin/git")
+        os.chdir(plain)
+        for variable, value in (("GIT_DIR", str(self.other / ".git")), ("GIT_WORK_TREE", str(self.other))):
+            for first in (plain / "bin", links):
+                for place in (".", str(plain)):
+                    env = {"PATH": f"{first}:{self.path}", "GIT_CEILING_DIRECTORIES": str(self.top), variable: value}
+                    said = io.StringIO()
+                    with self.subTest(variable=variable, first=first.name, place=place), \
+                            unittest.mock.patch.dict(os.environ, env), contextlib.redirect_stderr(said):
+                        self.assertEqual(cli.main(["inspect", place]), cli.EXIT_FAIL_CLOSED)
+                        self.assertIn(f"note: no Git repository at or above {plain}; {variable} of the environment is "
+                                      "not used\n", said.getvalue())
+                        self.assertFalse(mark.exists())
+                    mark.unlink(missing_ok=True)
+
+    def test_there_is_no_line_when_the_target_is_not_known(self) -> None:
+        os.environ["GIT_DIR"] = str(self.other / ".git")
+        with unittest.mock.patch.object(host_programs, "_target", host_programs.UNKNOWN):
+            self.assertIsNone(host_programs.unused_repository("."))
+
 
 class ExitCodeTest(HostCase):
     """``env --ignore-signal=CHLD`` starts the program as a parent does that ignores the signal."""
@@ -362,6 +388,90 @@ class TargetTest(HostCase):
         gone.rmdir()
         host_programs.set_target(None)
         self.assertEqual(host_programs.folders(self.repo), [str(self.repo)])
+        with self.assertRaises(FileNotFoundError):
+            host_programs.set_target("..")
+        for look_up in (host_programs.folders, lambda: host_programs.which("git"),
+                        lambda: host_programs.run_git(self.repo, ["rev-parse"])):
+            with self.assertRaises(FileNotFoundError):
+                look_up()
+        host_programs.set_target(self.repo)
+        self.assertEqual(host_programs.folders(), [str(self.repo)])
+
+
+class NoRepositoryFoundTest(unittest.TestCase):
+    """A command whose repository cannot be looked up says why and exits 20."""
+
+    COMMANDS = (("inspect",), ("explain",), ("step",), ("run",), ("resume",), ("follow",), ("telemetry",),
+                ("--work-item", "w", "milestone-binding", "--abandon"))
+
+    def said(self, command: tuple[str, ...], place: str, before: str = "") -> str:
+        with tempfile.TemporaryDirectory() as home:
+            env = {**os.environ, "HOME": home, "PYTHONPATH": str(ROOT)}
+            env.pop("GIT_DIR", None)
+            code = f"{before}\nimport sys\nfrom controller import cli, identity\n" \
+                   "identity.require_pinned_execution = cli.require_pinned_execution = lambda *a, **k: None\n" \
+                   "sys.exit(cli.main(sys.argv[1:]))"
+            done = subprocess.run([sys.executable, "-B", "-c", code, "--runtime-dir", f"{home}/rt",
+                                   "--allow-dirty-source", *command, place],
+                                  cwd="/", env=env, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 20, f"{command} {place}: {done.stderr}")
+        self.assertNotIn("Traceback", done.stderr)
+        return done.stderr
+
+    def test_git_is_not_taken_from_the_folder_that_the_command_names(self) -> None:
+        for command in self.COMMANDS:
+            with self.subTest(command=" ".join(command)):
+                said = self.said(command, "/")
+                if "cannot run from" not in said:
+                    self.assertIn("error: cannot tell whether / is in a Git repository: git was not found on PATH "
+                                  "outside that folder (", said)
+                self.assertIn("is not used: it lies in the repository", said)
+
+    def test_a_working_folder_that_is_gone(self) -> None:
+        gone = "import os, tempfile\nd = tempfile.mkdtemp()\nos.chdir(d)\nos.rmdir(d)"
+        for command in self.COMMANDS:
+            with self.subTest(command=" ".join(command)):
+                said = self.said(command, ".", before=gone)
+                self.assertIn("error: . is not a Git repository: the working folder does not exist any more", said)
+
+
+class SourceCheckoutTest(HostCase):
+    """The Controller runs from a source checkout whose version comes from its tags, and ``PATH`` begins with the
+    ``bin`` of the repository that the command names."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.mark = self.top / "started"
+        write_program(self.repo / "bin" / "git", f"#!/bin/sh\necho \"$@\" >> '{self.mark}'\nexec git-is-not-here\n")
+        self.checkout = self.top / "checkout"
+        self.checkout.mkdir()
+        self.git(self.checkout, "init", "-q")
+        shutil.copytree(ROOT / "controller", self.checkout / "controller", ignore=shutil.ignore_patterns("__pycache__"))
+        (self.checkout / "controller" / "BUILD_INFO.json").unlink(missing_ok=True)
+        (self.checkout / "pyproject.toml").write_text('[project]\nname = "workflow-controller"\ndynamic = ["version"]\n')
+        self.git(self.checkout, "add", "-A")
+        self.git(self.checkout, "commit", "-q", "-m", "one")
+
+    def said(self, script: str, *args: str) -> subprocess.CompletedProcess:
+        env = {**os.environ, "HOME": str(self.top / "home"), "PATH": f"{self.repo / 'bin'}:{self.path}",
+               "PYTHONPATH": str(self.checkout), "PYTHONDONTWRITEBYTECODE": "1"}
+        command = f"{script} && exec '{sys.executable}' -B -m controller --runtime-dir '{self.top / 'rt'}' \"$@\""
+        return subprocess.run(["/bin/sh", "-c", command, "sh", *args], cwd=self.repo, env=env, capture_output=True,
+                              text=True)
+
+    def test_no_program_starts_when_the_working_folder_is_gone(self) -> None:
+        for place in (".", ".."):
+            for command in ("inspect", "explain", "step", "run", "resume", "follow", "telemetry"):
+                with self.subTest(command=command, place=place):
+                    done = self.said("mkdir sub && cd sub && rmdir ../sub", command, place)
+                    self.assertFalse(self.mark.exists(), self.mark.exists() and self.mark.read_text())
+                    self.assertEqual((done.returncode, done.stderr), (
+                        20, f"error: {place} is not a Git repository: the working folder does not exist any more\n"))
+
+    def test_the_version_of_the_checkout_is_read_with_a_git_outside_the_target(self) -> None:
+        done = self.said("true", "inspect", ".")
+        self.assertFalse(self.mark.exists(), self.mark.exists() and self.mark.read_text())
+        self.assertNotIn("no readable version", done.stdout + done.stderr)
 
 
 class EveryStartTest(unittest.TestCase):

@@ -210,6 +210,7 @@ class ScriptSetTest(_TargetCase):
         with self.fake(completed(describe)):
             first = protocol.run(self.root, "describe")
             (self.root / "scripts" / "workflow_state.py").write_bytes(b"# edited\n")
+            fixtures.record_scripts(self.root)
             second = protocol.run(self.root, "describe")
         self.assertNotEqual(first.digests["scripts/workflow_state.py"], second.digests["scripts/workflow_state.py"])
         self.assertEqual(first.digests["scripts/workflow_protocol.py"], second.digests["scripts/workflow_protocol.py"])
@@ -276,6 +277,9 @@ class NativeExecutableScriptSetTest(_TargetCase):
         evidence = raised.exception.evidence
         self.assertEqual(evidence["reason"], "protocol_script_modified")
         self.assertEqual(evidence["path"], "scripts/workflow")
+        self.assertTrue(raised.exception.message.endswith(
+            "nothing was run. If the file is the release's own, the record is wrong: `workflow-manager --release-version "
+            "VERSION update TARGET` with the installed release writes it again, and refuses when a file was edited"))
         self.assertEqual(evidence["recorded_sha256"], self.digest(self.BODY))
         self.assertEqual(evidence["observed_sha256"], self.digest(b"#!/bin/sh\necho edited\n"))
         self.assertIn(evidence["recorded_sha256"], raised.exception.message)
@@ -344,15 +348,20 @@ class NativeExecutableScriptSetTest(_TargetCase):
         self.assertEqual(raised.exception.evidence["reason"], "protocol_script_modified")
         self.assertEqual(real_fdopen, os.fdopen)
 
-    def test_python_files_are_not_compared_with_the_record(self) -> None:
-        self.install_executable()
-        record = self.record()
-        record["managed"]["scripts/workflow_state.py"]["sha256"] = "f" * 64
-        self.write_record(record)
-        scripts = protocol.script_set(self.root, record["managed"])
-        self.assertNotEqual(scripts.digests["scripts/workflow_state.py"], "f" * 64)
-        self.assertEqual(protocol.script_set(self.root, record["managed"], verify_record=False).digests,
-                         scripts.digests)
+    def test_a_python_file_that_differs_from_the_record_does_not_run(self) -> None:
+        marker = self.root / "ran"
+        path = self.root / "scripts" / "workflow_state.py"
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(f"\nopen({str(marker)!r}, 'w').close()\n")
+        with self.assertRaises(WorkflowProtocolFailedError) as raised:
+            protocol.next_action(self.root, "demo")
+        evidence = raised.exception.evidence
+        self.assertEqual((evidence["reason"], evidence["path"]), ("protocol_script_modified", "scripts/workflow_state.py"))
+        self.assertFalse(marker.exists())
+        observed = self.digest(path.read_bytes())
+        self.assertEqual(evidence["observed_sha256"], observed)
+        digests = protocol.script_set(self.root, self.record()["managed"], verify_record=False).digests
+        self.assertEqual(digests["scripts/workflow_state.py"], observed)  # the readers of the map run nothing
 
     def test_a_release_without_the_executable_is_unchanged(self) -> None:
         managed = self.record()["managed"]

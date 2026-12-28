@@ -56,8 +56,9 @@ _TOKEN_KEYS = ("input", "output", "cache_creation", "cache_read")
 
 
 def read_worker_stdout(path: str | os.PathLike) -> bytes:
-    """The worker's persisted stdout, as bytes."""
-    with open(path, "rb") as fh:
+    """The worker's persisted stdout, as bytes. ``os.fspath`` refuses a
+    number, which ``open`` would take as a descriptor of this process."""
+    with open(os.fspath(path), "rb") as fh:
         return fh.read()
 
 
@@ -141,15 +142,15 @@ def seconds_between(start: Any, end: Any) -> int | None:
 
 def mtime_time(path: str | os.PathLike) -> str:
     """``path``'s modification time as a recorded UTC time."""
-    moment = datetime.datetime.fromtimestamp(os.stat(path).st_mtime, datetime.timezone.utc)
+    moment = datetime.datetime.fromtimestamp(os.stat(os.fspath(path)).st_mtime, datetime.timezone.utc)
     return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def read_events(path: str | os.PathLike) -> list[dict]:
     """The job's ``events.jsonl``, one object per readable line; a missing
-    file is no events."""
+    file is no events. ``path`` as for :func:`read_worker_stdout`."""
     try:
-        with open(path, "rb") as fh:
+        with open(os.fspath(path), "rb") as fh:
             lines = fh.read().decode("utf-8", errors="replace").splitlines()
     except FileNotFoundError:
         return []

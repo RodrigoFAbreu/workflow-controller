@@ -43,7 +43,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
-from controller import job, telemetry, worker
+from controller import job, runtime, telemetry, worker
 
 #: How often a follower polls its files.
 POLL_SECONDS = 0.2
@@ -502,11 +502,11 @@ def job_record_path(runtime_root: Path, job_id: str) -> Path:
 
 
 def read_run(runtime_root: Path, run_id: str) -> dict | None:
-    return _read_record(run_record_path(runtime_root, run_id))
+    return _read_record(run_record_path(runtime_root, run_id)) if runtime.plain_name(run_id) else None
 
 
 def read_job(runtime_root: Path, job_id: str) -> dict | None:
-    return _read_record(job_record_path(runtime_root, job_id))
+    return _read_record(job_record_path(runtime_root, job_id)) if runtime.plain_name(job_id) else None
 
 
 def _records(directory: Path) -> list[dict]:
@@ -573,10 +573,9 @@ def controller_liveness(process: Any) -> str:
 def worker_liveness(record: Mapping) -> str | None:
     """A job record's recorded worker's verdict (read-only), or ``None``
     when the record carries no ``worker_process``."""
-    process = record.get("worker_process")
-    if process is None:
+    if record.get("worker_process") is None:
         return None
-    return worker.assess_worker_liveness(process if isinstance(process, Mapping) else {}).verdict
+    return job.recorded_worker(record).verdict
 
 
 def _is_terminal(record: Mapping) -> bool:
@@ -633,10 +632,12 @@ class _Follower:
     # -- sources ----------------------------------------------------------
 
     def add_run(self, run_id: str) -> None:
+        if not runtime.plain_name(run_id):
+            return
         self.tails.append((SOURCE_RUN, None, Tail(self.runtime_root / "runs" / run_id / "events.jsonl")))
 
     def add_job(self, job_id: Any) -> None:
-        if not isinstance(job_id, str) or job_id in self.job_ids:
+        if not runtime.plain_name(job_id) or job_id in self.job_ids:
             return
         self.job_ids.append(job_id)
         base = self.runtime_root / "jobs" / job_id
@@ -1105,7 +1106,7 @@ def _stream_age(record: Mapping, runtime_root: Path) -> float | None:
     ``stdout`` file's modification time (read-only), or ``None``."""
     streams = record.get("worker_streams") if isinstance(record.get("worker_streams"), Mapping) else {}
     path = streams.get("stdout_path") if isinstance(streams.get("stdout_path"), str) else None
-    if path is None and isinstance(record.get("job_id"), str):
+    if path is None and runtime.plain_name(record.get("job_id")):
         path = str(Path(runtime_root) / "jobs" / record["job_id"] / "worker.stdout")
     try:
         return max(0.0, time.time() - os.stat(path).st_mtime) if path else None

@@ -22,7 +22,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from controller import gitrepo, job, managed_repo, protocol, worker  # noqa: E402
-from controller.errors import DriftedInstallationError, WorkflowProtocolFailedError  # noqa: E402
+from controller.errors import DriftedInstallationError, StaleJobRecordError, WorkflowProtocolFailedError  # noqa: E402
 from tests import fixtures  # noqa: E402
 from tests.test_protocol_decision import IDENTITY  # noqa: E402
 
@@ -393,11 +393,33 @@ class ResumeTest(unittest.TestCase):
 
     def test_a_resumed_job_whose_script_changed_is_failed_with_reconcile_never_called(self) -> None:
         env = _Env(self, "ready")
-        self._crash_after(env, lambda e: (e.revise(), e.edit_script()), "completed")
+        self._crash_after(env, lambda e: (e.revise(), e.edit_script(), fixtures.record_scripts(e.root)), "completed")
         with mock.patch.object(protocol, "reconcile", _no_reconcile):
             (resumed,) = job.resume(env.inspect(), identity=IDENTITY, runtime=env.runtime)
         self.assertEqual(resumed["status"], job.STATUS_FAILED)
         self.assertEqual(resumed["reconciliation_evidence"]["reason"], "workflow_release_changed")
+
+    def test_a_record_that_names_another_job_writes_nowhere_and_can_be_given_up(self) -> None:
+        for named, damage in (("../identity", {}), ("another-job", {}), (None, {}), ("another-job", {"status": []}),
+                              ("another-job", {"status": {}})):
+            with self.subTest(named=named, **damage):
+                env = _Env(self)
+                self._crash_after(env, None, "completed")
+                (path,) = (env.runtime / "jobs").glob("*.json")
+                path.write_text(json.dumps({**json.loads(path.read_text()), "job_id": named, **damage}))
+                kept = env.runtime / "identity.json"
+                kept.write_text("the identity")
+                before = {p: p.read_bytes() for p in env.runtime.rglob("*") if p.is_file()}
+                with self.assertRaises(StaleJobRecordError) as raised:
+                    job.resume(env.inspect(), identity=IDENTITY, runtime=env.runtime)
+                self.assertIn(f"--abandon {path.stem}", raised.exception.evidence["clearing_command"])
+                after = {p: p.read_bytes() for p in env.runtime.rglob("*") if p.is_file()}
+                self.assertEqual({p: after.get(p) for p in before}, before)
+                record = job.abandon(env.inspect(), identity=IDENTITY, runtime=env.runtime, job_id=path.stem)
+                self.assertEqual((record["status"], record["job_id"]), (job.STATUS_FAILED, path.stem))
+                self.assertEqual(kept.read_text(), "the identity")
+                self.assertEqual([p.name for p in (env.runtime / "jobs").glob("*.json")], [path.name])
+                job.resume(env.inspect(), identity=IDENTITY, runtime=env.runtime)  # nothing is pending
 
     def test_a_non_workflow_script_edit_still_reconciles_on_resume(self) -> None:
         env = _Env(self)

@@ -8,10 +8,12 @@ and ``os.kill`` with a recorder, so none of them can send a real signal.
 
 from __future__ import annotations
 
+import dataclasses
 import os
 import signal
 import subprocess
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import tests
@@ -83,17 +85,20 @@ class UnsafeGroupNeverReachesTheOsTest(unittest.TestCase):
     def test_end_review_group_of_a_record_with_a_fake_group_sends_nothing(self) -> None:
         for bad in (1, 0, -1, True):
             with self.subTest(pgid=bad):
-                record = {"job_id": "j1", "worker_process": {"pid": 1, "pgid": bad}}
+                record = {"job_id": "j1", "worker_process": {"pid": 1, "pgid": bad, "start_ticks": 1}}
                 active = worker.LivenessAssessment(verdict=worker.ACTIVE, row="same_boot", reason="test",
-                                                   process=None, recorded={"pid": 1, "pgid": bad}, current={})
+                                                   process=worker.ProcessAnswer(worker.LIVE, "leader_running"),
+                                                   recorded={"pid": 1, "pgid": bad, "start_ticks": 1}, current={})
                 with mock.patch.object(worker, "assess_worker_liveness", return_value=active), \
-                        mock.patch.object(job, "_scan_record_owned", return_value=([], True)):
-                    job._end_review_group(record, mock.sentinel.root)
+                        mock.patch.object(job, "_REVIEW_KILL_SETTLE_SECONDS", 0.0), \
+                        mock.patch.object(job, "_scan_record_owned", return_value=([], True)), \
+                        self.assertRaises(job.LifecycleWorkerActiveError):
+                    job._end_review_group(record, Path("/"))
         self.killpg.assert_not_called()
         self.kill.assert_not_called()
 
     def test_end_review_group_signals_no_number_of_another_pid_namespace(self) -> None:
-        record, entries = {"job_id": "j1"}, [{"pid": 424243}]
+        record, entries = {"job_id": "j1"}, [{"pid": 424243, "start_ticks": 1}]
         for own, signalled in ((True, [mock.call(424243, signal.SIGKILL)]), (False, [])):
             with self.subTest(own=own):
                 self.kill.reset_mock()
@@ -101,7 +106,7 @@ class UnsafeGroupNeverReachesTheOsTest(unittest.TestCase):
                         mock.patch.object(job, "_REVIEW_KILL_SETTLE_SECONDS", 0.0), \
                         mock.patch.object(job, "_scan_record_owned", return_value=(entries, own)), \
                         self.assertRaises(job.LifecycleWorkerActiveError):
-                    job._end_review_group(record, mock.sentinel.root)
+                    job._end_review_group(record, Path("/"))
                 self.assertEqual(self.kill.call_args_list, signalled)
 
     def test_the_tagged_processes_of_a_review_are_ended_only_in_its_own_pid_namespace(self) -> None:
@@ -118,12 +123,15 @@ class UnsafeGroupNeverReachesTheOsTest(unittest.TestCase):
                 self.assertEqual(self.kill.call_args_list, [mock.call(child.pid, signal.SIGKILL)] if own else [])
 
     def test_end_review_group_of_a_record_with_a_real_group_ends_it(self) -> None:
-        record = {"job_id": "j1", "worker_process": {"pid": 424242, "pgid": 424242}}
+        record = {"job_id": "j1", "worker_process": {"pid": 424242, "pgid": 424242, "start_ticks": 1}}
         active = worker.LivenessAssessment(verdict=worker.ACTIVE, row="same_boot", reason="test",
-                                           process=None, recorded={"pid": 424242, "pgid": 424242}, current={})
-        with mock.patch.object(worker, "assess_worker_liveness", return_value=active), \
+                                           process=worker.ProcessAnswer(worker.LIVE, "leader_running"),
+                                           recorded={"pid": 424242, "pgid": 424242, "start_ticks": 1}, current={})
+        gone = dataclasses.replace(active, verdict=worker.INACTIVE)
+        with mock.patch.object(worker, "assess_worker_liveness", side_effect=[active, gone]), \
+                mock.patch.object(os, "getpgid", return_value=424242), \
                 mock.patch.object(job, "_scan_record_owned", return_value=([], True)):
-            job._end_review_group(record, mock.sentinel.root)
+            job._end_review_group(record, Path("/"))
         self.killpg.assert_called_once_with(424242, signal.SIGKILL)
 
 

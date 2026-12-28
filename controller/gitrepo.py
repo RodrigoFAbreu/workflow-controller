@@ -93,7 +93,8 @@ def _failure(message: str, argv: Sequence[str], result: subprocess.CompletedProc
 
 #: Options of a read that must not run anything of the repository's own (H4e, D2 (I3)): ``git status`` refreshes the
 #: index opportunistically, which fires a ``post-index-change`` hook, and a ``core.fsmonitor`` program runs on a status.
-QUIET_READ_OPTIONS = ("-c", "core.fsmonitor=false")
+#: Its value is empty, as in ``programs.GIT_READ_OPTIONS``: Git before 2.36 reads ``false`` as the name of a program.
+QUIET_READ_OPTIONS = ("-c", "core.fsmonitor=")
 
 
 def _quiet_runner() -> Runner:
@@ -136,8 +137,16 @@ def _probe(repo_root: Path, args: Sequence[str], runner: Runner | None, *,
                    f"{_text(result.stderr).strip()}", argv, result)
 
 
+def _lines(output: str) -> list[str]:
+    """The lines of ``output``, ended by a line feed only: a ref name, a
+    configuration key or a trailer may hold any other separator that
+    ``str.splitlines`` knows."""
+    lines = output.split("\n")
+    return lines if lines[-1] else lines[:-1]
+
+
 def _single_line(output: str, argv_hint: str) -> str:
-    lines = output.splitlines()
+    lines = _lines(output)
     if len(lines) != 1 or not lines[0]:
         raise GitOperationError(f"{argv_hint} returned unexpected output: {output!r}",
                                 evidence={"argv": argv_hint, "stdout": output})
@@ -182,6 +191,18 @@ def ref_commit(repo_root: Path, ref: str, *, runner: Runner | None = None,
     out = _probe(repo_root, ["rev-parse", "-q", "--verify", "--end-of-options", f"{ref}^{{commit}}"],
                  runner, quiet=no_optional_locks)
     return None if out is None else _single_line(out, f"git rev-parse {ref}")
+
+
+def check_ref_object(repo_root: Path, ref: str, what: str, *, runner: Runner | None = None) -> None:
+    """Refuse when ``ref`` exists and names an object that this repository
+    cannot read; nothing happens for a ref that does not exist."""
+    out = _probe(repo_root, ["rev-parse", "-q", "--verify", "--end-of-options", ref], runner, quiet=True)
+    if out is None:
+        return
+    oid = _single_line(out, f"git rev-parse {ref}")
+    argv, result = _run(repo_root, ["cat-file", "-e", oid], runner, quiet=True)
+    if result.returncode != 0:
+        raise _failure(f"the commit {oid} of {what} cannot be read", argv, result)
 
 
 def tag_commit(repo_root: Path, tag: str, *, runner: Runner | None = None) -> str | None:
@@ -448,7 +469,7 @@ def git_version(repo_root: Path, *, runner: Runner | None = None) -> tuple[int, 
 def merge_drivers(repo_root: Path, *, runner: Runner | None = None) -> list[str]:
     """Every configured ``merge.<name>.driver`` key, from every scope."""
     out = _probe(repo_root, ["config", "--get-regexp", r"^merge\..*\.driver$"], runner)
-    return [] if out is None else [line.split(" ", 1)[0] for line in out.splitlines() if line]
+    return [] if out is None else [line.split(" ", 1)[0] for line in _lines(out) if line]
 
 
 def merge_tree(repo_root: Path, a: str, b: str, *, runner: Runner | None = None) -> str | None:
@@ -458,7 +479,7 @@ def merge_tree(repo_root: Path, a: str, b: str, *, runner: Runner | None = None)
     refuses."""
     argv, result = _run(repo_root, ["merge-tree", "--write-tree", "--no-messages", "--end-of-options", a, b], runner)
     out, stderr = _text(result.stdout), _text(result.stderr)
-    lines = out.splitlines()
+    lines = _lines(out)
     tree = lines[0] if lines else ""
     shaped = bool(re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", tree)) and not stderr.strip()
     # A conflict is exit 1 *with* the merged tree and the conflicted paths;
@@ -538,7 +559,7 @@ def _peeled_listing(out: str) -> dict[str, str]:
     replacing its ref's own object."""
     direct: dict[str, str] = {}
     peeled: dict[str, str] = {}
-    for line in out.splitlines():
+    for line in _lines(out):
         oid, sep, name = line.partition("\t")
         if not sep or len(oid) not in (40, 64):
             raise GitOperationError(f"git ls-remote returned an unexpected line: {line!r}",
@@ -578,7 +599,7 @@ def commit_trailers(repo_root: Path, commit: str, *, runner: Runner | None = Non
     out = _git(repo_root, ["show", "-s", "--format=%(trailers:only=true,unfold=true)",
                            "--end-of-options", commit], runner)
     trailers = []
-    for line in out.splitlines():
+    for line in _lines(out):
         if not line:
             continue
         key, sep, value = line.partition(":")
@@ -625,7 +646,7 @@ def remote_tag_message(repo_root: Path, remote: str, tag: str, *, runner: Runner
     refuses."""
     ref = f"refs/tags/{tag}"
     out = _git(repo_root, ["ls-remote", "--", remote, ref], runner)
-    direct = [oid for oid, _, name in (line.partition("\t") for line in out.splitlines()) if name == ref]
+    direct = [oid for oid, _, name in (line.partition("\t") for line in _lines(out)) if name == ref]
     if len(direct) != 1:
         raise GitOperationError(f"{remote} has no single tag {tag} to read",
                                 evidence={"tag": tag, "remote": remote, "stdout": out})
@@ -825,7 +846,7 @@ LANDING_HOOK_EVENTS = ("reference-transaction", "post-index-change", "post-merge
 #: The one hardened option set of the landing's fetch, merge and ref delete (and its status reads): file hooks, an
 #: fsmonitor program, automatic gc and maintenance and every listed config hook are off.
 LANDING_CONFIG = (
-    "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "gc.auto=0", "-c", "maintenance.auto=false",
+    "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=", "-c", "gc.auto=0", "-c", "maintenance.auto=false",
     *(arg for event in LANDING_HOOK_EVENTS for arg in ("-c", f"hook.{event}.enabled=false")),
 )
 
@@ -953,7 +974,7 @@ def range_commits(repo_root: Path, base: str, tip: str, limit: int, *,
     out = _git(repo_root, [*NO_COMMIT_GRAPH, "rev-list", "--parents", "--reverse", f"--max-count={limit}",
                            "--end-of-options", f"{base}..{tip}"], runner, quiet=True)
     commits = []
-    for line in out.splitlines():
+    for line in _lines(out):
         fields = line.split()
         if fields:
             commits.append((fields[0], fields[1:]))

@@ -112,11 +112,14 @@ def on_surface(path: str) -> bool:
 
 def check_landing(root: Path, carry_base: str, landed_head: str | None) -> None:
     """Refuse (``surface_landing_touched``) a landing whose ``carry_base..landed_head`` diff touches the execution
-    surface, whatever the status letter, naming each path; and a range the diff cannot read, or a head that is not a
-    strict descendant of the base. A plan role makes no commit, so ``landed_head`` ``None`` (or the base itself) is an
-    empty range and the tree check is its whole guard."""
-    if landed_head is None or landed_head == carry_base:
+    surface, whatever the status letter, naming each path; and a range the diff cannot read, a head that could not be
+    read (``landed_head`` ``None``), or one that is not a strict descendant of the base. The base itself is an empty
+    range. A plan role makes no commit, and :func:`run` does not call this for it."""
+    if landed_head == carry_base:
         return
+    if landed_head is None:
+        raise GeneratorRefused("surface_landing_touched", "the head after the landing cannot be read",
+                               base=carry_base, head=None)
     try:
         descendant = gitrepo.strict_descendant(root, carry_base, landed_head)
         changes = gitrepo.diff_name_status(root, carry_base, landed_head) if descendant else []
@@ -404,7 +407,8 @@ def run(root: Path, *, stage: str, base_commit: str, work_item_id: str, carry_ba
     try:
         completed = workflow_contract.run_in_place(root, argv, timeout=timeout, context=context,
                                                    ownership_tag=ownership_tag,
-                                                   executable_path=executable)
+                                                   executable_path=executable,
+                                                   module_dir=root / SCRIPTS_DIR)  # as ``check_tree`` found it
     except WorkflowQueryError as exc:
         reason = exc.evidence.get("reason")
         cause = {"query_git_not_isolated": "git_not_isolated", "query_timeout": "generator_timed_out"}.get(

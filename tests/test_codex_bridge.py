@@ -34,7 +34,7 @@ class BridgeFixture(SandboxFixture):
 
     def bridge(self, candidate: fr.Candidate | None = None, **kw) -> cb.Bridge:
         kw.setdefault("runtime_root", self.runtime)
-        kw.setdefault("job_id", "job1")
+        kw.setdefault("job_id", self.job1)
         kw.setdefault("work_item_id", "item-1")
         kw.setdefault("operator_home", self.operator)
         kw.setdefault("binary", self.binary)
@@ -47,7 +47,7 @@ class LayoutTest(BridgeFixture):
     def test_the_clone_equals_the_manifest_with_modes_and_links(self) -> None:
         bridge = self.bridge()
         clone = bridge.clone
-        self.assertEqual(clone, self.runtime / "functional" / "job1" / "tree")
+        self.assertEqual(clone, self.runtime / "functional" / self.job1 / "tree")
         self.assertEqual(fr.walk_differences(clone, bridge.candidate, bridge.check_dir, bridge.writable_links), [])
         self.assertTrue(os.access(clone / "tool.sh", os.X_OK))
         self.assertEqual(os.readlink(clone / "link"), "src")
@@ -79,7 +79,7 @@ class LayoutTest(BridgeFixture):
     def test_writable_locations_are_linked_hidden_from_git_and_refused_ones_are_listed(self) -> None:
         repo = self.tmp / "repo2"
         head = make_repo(repo, {".gitignore": "build/\n*.pyc\n!keep\n"})
-        bridge = self.bridge(fr.capture_candidate(repo, head), job_id="job2")
+        bridge = self.bridge(fr.capture_candidate(repo, head), job_id=self.job2)
         self.assertEqual(bridge.writable, ("build",))
         self.assertEqual(os.readlink(bridge.clone / "build"), str(bridge.writable_dir / "build"))
         self.assertEqual(git(bridge.clone, "status", "--porcelain"), "")
@@ -124,7 +124,7 @@ class RefusalTest(BridgeFixture):
         with mock.patch.object(review, "build_home", plant):
             with self.assertRaises(ReviewLaunchRefusedError):
                 self.bridge()
-        self.assertFalse((self.runtime / "functional" / "job1").exists())
+        self.assertFalse((self.runtime / "functional" / self.job1).exists())
 
     def test_a_prompt_option_is_refused_before_anything_is_written(self) -> None:
         with self.assertRaisesRegex(TypeError, "standard input"):
@@ -132,7 +132,7 @@ class RefusalTest(BridgeFixture):
         self.assertFalse((self.runtime / "functional").exists())
 
     def test_a_pre_existing_job_folder_refuses_and_is_left_alone(self) -> None:
-        folder = self.runtime / "functional" / "job1"
+        folder = self.runtime / "functional" / self.job1
         folder.mkdir(parents=True)
         (folder / "keep").write_text("mine")
         with self.assertRaises(fr.TesterUnavailable) as caught:
@@ -153,22 +153,22 @@ class RefusalTest(BridgeFixture):
             with self.assertRaises(fr.TesterUnavailable) as caught:
                 self.bridge(candidate)
         self.assertEqual(caught.exception.evidence["cause"], fr.UNAVAILABLE_CLONE_MISMATCH)
-        self.assertFalse((self.runtime / "functional" / "job1").exists())
+        self.assertFalse((self.runtime / "functional" / self.job1).exists())
 
     def test_a_failure_after_the_folder_exists_removes_it(self) -> None:
         with mock.patch.object(fr, "make_writable_links", side_effect=OSError("boom")):
             with self.assertRaises(OSError):
                 self.bridge()
-        self.assertFalse((self.runtime / "functional" / "job1").exists())
+        self.assertFalse((self.runtime / "functional" / self.job1).exists())
 
 
 class KeptTest(BridgeFixture):
     def test_kept_sandboxes_finds_the_codex_job_and_remove_sandbox_removes_it(self) -> None:
         self.bridge()
-        self.assertEqual(fr.kept_sandboxes(self.runtime, "item-1"), ["job1"])
+        self.assertEqual(fr.kept_sandboxes(self.runtime, "item-1"), [self.job1])
         self.assertEqual(fr.kept_sandboxes(self.runtime, "other"), [])
-        fr.remove_sandbox(self.runtime, "job1")
-        self.assertFalse((self.runtime / "functional" / "job1").exists())
+        fr.remove_sandbox(self.runtime, self.job1)
+        self.assertFalse((self.runtime / "functional" / self.job1).exists())
         self.assertEqual(fr.kept_sandboxes(self.runtime, "item-1"), [])
 
 
@@ -215,10 +215,10 @@ class BoundTest(BridgeFixture):
                      retargeted=retargeted, replaced=replaced, ref=ref, gitdir=gitdir)
         for n, (name, change) in enumerate(cases.items()):
             with self.subTest(name):
-                bridge = self.bridge(fr.capture_candidate(repo, head), job_id=f"job-{n}")
+                bridge = self.bridge(fr.capture_candidate(repo, head), job_id=f"{self.job1}-{n}")
                 change(bridge)
                 self.assertTrue(cb.check_bound(bridge), name)
-        accepted = self.bridge(fr.capture_candidate(repo, head), job_id="job-ok")
+        accepted = self.bridge(fr.capture_candidate(repo, head), job_id=f"{self.job1}-ok")
         (accepted.writable_dir / "build" / "out.o").write_text("x")
         (accepted.clone / "notes.log").write_text("x")
         (accepted.origin / "extra").write_text("x")

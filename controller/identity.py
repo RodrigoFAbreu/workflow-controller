@@ -267,15 +267,21 @@ def _source_probe_failure(code_root: Path) -> str | None:
         if tracked.returncode != 0:
             return f"controller/__init__.py is not tracked in the Git checkout at {code_root}"
     except OSError as exc:
-        return f"git could not be run to confirm {code_root} is a source checkout ({exc})"
+        return f"git could not be run to confirm {code_root} is a source checkout ({exc})" \
+               + host_programs.where_left_out("git", code_root)
     return None
+
+
+def _source_version(code_root: Path) -> str:
+    """:func:`controller.version.source_version` with a Git outside the target."""
+    return version.source_version(code_root, outside=host_programs.folders(code_root))
 
 
 def _best_effort_version(code_root: Path) -> str:
     """An ``unidentified`` runtime's version: whichever of the two readers
     succeeds for ``code_root``, else ``UNKNOWN_VERSION``. Reported only --
     an unidentified runtime cannot launch workers."""
-    for reader in (version.source_version, version.package_version):
+    for reader in (_source_version, version.package_version):
         try:
             return reader(code_root)
         except ValueError:
@@ -341,7 +347,7 @@ def resolve_runtime(code_root: Path) -> RuntimeResolution:
         if failure is not None:
             return unidentified(failure)
         try:
-            source_version = version.source_version(code_root)
+            source_version = _source_version(code_root)
         except ValueError as exc:
             return unidentified(f"the source checkout at {code_root} has no readable version: {exc}")
         return RuntimeResolution(RUNTIME_KIND_SOURCE, code_root, None, None, source_version)
@@ -594,7 +600,8 @@ def _snapshot_version(snapshot: Path, runtime_kind: str, *, origin: Path,
                 raise ValueError(f"{path} version is {value!r}, not MAJOR.MINOR.PATCH")
             return value
         static = version.static_pyproject_version(snapshot)
-        return static if static is not None else version.tag_version(origin, commit or "HEAD")
+        return static if static is not None else version.tag_version(
+            origin, commit or "HEAD", outside=host_programs.folders(origin))
     except ValueError as exc:
         raise SourceSnapshotError(
             f"cannot resolve the snapshot's version: {exc}",

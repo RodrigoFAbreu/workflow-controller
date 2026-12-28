@@ -300,6 +300,20 @@ class RangeRefusalTest(Fixture):
             result = self.land()
         self.assertRefused(result, "not_a_descendant")
 
+    def test_a_branch_whose_commit_cannot_be_read_is_not_called_missing(self) -> None:
+        tip = self.commit()
+        (self.clone / ".git" / "objects" / tip[:2] / tip[2:]).unlink()
+        with self.assertRaises(GitOperationError) as ctx:
+            landing._branch_commit(self.clone, BRANCH, landing._runner(self.layout.base))
+        self.assertIn(f"the commit {tip} of the branch {BRANCH} cannot be read", ctx.exception.message)
+        self.assertIsNone(landing._branch_commit(self.clone, "no-such-branch", landing._runner(self.layout.base)))
+        before = self.snapshot()
+        with mock.patch.object(landing, "_check_clone"):  # which may see the lost object first
+            result = self.land()
+        self.assertRefused(result, "landing_error")
+        self.assertIn("cannot be read", result.message)
+        self.assertUnchanged(before)
+
     def test_merge_commit(self) -> None:
         git(self.clone, "checkout", "-q", "-b", "side")
         self.commit("side.txt")
@@ -709,6 +723,16 @@ class AfterMergeTest(Fixture):
         self.assertEqual((result.outcome, result.moved, result.ref_left), ("landed", True, True))
         block = result.to_block(clone_kept=False)
         self.assertEqual((block["ref_left"], block["ref"]), (True, f"refs/controller/landing/{JOB}"))
+        self.assertIn(f"git update-ref -d refs/controller/landing/{JOB}", block["message"])
+
+    def test_a_failed_landing_ref_delete_keeps_the_words_of_a_refusal(self) -> None:
+        self.commit()
+        with mock.patch.object(gitrepo, "landing_delete_ref", side_effect=GitOperationError("denied")), \
+                mock.patch.object(gitrepo, "landing_merge", side_effect=GitOperationError("no merge")):
+            result = self.land()
+        self.assertEqual((result.outcome, result.ref_left), ("refused", True))
+        self.assertIn("no merge", result.message)
+        self.assertIn(f"git update-ref -d refs/controller/landing/{JOB}", result.message)
 
 
 class HardeningTest(Fixture):

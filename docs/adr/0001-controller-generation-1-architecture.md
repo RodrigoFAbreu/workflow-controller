@@ -242,9 +242,12 @@ as soon as the worker is spawned. The disposition rule:
   record from another or unidentifiable host, from another pid namespace,
   or with no boot identity and a recorded group that may be live, is
   `unverifiable`. It needs `--acknowledge-unverifiable-worker`, the
-  operator's statement that its worker is gone. Nothing overrides a held
-  lock, or a running member of the recorded group observed in this boot
-  and pid namespace.
+  operator's statement that its worker is gone. The same
+  statement is needed for a worker that has ended while processes without a
+  readable mark of the job run in its group.
+  Nothing overrides a held lock, or a process that is surely the job's: the
+  recorded worker observed in this boot and pid namespace with its group, or
+  a process that carries the job's mark.
 - A launch that never started a worker is `FAILED` (`WorkerNotStarted`) at
   once, and needs no `resume`.
 - Time is never termination. There is no default worker timeout;

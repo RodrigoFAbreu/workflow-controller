@@ -383,15 +383,16 @@ with that record, so a lost Controller never leaves an orphan `codex` or `bwrap`
   only `worker_process` and the ownership tag, never the lock.
 - **`resume` ends what it finds; it never re-attaches.** A Codex record has no stream to replay (the files are filled once,
   after the run), no stdin anchor and no Controller to read the exit status, so a live worker found by `resume` is an orphan,
-  not something to wait for. `resume` ends the recorded process group and every process carrying the tag (the rule it already
-  applies to a review or tester record), verifies them gone, copies a refreshed credential back (only over an operator file that
-  still has the captured digest), removes the credential copy and hands the record to the shared rows, so an unlanded clone ends
-  `INTERRUPTED` and a protocol decision reaches the Workflow's own `reconcile`. A Claude worker is still followed, on purpose. A
-  verdict of `unverifiable`, or an unlistable `/proc`, is refused with exit 45 and nothing is reconciled; under a drifted
-  installation nothing about a Codex record changes and a live orphan is not ended until the installation is repaired.
+  not something to wait for. `resume` ends the recorded process group while its recorded leader is matched, and every process
+  carrying the tag ([the same rule as for every job](workers.md); the commands that Codex runs carry the tag too), verifies them
+  gone, copies a refreshed credential back (only over an operator file that still has the captured digest), removes the
+  credential copy and hands the record to the shared rows, so an unlanded clone ends `INTERRUPTED` and a protocol decision
+  reaches the Workflow's own `reconcile`. The private copy of the credentials stays on disk until the record is closed. A Claude worker is still followed, on purpose. What cannot be decided is refused
+  with exit 45 and nothing is reconciled; under a drifted installation nothing about a Codex record changes and a live orphan
+  is not ended until the installation is repaired.
 - **`resume --abandon`** follows Claude's rules: a live worker or owned process is refused naming `resume` (which ends an
-  orphan); with the target root gone the refusal names the pid, the pgid and the by-hand end, then `resume --abandon`;
-  `unverifiable` needs `--acknowledge-unverifiable-worker`; an `inactive` or acknowledged worker is marked `FAILED`
+  orphan); with the target root gone the refusal names the pid, the pgid and the by-hand end, then `resume --abandon`; what
+  cannot be decided needs `--acknowledge-unverifiable-worker`; an `inactive` or acknowledged worker is marked `FAILED`
   (`OperatorAbandoned`) after the credentials are settled.
 - **An interrupt before the spawn** (in the `codex_worker` persist, the tree preparer or the Codex-home resolver) leaves the
   record `LAUNCHED` at `STARTING` with no `worker_process`; `resume` ends it `INTERRUPTED`, as for a Claude worker, and never

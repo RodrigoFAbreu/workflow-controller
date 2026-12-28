@@ -98,8 +98,14 @@ def static_pyproject_version(root: Path) -> str | None:
 
 
 def _git(root: Path, *args: str) -> subprocess.CompletedProcess:
-    # GIT_DIR and friends would point git at another repository than root.
+    # GIT_DIR and friends would point git at another repository than root, and git itself is not one of root
+    # (``controller.programs`` has the whole rule; this module may not import it).
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    top = os.path.realpath(root)
+    env["PATH"] = os.pathsep.join(
+        entry for entry in env.get("PATH", os.defpath).split(os.pathsep)
+        if entry.startswith("/") and not os.path.realpath(os.path.join(entry, "git")).startswith(f"{top}/")
+    ) or "/nonexistent"
     try:
         return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True,
                               env=env, check=False)

@@ -59,6 +59,7 @@ class Fixture(unittest.TestCase):
     def build(self, **kw) -> cs.Built:
         kw.setdefault("runtime_root", self.runtime)
         kw.setdefault("job_id", "job1")
+        kw.setdefault("ownership_tag", kw["job_id"])
         kw.setdefault("operator_home", self.operator)
         kw.setdefault("binary", self.binary)
         kw.setdefault("system_dir", self.system)

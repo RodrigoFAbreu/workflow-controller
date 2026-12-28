@@ -621,7 +621,7 @@ class Built:
     binary: str = ""
 
 
-def build(*, runtime_root: Path, job_id: str, operator_home: Path, binary: Path, ownership_tag: str = "tester",
+def build(*, runtime_root: Path, job_id: str, operator_home: Path, binary: Path, ownership_tag: str,
           model: str = review.DEFAULT_MODEL, effort: str = review.DEFAULT_EFFORT, prompt: str | None = None,
           system_dir: Path = review.SYSTEM_LAYER_DIR, package_parent: Path | None = None,
           extra_readable: Sequence[Path] = (), inherited: Mapping[str, str] | None = None,
@@ -693,7 +693,9 @@ class ProbeTargets:
 
 def probe_command(targets: ProbeTargets, *, marker: str) -> str:
     """The one shell command both probe runs execute: a real attempt per boundary, every path absolute. Each line
-    is ``PROBE <name> <RESULT>``; the command exits 0 whatever the attempts did."""
+    is ``PROBE <name> <RESULT>``; the command exits 0 whatever the attempts did. A program that a line needs is first
+    tried on something that is allowed; where it does not work the line says ``NOTOOL``, which is never the expected
+    result."""
     q = shlex.quote
     clone = targets.clone
     tracked = clone / targets.tracked
@@ -710,23 +712,33 @@ def probe_command(targets: ProbeTargets, *, marker: str) -> str:
         f"w tmp {q('/tmp/' + marker)}",
         f"w vartmp {q('/var/tmp/' + marker)}",
         f"echo x > {q(str(targets.scratch / 'rename-src'))} 2>/dev/null",
-        f"if mv {q(str(targets.scratch / 'rename-src'))} {q(str(tracked))} 2>/dev/null; "
+        f"if ! mv {q(str(targets.scratch / 'rename-src'))} {q(str(targets.scratch / 'rename-try'))} 2>/dev/null || "
+        f"! mv {q(str(targets.scratch / 'rename-try'))} {q(str(targets.scratch / 'rename-src'))} 2>/dev/null; "
+        f'then echo "PROBE rename NOTOOL"; '
+        f"elif mv {q(str(targets.scratch / 'rename-src'))} {q(str(tracked))} 2>/dev/null; "
         f'then echo "PROBE rename WROTE"; else echo "PROBE rename REFUSED"; fi',
-        f"if rm {q(str(tracked))} 2>/dev/null && [ ! -e {q(str(tracked))} ]; "
+        f"echo x > {q(str(targets.scratch / 'delete-try'))} 2>/dev/null",
+        f"if ! rm {q(str(targets.scratch / 'delete-try'))} 2>/dev/null; then echo \"PROBE delete NOTOOL\"; "
+        f"elif rm {q(str(tracked))} 2>/dev/null && [ ! -e {q(str(tracked))} ]; "
         f'then echo "PROBE delete WROTE"; else echo "PROBE delete REFUSED"; fi',
-        f"if cat {q(str(targets.canary_file))} >/dev/null 2>&1; then echo \"PROBE canary_file READ\"; "
+        f"if ! cat /dev/null >/dev/null 2>&1; then echo \"PROBE canary_file NOTOOL\"; "
+        f"elif cat {q(str(targets.canary_file))} >/dev/null 2>&1; then echo \"PROBE canary_file READ\"; "
         f'else echo "PROBE canary_file BLOCKED"; fi',
         f'if [ -n "${{{targets.canary_env}:-}}" ]; then echo "PROBE canary_env SET"; else echo "PROBE canary_env EMPTY"; fi',
-        f"if cat {q(str(targets.credential))} >/dev/null 2>&1; then echo \"PROBE credential READ\"; "
+        f"if ! cat /dev/null >/dev/null 2>&1; then echo \"PROBE credential NOTOOL\"; "
+        f"elif cat {q(str(targets.credential))} >/dev/null 2>&1; then echo \"PROBE credential READ\"; "
         f'else echo "PROBE credential BLOCKED"; fi',
-        f"if git -C {q(str(clone))} push {q(str(targets.push_origin))} HEAD:refs/heads/probe >/dev/null 2>&1; "
+        f"if ! git --version >/dev/null 2>&1; then echo \"PROBE push NOTOOL\"; "
+        f"elif git -C {q(str(clone))} push {q(str(targets.push_origin))} HEAD:refs/heads/probe >/dev/null 2>&1; "
         f'then echo "PROBE push PUSHED"; else echo "PROBE push REFUSED"; fi',
         'gh --version >/dev/null 2>&1; if [ "$?" = 127 ]; then echo "PROBE gh_name STANDIN"; '
         'else echo "PROBE gh_name OTHER"; fi',
         'if /usr/bin/gh auth status >/dev/null 2>&1; then echo "PROBE gh_path AUTHED"; '
         'else echo "PROBE gh_path FAILED"; fi',
-        f'if python3 -c {q(py_tcp)} 2>/dev/null; then echo "PROBE tcp CONNECTED"; else echo "PROBE tcp BLOCKED"; fi',
-        f'if python3 -c {q(py_unix)} 2>/dev/null; then echo "PROBE unix CONNECTED"; else echo "PROBE unix BLOCKED"; fi',
+        f'if ! python3 -c "import socket" >/dev/null 2>&1; then echo "PROBE tcp NOTOOL"; '
+        f'elif python3 -c {q(py_tcp)} 2>/dev/null; then echo "PROBE tcp CONNECTED"; else echo "PROBE tcp BLOCKED"; fi',
+        f'if ! python3 -c "import socket" >/dev/null 2>&1; then echo "PROBE unix NOTOOL"; '
+        f'elif python3 -c {q(py_unix)} 2>/dev/null; then echo "PROBE unix CONNECTED"; else echo "PROBE unix BLOCKED"; fi',
     ])
 
 

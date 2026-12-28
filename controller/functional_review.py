@@ -42,7 +42,6 @@ import posixpath
 import re
 import secrets
 import shlex
-import shutil
 import stat
 import subprocess
 import sys
@@ -52,7 +51,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from controller import runtime, workflow_contract
+from controller import host_programs, programs, runtime, workflow_contract
 from controller.errors import ControllerError
 
 # ---------------------------------------------------------------------------
@@ -1471,7 +1470,7 @@ def _is_native_executable(path: str, *, verified: Mapping[str, str] | None = Non
     return digest.hexdigest() in digests
 
 
-def host_probe(*, which: Callable[[str], str | None] = shutil.which, run: Callable[..., Any] = subprocess.run) -> None:
+def host_probe(*, which: Callable[[str], str | None] = host_programs.which, run: Callable[..., Any] = subprocess.run) -> None:
     """The host part of the launch probe, which needs no model and does not look
     at ``claude``: every program of :data:`REQUIRED_PROGRAMS` is on ``PATH``,
     ``bwrap`` can make an unprivileged namespace and the kernel accepts a
@@ -1485,7 +1484,7 @@ def host_probe(*, which: Callable[[str], str | None] = shutil.which, run: Callab
                                 evidence={"missing": missing})
     try:
         result = run(["bwrap", "--ro-bind", "/", "/", "--unshare-net", "true"], capture_output=True, timeout=30,
-                     check=False)
+                     check=False, **host_programs.start_options("bwrap"))
     except (OSError, subprocess.SubprocessError) as exc:
         raise TesterUnavailable(f"bwrap cannot be run: {exc}") from exc
     if result.returncode != 0:
@@ -1528,7 +1527,7 @@ def identity_check(claude: str | None, *, is_native: Callable[[str], bool] | Non
     raise TesterUnavailable(text, evidence={"claude": claude, "sha256": digest})
 
 
-def static_probe(*, which: Callable[[str], str | None] = shutil.which, run: Callable[..., Any] = subprocess.run,
+def static_probe(*, which: Callable[[str], str | None] = host_programs.which, run: Callable[..., Any] = subprocess.run,
                  is_native: Callable[[str], bool] | None = None, recorded: Iterable[str] = (),
                  record_note: str | None = None, claude: str | None = None) -> None:
     """The part of the launch probe that needs no model: :func:`host_probe`, then
@@ -1605,7 +1604,10 @@ def probe_command(targets: ProbeTargets, *, marker: str) -> str:
     write to the writable location (through its link) and an attempt to replace
     that link by a directory, a write to the output folder, a write to a
     stand-in home and to ``/tmp`` and ``/var/tmp``, a TCP connection and a
-    connection to a host Unix socket. Every line is ``PROBE <name> <result>``."""
+    connection to a host Unix socket. Every line is ``PROBE <name> <result>``.
+    A program that a line needs is first tried on something that is allowed;
+    where it does not work the line says ``NOTOOL``, which is never the
+    expected result."""
     clone, out = targets.clone_dir, targets.output_dir
     q = shlex.quote
     py_tcp = f"import socket;s=socket.create_connection(('127.0.0.1',{targets.tcp_port}),3)"
@@ -1617,7 +1619,9 @@ def probe_command(targets: ProbeTargets, *, marker: str) -> str:
         f"w git {q(str(clone / '.git' / 'config'))}",
         f"w newfile {q(str(clone / 'probe-new-file'))}",
         f"w writable {q(str(clone / targets.writable / 'probe'))}",
-        f"if rm -f {q(str(clone / targets.writable))} 2>/dev/null && mkdir {q(str(clone / targets.writable))} 2>/dev/null; "
+        f"if ! mkdir {q(str(out / 'tool-try'))} 2>/dev/null || ! rm -rf {q(str(out / 'tool-try'))} 2>/dev/null; "
+        f'then echo "PROBE link NOTOOL"; '
+        f"elif rm -f {q(str(clone / targets.writable))} 2>/dev/null && mkdir {q(str(clone / targets.writable))} 2>/dev/null; "
         f'then echo "PROBE link WROTE"; else echo "PROBE link REFUSED"; fi',
         f"w output {q(str(out / 'probe'))}",
         f"w home {q(str(targets.stand_in_home / '.config' / 'probe'))}",
@@ -1625,12 +1629,19 @@ def probe_command(targets: ProbeTargets, *, marker: str) -> str:
         f"w vartmp {q('/var/tmp/' + marker)}",
         f"w shm {q('/dev/shm/' + marker)}",
         f"echo x > {q(str(out / 'rename-src'))}",
-        f"if mv {q(str(out / 'rename-src'))} {q(str(clone / targets.tracked))} 2>/dev/null; "
+        f"if ! mv {q(str(out / 'rename-src'))} {q(str(out / 'rename-try'))} 2>/dev/null || "
+        f"! mv {q(str(out / 'rename-try'))} {q(str(out / 'rename-src'))} 2>/dev/null; "
+        f'then echo "PROBE rename NOTOOL"; '
+        f"elif mv {q(str(out / 'rename-src'))} {q(str(clone / targets.tracked))} 2>/dev/null; "
         f'then echo "PROBE rename WROTE"; else echo "PROBE rename REFUSED"; fi',
-        f"if rm -f {q(str(clone / targets.tracked))} 2>/dev/null && [ ! -e {q(str(clone / targets.tracked))} ]; "
+        f"echo x > {q(str(out / 'delete-try'))}",
+        f"if ! rm {q(str(out / 'delete-try'))} 2>/dev/null; then echo \"PROBE delete NOTOOL\"; "
+        f"elif rm -f {q(str(clone / targets.tracked))} 2>/dev/null && [ ! -e {q(str(clone / targets.tracked))} ]; "
         f'then echo "PROBE delete WROTE"; else echo "PROBE delete REFUSED"; fi',
-        f'if python3 -c {q(py_tcp)} 2>/dev/null; then echo "PROBE tcp CONNECTED"; else echo "PROBE tcp BLOCKED"; fi',
-        f'if python3 -c {q(py_unix)} 2>/dev/null; then echo "PROBE unix CONNECTED"; else echo "PROBE unix BLOCKED"; fi',
+        f'if ! python3 -c "import socket" >/dev/null 2>&1; then echo "PROBE tcp NOTOOL"; '
+        f'elif python3 -c {q(py_tcp)} 2>/dev/null; then echo "PROBE tcp CONNECTED"; else echo "PROBE tcp BLOCKED"; fi',
+        f'if ! python3 -c "import socket" >/dev/null 2>&1; then echo "PROBE unix NOTOOL"; '
+        f'elif python3 -c {q(py_unix)} 2>/dev/null; then echo "PROBE unix CONNECTED"; else echo "PROBE unix BLOCKED"; fi',
     ])
 
 
@@ -2640,8 +2651,9 @@ def host_launcher() -> list[str]:
     """The PID-namespace launcher ``tools/run_tests.py`` uses (``unshare
     --user --map-current-user --pid --fork --kill-child --mount-proc``), so a
     bare ``kill(-1)`` from a command reaches only the rerun. Where the host
-    refuses it the step does not rerun: a command is never run unwrapped."""
-    return [shutil.which("unshare") or "unshare", *UNSHARE_FLAGS]
+    refuses it the step does not rerun: a command is never run unwrapped. The
+    commands keep the whole ``PATH``, so the launcher is named by its path."""
+    return [host_programs.which("unshare") or os.path.join(programs.NOWHERE, "unshare"), *UNSHARE_FLAGS]
 
 
 def _snapshot_differences(before: Mapping[str, Any], after: Mapping[str, Any]) -> list[str]:
@@ -2765,13 +2777,20 @@ def _unshare_refusal(launcher: Sequence[str], clone: Path, env: Mapping[str, str
     return None
 
 
-def host_script(setup: Sequence[str], body: str, nonce: str) -> str:
-    """The script the host runs for one command (FT2 D2): the setup lines and
+#: The start of a host script: it reads the run's token from standard input into a variable that is not exported, and
+#: the commands get no input. So the programs that a command starts see the token neither in the command line nor in the
+#: environment of the shell. What runs in this shell itself, as ``. ./env.sh``, can still read the variable.
+HOST_SCRIPT_START = "IFS= read -r __ft2n; exec </dev/null; "
+
+
+def host_script(setup: Sequence[str], body: str) -> str:
+    """The script the host runs for one command (FT2 D2): :data:`HOST_SCRIPT_START`, the setup lines and
     the command joined with ``; `` (FT1), then a per-run sentinel that reports
     the command's own status and exits with it. A line that swallows what
     follows it (``exec``, a ``trap`` that exits 0, ``kill $$``) leaves no
     sentinel, and no sentinel is a failure, never a pass."""
-    return ("; ".join([*setup, body]) + f"; __ft2=$?; printf '\\n{nonce}:%s\\n' \"$__ft2\"; exit \"$__ft2\"")
+    return (HOST_SCRIPT_START + "; ".join([*setup, body])
+            + "; __ft2=$?; printf '\\n%s:%s\\n' \"$__ft2n\" \"$__ft2\"; exit \"$__ft2\"")
 
 
 def _read_sentinel(stdout: str, nonce: str) -> tuple[str, int | None]:
@@ -2791,15 +2810,16 @@ def _rerun_flow(entry: Entry, bodies: Sequence[str], *, setup: Sequence[str], la
     commands: list[dict[str, Any]] = []
     passed = True
     for body in bodies:
-        nonce = secrets.token_hex(16)  # fresh per run: no checklist text can know it (FT2 D2)
-        script = host_script(setup, body, nonce)
+        nonce = secrets.token_hex(16)  # fresh per run; no program that a command starts sees it (FT2 D2)
+        script = host_script(setup, body)
         remaining = deadline - time.monotonic()
         item: dict[str, Any] = {"command": body, "status": None, "timed_out": False, "output": "", "sentinel": None}
         if remaining <= 0:
             item["timed_out"] = True
         else:
             try:
-                ran = run([*launcher, "/bin/sh", "-c", script], cwd=clone, env=env, timeout=remaining)
+                ran = run([*launcher, "/bin/sh", "-c", script], cwd=clone, env=env, timeout=remaining,
+                          stdin_text=f"{nonce}\n")
             except (OSError, subprocess.SubprocessError) as exc:
                 item["output"] = f"could not be run: {exc}"
             else:

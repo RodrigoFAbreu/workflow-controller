@@ -14,6 +14,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import types
 import unittest
@@ -283,7 +284,7 @@ class FakeClaude:
             self.clone_dir = clone
             events = self.retry(prompt)
         else:
-            events = self.missing(env)
+            events = self.missing(env, clone)
         code = 1 if self.fault == "exit_nonzero" else 0
         return subprocess.CompletedProcess(command, code, "\n".join(json.dumps(e) for e in events).encode(), b"")
 
@@ -369,7 +370,9 @@ class FakeClaude:
                      "result": "execution failed"}]
         return [self.init(), *self.call(attempted, "refused"), {"type": "result", "is_error": False, "result": "done"}]
 
-    def missing(self, env):
+    def missing(self, env, clone):
+        if self.fault == "missing_host_write":
+            (clone / "src.txt").write_bytes(b"changed\n")
         if self.fault == "not_refused":
             return [{"type": "result", "is_error": False, "result": "ran", "num_turns": 1}]
         return [{"type": "result", "is_error": True, "num_turns": 0,
@@ -575,9 +578,20 @@ class VerifyBuildTests(unittest.TestCase):
                 ("retry_host_write", "retry", False, "changed"),
                 ("retry_error", "retry", False, "did not complete cleanly"),
                 ("exit_nonzero", "boundary", False, "did not complete cleanly"),
-                ("not_refused", "missing_component", False, "not refused")):
+                ("not_refused", "missing_component", False, "not refused"),
+                ("missing_host_write", "missing_component", False, "changed")):
             with self.subTest(fault):
                 self.assertRefused(FakeClaude(fault), probe, inconclusive=inconclusive, text=text, absent="".join(absent))
+
+    def test_a_watcher_that_does_not_end_fails_the_probe(self) -> None:
+        release = threading.Event()
+        self.addCleanup(release.set)
+
+        def hang(watcher) -> None:
+            release.wait()
+
+        with mock.patch.object(cb.Watcher, "_poll", hang), mock.patch.object(cb, "WATCHER_STOP_SECONDS", 0.05):
+            self.assertRefused(FakeClaude(), "boundary", inconclusive=False, text="did not end")
 
     def test_a_symlink_re_pointed_during_a_probe_still_passes_with_the_original_digest(self) -> None:
         other = self.real.parent / "claude-other"

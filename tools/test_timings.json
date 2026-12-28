@@ -2035,11 +2035,6 @@
       "seconds": 0.23,
       "tests": 3
     },
-    "tests.test_gitrepo.FilterAndStatusTest": {
-      "samples": 3,
-      "seconds": 0.347,
-      "tests": 18
-    },
     "tests.test_gitrepo.LandingWritesTest": {
       "samples": 5,
       "seconds": 0.528,

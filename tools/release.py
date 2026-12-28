@@ -67,7 +67,7 @@ sys.path.insert(0, str(REPO_ROOT))
 from controller import buildinfo  # noqa: E402
 from controller import conventional_commit  # noqa: E402
 from controller import forge as forge_module  # noqa: E402
-from controller import gitrepo, release_notes, release_txn, repo_policy  # noqa: E402
+from controller import gitrepo, host_programs, release_notes, release_txn, repo_policy  # noqa: E402
 from controller import version as version_module  # noqa: E402
 from controller.errors import ControllerError  # noqa: E402
 
@@ -396,7 +396,9 @@ def check_title(repo_root: Path, title: str) -> str:
 
 
 def main(argv: list[str] | None = None, *, repo_root: Path = REPO_ROOT) -> int:
+    host_programs.keep_exit_codes()
     args = build_parser().parse_args(argv)
+    host_programs.set_target(repo_root)
     try:
         if args.command == "version":
             print(checked_out_version(repo_root))

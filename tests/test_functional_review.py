@@ -1854,7 +1854,7 @@ class HostSetupTest(unittest.TestCase):
             fr.candidate_setup(candidate)
 
 
-SENTINEL_RE = re.compile(r"printf '\\n([0-9a-f]{32}):%s\\n'")
+SENTINEL_RE = re.compile(r"([0-9a-f]{32})\n")  # the token, as the shell gets it on its standard input
 
 
 class FakeRun:
@@ -1869,8 +1869,9 @@ class FakeRun:
         self.on_call = on_call
         self.sentinel = sentinel
 
-    def __call__(self, command, *, cwd, env, timeout, **_kw):
-        self.calls.append({"command": list(command), "cwd": cwd, "env": dict(env), "timeout": timeout})
+    def __call__(self, command, *, cwd, env, timeout, stdin_text="", **_kw):
+        self.calls.append({"command": list(command), "cwd": cwd, "env": dict(env), "timeout": timeout,
+                           "token": (SENTINEL_RE.fullmatch(stdin_text) or [None, None])[1]})
         if self.on_call:
             self.on_call(command, cwd)
         script = command[-1]
@@ -1879,9 +1880,8 @@ class FakeRun:
             return mock.Mock(exit_code=code, timed_out=False, stdout=b"", stderr=b"unshare: denied" if code else b"")
         code = next((c for key, c in self.statuses.items() if key in script), 0)
         out = b"out\n"
-        found = SENTINEL_RE.search(script)
-        if self.sentinel and found:
-            out += f"\n{found.group(1)}:{code}\n".encode()
+        if self.sentinel and self.calls[-1]["token"]:
+            out += f"\n{self.calls[-1]['token']}:{code}\n".encode()
         return mock.Mock(exit_code=code, timed_out=self.timed_out, stdout=out, stderr=b"")
 
 
@@ -1890,13 +1890,16 @@ class RealShRun:
 
     def __init__(self) -> None:
         self.scripts: list[str] = []
+        self.tokens: list[str] = []
 
-    def __call__(self, command, *, cwd, env, timeout, **_kw):
+    def __call__(self, command, *, cwd, env, timeout, stdin_text="", **_kw):
         script = command[-1]
         if script == "true":
             return mock.Mock(exit_code=0, timed_out=False, stdout=b"", stderr=b"")
         self.scripts.append(script)
-        ran = subprocess.run(["/bin/sh", "-c", script], cwd=cwd, env=env, capture_output=True, timeout=timeout)
+        self.tokens.append(SENTINEL_RE.fullmatch(stdin_text)[1])
+        ran = subprocess.run(["/bin/sh", "-c", script], cwd=cwd, env=env, capture_output=True, timeout=timeout,
+                             input=stdin_text.encode())
         return mock.Mock(exit_code=ran.returncode, timed_out=False, stdout=ran.stdout, stderr=ran.stderr)
 
 
@@ -1936,7 +1939,8 @@ class HostRerunTest(unittest.TestCase):
         return fr.Flow(f"flow-{n}", str(n), text)
 
     def scripts(self, run) -> list[str]:
-        return [c["command"][-1] for c in run.calls if c["command"][-1] != "true"]
+        """Each script after its start, which reads the token."""
+        return [c["command"][-1].removeprefix(fr.HOST_SCRIPT_START) for c in run.calls if c["command"][-1] != "true"]
 
     def test_a_passing_command_replaces_the_failed_entry_with_a_host_pass_and_its_log_digest(self) -> None:
         run = FakeRun()
@@ -1946,7 +1950,7 @@ class HostRerunTest(unittest.TestCase):
         self.assertTrue(done.summary.startswith("host rerun:"))
         self.assertEqual(done.log_digest, fr.sha256_bytes(done.log_content))
         self.assertEqual(Path(report["flows"][0]["log"]).read_bytes(), done.log_content)
-        self.assertNotIn(SENTINEL_RE.search(self.scripts(run)[0]).group(1), done.log_content.decode())
+        self.assertNotIn(run.calls[-1]["token"], done.log_content.decode())
         evidence = fr.evidence_input(done, head=HEAD, ran_at="t", job_id=JOB, version="1", checklist_blob=BLOB)
         self.assertEqual(evidence["summary"]["rerun"], "host")
         self.assertEqual(evidence["log_digest"], done.log_digest)
@@ -2045,10 +2049,11 @@ class HostRerunTest(unittest.TestCase):
         self.rerun([self.flow(block("a"))], [self.entry("flow-1")], run, setup=("S=1",))
         self.rerun([self.flow(block("a"))], [self.entry("flow-1")], run, setup=("S=1",))
         scripts = self.scripts(run)
-        nonces = [SENTINEL_RE.search(s).group(1) for s in scripts]
+        nonces = [c["token"] for c in run.calls if c["token"]]
         self.assertEqual(len(set(nonces)), 2)
-        self.assertEqual(scripts[0], fr.host_script(("S=1",), "a", nonces[0]))
-        self.assertTrue(scripts[0].endswith("""; __ft2=$?; printf '\\n%s:%%s\\n' "$__ft2"; exit "$__ft2\"""" % nonces[0]))
+        self.assertEqual(fr.HOST_SCRIPT_START + scripts[0], fr.host_script(("S=1",), "a"))
+        self.assertEqual(scripts[0], scripts[1])  # the token is not in the command line
+        self.assertTrue(scripts[0].endswith("""; __ft2=$?; printf '\\n%s:%s\\n' "$__ft2n" "$__ft2"; exit "$__ft2\""""))
         for output in (b"\nabc:0\n", b""):
             class Guess(FakeRun):
                 def __call__(self, command, **kw):
@@ -2069,7 +2074,7 @@ class HostRerunTest(unittest.TestCase):
             def __call__(self, command, **kw):
                 result = super().__call__(command, **kw)
                 if command[-1] != "true":
-                    nonce = SENTINEL_RE.search(command[-1]).group(1)
+                    nonce = self.calls[-1]["token"]
                     result.stdout = self.tail.replace(b"NONCE", nonce.encode())
                 return result
         for tail in (b"\nNONCE:1\n", b"\nNONCE:0\nNONCE:0\n", b"\nNONCE:0\n\nNONCE:0\n"):
@@ -2096,6 +2101,21 @@ class HostRerunTest(unittest.TestCase):
                 out, _ = self.rerun([self.flow(block(body))], [self.entry("flow-1")], run, setup=setup)
                 self.assertEqual(out[0].status, status)
                 self.assertEqual(len(run.scripts), 1)
+
+    def test_a_program_of_a_command_cannot_see_the_token_and_gets_no_input(self) -> None:
+        look = self.root / "look.sh"
+        look.write_text("tr '\\0' '\\n' < /proc/$PPID/cmdline\ntr '\\0' '\\n' < /proc/$PPID/environ\nenv\n"
+                        "echo \"input:$(cat)\"\nexit 3\n", encoding="utf-8")
+        for setup in ((), ("set -a",)):
+            with self.subTest(setup=setup):
+                run = RealShRun()
+                out, report = self.rerun([self.flow(block(f"/bin/sh {look}"))], [self.entry("flow-1")], run, setup=setup)
+                said = out[0].log_content.decode()
+                self.assertIn(str(look), said)  # it did read the command line
+                self.assertIn("OWN_VAR=tag-1", said)
+                self.assertIn("input:\n", said)
+                self.assertNotIn(run.tokens[0], said)
+                self.assertEqual(report["flows"][0]["commands"][0]["status"], 3)
 
     def test_a_setup_line_with_a_trailing_comment_or_a_heredoc_never_yields_a_pass(self) -> None:
         for line in ("export A=1  # fixture", "cat <<EOF"):

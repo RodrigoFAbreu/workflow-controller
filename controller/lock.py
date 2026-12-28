@@ -39,9 +39,9 @@ from __future__ import annotations
 import errno
 import fcntl
 import os
-import subprocess
 from pathlib import Path
 
+from controller import host_programs
 from controller.errors import GitDirectoryUnresolvableError, LifecycleLockError, LifecycleWorkerActiveError
 
 #: The probe's three answers. ``unknown`` never means ``free``.
@@ -66,10 +66,7 @@ def resolve_git_dir(target_root: str | os.PathLike) -> Path:
     Raises :class:`~controller.errors.GitDirectoryUnresolvableError` when
     Git cannot resolve it -- a lock is never silently skipped."""
     try:
-        result = subprocess.run(
-            ["git", "-C", str(target_root), "rev-parse", "--absolute-git-dir"],
-            capture_output=True, text=True, check=False,
-        )
+        result = host_programs.run_git(target_root, ["rev-parse", "--absolute-git-dir"], text=True)
     except OSError as exc:
         raise GitDirectoryUnresolvableError(
             f"the git directory of {target_root} could not be resolved: {exc}",

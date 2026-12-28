@@ -30,7 +30,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from controller import cli, gitrepo, job, milestone_branch as mb, repo_policy, routing, settings  # noqa: E402
+from controller import cli, gitrepo, job, milestone_branch as mb, programs, repo_policy, routing, settings  # noqa: E402
 from controller.errors import GitOperationError, InvalidRepositoryPolicyError  # noqa: E402
 from tests import fake_gh, fixtures  # noqa: E402
 from tests import test_lifecycle_orchestration as lifecycle  # noqa: E402
@@ -65,8 +65,12 @@ def _run_spy():
 
 
 def _probe_argv(root: Path) -> list[list[str]]:
-    return [["git", "-C", str(root), "rev-parse", "--path-format=absolute", "--git-common-dir"],
-            ["git", "-C", str(root), "ls-tree", "-z", "HEAD", "--", POLICY]]
+    return [_reading(root, "rev-parse", "--path-format=absolute", "--git-common-dir"),
+            _reading(root, "ls-tree", "-z", "HEAD", "--", POLICY)]
+
+
+def _reading(root: Path, *args: str) -> list[str]:
+    return ["git", *programs.GIT_READ_OPTIONS, "-C", str(root), *args]
 
 
 # ---------------------------------------------------------------------------
@@ -293,7 +297,7 @@ class ProbeTest(unittest.TestCase):
             outcome = mb.repository_preflight(self.ctx(root))
         self.assertEqual(outcome, mb.Proceed())
         self.assertEqual(calls, _probe_argv(root) + [
-            ["git", "-C", str(root), "rev-parse", "--verify", "-q", "HEAD"],
+            _reading(root, "rev-parse", "--verify", "-q", "HEAD"),
             ["git", "-C", str(root), "symbolic-ref", "-q", "HEAD"]])
 
     def test_an_undecidable_listing_refuses(self) -> None:

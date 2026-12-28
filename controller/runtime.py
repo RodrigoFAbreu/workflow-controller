@@ -15,11 +15,11 @@ import json
 import os
 import secrets
 import stat
-import subprocess
 import sys
 from collections.abc import Iterator
 from pathlib import Path
 
+from controller import host_programs
 from controller.errors import RuntimeContainmentError, RuntimeRootUnwritableError
 
 #: Precedence ladder rows, named so evidence can report which one fired.
@@ -50,12 +50,7 @@ def _is_git_repository(path: Path) -> bool:
     ``.git`` is a file, not a directory, and this must agree with every
     other ``git`` invocation in this package."""
     try:
-        result = subprocess.run(
-            ["git", "-C", str(path), "rev-parse", "--git-dir"],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        result = host_programs.run_git(path, ["rev-parse", "--git-dir"], text=True)
     except OSError:
         return False
     return result.returncode == 0

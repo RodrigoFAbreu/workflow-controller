@@ -10,11 +10,15 @@ from __future__ import annotations
 
 import os
 import signal
+import subprocess
 import unittest
 from unittest import mock
 
 import tests
 from controller import job, review, runtime, worker
+
+#: The tests replace ``os.kill``; this one ends the processes that they started.
+REAL_KILL = os.kill
 
 UNSAFE = (None, True, False, -1, 0, 1)
 
@@ -87,6 +91,31 @@ class UnsafeGroupNeverReachesTheOsTest(unittest.TestCase):
                     job._end_review_group(record, mock.sentinel.root)
         self.killpg.assert_not_called()
         self.kill.assert_not_called()
+
+    def test_end_review_group_signals_no_number_of_another_pid_namespace(self) -> None:
+        record, entries = {"job_id": "j1"}, [{"pid": 424243}]
+        for own, signalled in ((True, [mock.call(424243, signal.SIGKILL)]), (False, [])):
+            with self.subTest(own=own):
+                self.kill.reset_mock()
+                with mock.patch.object(worker, "_proc_numbers_own_namespace", return_value=own), \
+                        mock.patch.object(job, "_REVIEW_KILL_SETTLE_SECONDS", 0.0), \
+                        mock.patch.object(job, "_scan_record_owned", return_value=(entries, own)), \
+                        self.assertRaises(job.LifecycleWorkerActiveError):
+                    job._end_review_group(record, mock.sentinel.root)
+                self.assertEqual(self.kill.call_args_list, signalled)
+
+    def test_the_tagged_processes_of_a_review_are_ended_only_in_its_own_pid_namespace(self) -> None:
+        tag = f"unsafe-group-{os.getpid()}"
+        child = subprocess.Popen(["sleep", "60"], env={**os.environ, review.OWNERSHIP_VAR: tag})
+        self.addCleanup(child.wait)
+        self.addCleanup(REAL_KILL, child.pid, signal.SIGKILL)
+        for own in (False, True):
+            with self.subTest(own=own):
+                self.kill.reset_mock()
+                with mock.patch.object(worker, "_proc_numbers_own_namespace", return_value=own):
+                    review._kill_owned(424242, tag)
+                self.killpg.assert_called_with(424242, signal.SIGKILL)
+                self.assertEqual(self.kill.call_args_list, [mock.call(child.pid, signal.SIGKILL)] if own else [])
 
     def test_end_review_group_of_a_record_with_a_real_group_ends_it(self) -> None:
         record = {"job_id": "j1", "worker_process": {"pid": 424242, "pgid": 424242}}

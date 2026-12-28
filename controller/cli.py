@@ -29,8 +29,8 @@ from pathlib import Path
 from typing import Any
 
 from controller import (
-    claude_build, codex_build, codex_verify, evidence, functional_review, handoff, identity, job, lock, managed_repo, milestone_branch, model_discovery, notify,
-    observe, protocol, protocol_decision, review, review_mode, review_rounds, route_select, routing, runtime, settings, target_state,
+    claude_build, codex_build, codex_verify, evidence, functional_review, handoff, host_programs, identity, job, lock, managed_repo, milestone_branch, model_discovery, notify,
+    observe, programs, protocol, protocol_decision, review, review_mode, review_rounds, route_select, routing, runtime, settings, target_state,
     telemetry, usage, usage_probe, worker,
 )
 from controller.decision import Decision, decide_no_work_item, phase_to_wire
@@ -3041,6 +3041,7 @@ def _dispatch(args: argparse.Namespace, argv: list[str]) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    host_programs.keep_exit_codes()
     raw_argv = sys.argv[1:] if argv is None else argv
     parser = build_parser()
     args = parser.parse_args(raw_argv)
@@ -3056,6 +3057,7 @@ def main(argv: list[str] | None = None) -> int:
     _open_run = None
     notify.uninstall()  # an earlier invocation's notifier never serves this one
     _stop_follower(join=False)
+    host_programs.set_target(getattr(args, "repo", None))
     exit_code: int | None = None
     interrupted = False
     try:
@@ -3069,6 +3071,9 @@ def main(argv: list[str] | None = None) -> int:
             exit_code = EXIT_WORKER_ACTIVE
         except ControllerError as exc:
             print(f"error: {exc.message}", file=sys.stderr)
+            note = programs.unused_repository(getattr(args, "repo", None) or ".")
+            if note is not None:
+                print(note, file=sys.stderr)
             exit_code = EXIT_FAIL_CLOSED
             if args.command in ("step", "run", "resume"):
                 job.notify_refusal(args.repo, exc)  # lane_blocked; no exit code depends on it

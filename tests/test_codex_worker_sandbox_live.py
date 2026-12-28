@@ -104,7 +104,8 @@ class LiveWorkerSandboxTest(unittest.TestCase):
             credential=layout.codex_home / "auth.json", push_origin=self.origin,
             tcp_port=self.tcp.getsockname()[1], socket_path=self.sock_path)
         command = cws.probe_command(targets, marker=self.marker)
-        built = cws.build(runtime_root=self.runtime, job_id=job_id, operator_home=operator_codex_home(),
+        built = cws.build(runtime_root=self.runtime, job_id=job_id, ownership_tag=job_id,
+                          operator_home=operator_codex_home(),
                           binary=self.binary, package_parent=REPO_ROOT, extra_readable=[self.origin],
                           inherited={**os.environ, CANARY_ENV: CANARY_VALUE},
                           prompt=cws.probe_prompt(command) if prompt else None)

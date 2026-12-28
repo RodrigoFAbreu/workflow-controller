@@ -43,6 +43,20 @@ user settings file, see
 names the settings file when `--settings` is absent. These two are the
 environment variables in the CLI's operator-facing contract.
 
+### Programs and Git variables
+
+The Controller looks up `git`, `gh`, `claude`, `codex`, `workflow-manager` and its other programs on `PATH`, but outside
+the checkouts that `git worktree list` names for the target repository, and outside a repository around it. When the home
+folder itself is the repository, `~/.local/bin` is still used. Relative and empty `PATH` entries are never used.
+When the only copy of a program is left out, the message names the file; install the program elsewhere. A worker, the
+host rerun of a flow and a command of the repository's policy get the whole `PATH`, so a `.venv` or `node_modules/.bin`
+of the repository works there.
+
+Git variables that choose a repository or change how it is read (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE` and others)
+are used neither by the Controller nor by a worker: the repository is the one you name, or the one that holds the working
+folder. When there is none, a note says which variable was not used. The variables for a login, a proxy, the author and
+settings (`GIT_ASKPASS`, `GIT_SSH_COMMAND`, `GIT_HTTP_*`, `GIT_CONFIG_*` and others) are kept.
+
 `--timeout`, `run --max-steps` and `resume --drain-timeout` each take a
 positive integer. `0`, a negative number or a non-integer is a usage
 error (exit `2`). Without the flag, each takes its value from the
@@ -205,7 +219,9 @@ that a launch still runs the one on `PATH`, or, when there is none, that functio
   model turns at low effort with your Claude credentials; the usage budget gate is not consulted;
 - only when every probe holds and the build's bytes are unchanged by the run, it records the digest, version and
   probe results in `verified-claude-builds.json` in the runtime root (see [runtime](runtime.md)) and exits `0`;
-- a failing probe exits `20`, names the probe and records nothing; so does a setup failure while the probe run is
+- a failing probe exits `20`, names the probe and records nothing; a line of the first probe that says `NOTOOL` means
+  that a program it needs (`python3`, `mv`, `rm`, `mkdir`) does not work in the sandbox, so the boundary was not tried.
+  So does a setup failure while the probe run is
   built (a full disk, an unwritable folder, a listener that cannot bind), which is reported as the `host` probe; the
   scratch folder is removed either way. The
   probes run with a private `TMPDIR` (a `wcf-*` folder, mode `0700`) under an eligible `$XDG_RUNTIME_DIR`, otherwise
@@ -233,7 +249,8 @@ command, names a different build and needs no `codex` on `PATH`: the command the
 - only when every probe holds and the build is unchanged by the run, it records the digest, version and probe results
   in `verified-codex-builds.json` in the runtime root (see [runtime](runtime.md)) and exits `0`;
 - anything else exits `20`, names the refusal and records nothing: `identity` (the layout cannot be bound to a
-  digest), `host`, `credentials`, `launch_controls`, `sandbox` or `exec` (a probe line or a host effect failed),
+  digest), `host`, `credentials`, `launch_controls`, `sandbox` or `exec` (a probe line or a host effect failed; the
+  line `NOTOOL` means that a program that it needs, such as `python3` or `git`, does not work in the sandbox),
   `model_unreachable` (a login, credit, limit or timeout cause or no output: run it again), `exec_failed` (the turn
   failed for another cause, with its exit code) and `build_changed`.
 

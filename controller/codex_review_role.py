@@ -26,7 +26,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
-from . import (codex_worker, codex_worker_sandbox, codex_worker_tree, gitrepo, protocol, review, review_recorder,
+from . import (clone_state, codex_worker, codex_worker_sandbox, codex_worker_tree, gitrepo, protocol, review, review_recorder,
                runtime, worker)
 from .errors import (
     ControllerError,
@@ -309,7 +309,7 @@ def compose_verdict(values: Mapping[str, Any], status: str, scope: str | None, b
 
 
 def _clone_git_bytes(clone: Path, runner: Any, *args: str) -> bytes:
-    result = runner(["git", "-C", str(clone), *args])
+    result = runner(["git", "-C", str(clone), *gitrepo.LANDING_CONFIG, *args])
     if result.returncode != 0:
         raise OSError(f"git {' '.join(args)} failed: {result.stderr.decode('utf-8', 'replace').strip()}")
     return result.stdout
@@ -389,17 +389,21 @@ def after_check(prepared: codex_worker_tree.Prepared, layout: codex_worker_sandb
         # never touched, kept outside the clone: nothing it holds can hide a tracked edit.
         with tempfile.TemporaryDirectory(dir=layout.base) as scratch:
             env = {**review._git_env(layout.base), "GIT_INDEX_FILE": str(Path(scratch) / "index")}
-            fresh = gitrepo.subprocess_runner(env)
+            # Its settings are the worker's too, so the objects are read without them.
+            (Path(scratch) / "git").mkdir()
+            view = clone_state.View(Path(scratch) / "git", clone, prepared.base)
+            fresh = view.runner(gitrepo.subprocess_runner(env))
             _clone_git(clone, fresh, "read-tree", prepared.base)
             # Every path the fresh index does not hold, untracked and ignored alike (no exclude file is read), so a
             # worker's ``.gitignore`` of ``*`` hides nothing. Tracked content is compared per entry below (CX1, D3):
             # ``status`` would refuse an unchanged line-ending-normalised file and would hash a worker's sparse giant.
             listing = _clone_git(clone, fresh, "ls-files", "-z", "--others")
-            tree = _clone_git(clone, runner, "ls-tree", "-r", "-l", "-z", "--full-tree", prepared.base)
+            tree = _clone_git(clone, fresh, "ls-tree", "-r", "-l", "-z", "--full-tree", prepared.base)
+            tracked = _tracked_problems(clone, fresh, tree)
         for path in (r for r in listing.split("\0") if r):
             if not (path == ".ai-review" or path.startswith(".ai-review/")):
                 problems.append(f"changed or new path {path}")
-        problems.extend(_tracked_problems(clone, runner, tree))
+        problems.extend(tracked)
         refs = _clone_git(clone, runner, "for-each-ref", "--format=%(refname) %(objectname)").splitlines()
         if refs != [f"refs/heads/{prepared.branch} {prepared.base}"]:
             problems.append(f"refs are {refs}")

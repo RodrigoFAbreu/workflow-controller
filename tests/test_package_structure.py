@@ -27,8 +27,8 @@ CONTROLLER_DIR = REPO_ROOT / "controller"
 #: `controller/__init__.py`'s own eager-import literal follows. A module at
 #: index *i* may import (from `controller`) only a module at an index < i.
 DEPENDENCY_ORDER = [
-    "buildinfo", "version", "errors", "harness", "conventional_commit", "repo_policy", "gitrepo", "release_notes", "forge", "runtime", "release_txn", "milestone_branch", "lock", "identity",
-    "workflow_contract", "protocol_schema", "protocol", "review_recorder", "pr_report", "functional_review", "claude_build", "decision", "managed_repo", "target_state", "evidence", "protocol_decision", "routing", "route_select", "notify", "settings", "anchor", "usage", "worker_stream", "usage_record", "worker", "command_files", "review_rounds", "telemetry", "review", "model_discovery", "codex_sandbox", "codex_worker_sandbox", "codex_worker_tree", "codex_worker_landing", "checkpoint_claims", "codex_bridge", "codex_build", "codex_tester", "codex_worker_job", "codex_worker", "codex_review_role", "codex_carry", "generator_run", "codex_verify", "usage_probe", "review_mode", "handoff", "worker_launch",
+    "buildinfo", "version", "programs", "host_programs", "errors", "harness", "conventional_commit", "repo_policy", "gitrepo", "release_notes", "forge", "runtime", "release_txn", "milestone_branch", "lock", "identity",
+    "workflow_contract", "protocol_schema", "protocol", "review_recorder", "pr_report", "functional_review", "claude_build", "decision", "managed_repo", "target_state", "evidence", "protocol_decision", "routing", "route_select", "notify", "settings", "anchor", "usage", "worker_stream", "usage_record", "worker", "command_files", "review_rounds", "telemetry", "review", "model_discovery", "codex_sandbox", "codex_worker_sandbox", "clone_state", "codex_worker_tree", "codex_worker_landing", "checkpoint_claims", "codex_bridge", "codex_build", "codex_tester", "codex_worker_job", "codex_worker", "codex_review_role", "codex_carry", "generator_run", "codex_verify", "usage_probe", "review_mode", "handoff", "worker_launch",
     "job",
     "observe",
     "cli",
@@ -101,7 +101,7 @@ class DependencyGraphTest(unittest.TestCase):
     def test_leaf_modules_import_nothing_from_the_package(self) -> None:
         # `buildinfo` and `version` are also loaded by file path from
         # `setup.py`, where the package itself is not importable.
-        for leaf in ("buildinfo", "version", "errors"):
+        for leaf in ("buildinfo", "version", "programs", "errors"):
             tree = _parse(CONTROLLER_DIR / f"{leaf}.py")
             for node in ast.walk(tree):
                 if isinstance(node, ast.ImportFrom):

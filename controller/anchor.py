@@ -124,7 +124,10 @@ def tagged_process_alive(tag: str) -> bool:
     """Whether any running same-uid process's readable ``environ`` lists
     ``tag`` in :data:`OWNERSHIP_VAR`, other than a recognised daemon
     (:func:`daemon_pattern`), which inherits the tag but is never owned.
-    An unreadable ``environ`` is not owned by tag."""
+    An unreadable ``environ`` is not owned by tag, and no process carries an
+    empty ``tag``."""
+    if not tag:
+        return False
     uid = os.getuid()
     prefix = f"{OWNERSHIP_VAR}=".encode()
     wanted = tag.encode()

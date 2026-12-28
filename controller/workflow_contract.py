@@ -69,7 +69,7 @@ from pathlib import Path, PurePosixPath
 from types import MappingProxyType
 from typing import Any, Callable, Mapping
 
-from controller import runtime
+from controller import host_programs, runtime
 from controller.errors import (
     RuntimeContainmentError,
     UnsupportedWorkflowVersionError,
@@ -866,7 +866,7 @@ def _git_isolation(root: Path, private_dir: Path, *, context: dict, timeout: flo
     own index is used (no copy, no ``GIT_INDEX_FILE``), and a
     ``hook.<event>.enabled=false`` is added for every event in
     :data:`_COMMIT_HOOK_EVENTS`, each checked like the rest."""
-    base = {**os.environ, "GIT_ALLOW_PROTOCOL": "", _FILTER_PROBE_ENV: str(private_dir)}
+    base = {**host_programs.query_environment(root), "GIT_ALLOW_PROTOCOL": "", _FILTER_PROBE_ENV: str(private_dir)}
     base.pop(PRIVATE_EXECUTABLE_VAR, None)  # never inherited: only a run that verified the executable sets it
     if real_index:
         base.pop("GIT_INDEX_FILE", None)  # "the target's own index" means the one in its Git directory
@@ -915,8 +915,9 @@ class _PreflightGit:
     def completed(self, args: list[str], env: dict[str, str]) -> subprocess.CompletedProcess:
         argv = ["git", *args]
         try:
-            return subprocess.run(argv, cwd=self._root, env=env, stdin=subprocess.DEVNULL,
-                                  capture_output=True, check=False, timeout=_remaining(self._deadline))
+            return subprocess.run(argv, cwd=self._root, stdin=subprocess.DEVNULL, capture_output=True, check=False,
+                                  timeout=_remaining(self._deadline),
+                                  **host_programs.start_options("git", self._root, env=env))
         except subprocess.TimeoutExpired as exc:
             error = _timed_out(self._context, self._timeout, exc)
             error.evidence["git_argv"] = argv

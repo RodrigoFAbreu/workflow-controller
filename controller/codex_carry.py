@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Any
 
 from . import (
-    codex_review_role, codex_worker_sandbox, codex_worker_tree, gitrepo, protocol, review_recorder, runtime,
+    clone_state, codex_review_role, codex_worker_sandbox, codex_worker_tree, gitrepo, protocol, review_recorder, runtime,
 )
 from .errors import ControllerError, GitOperationError
 
@@ -629,7 +629,8 @@ def _clone_files(clone: Path, carry_set: CarrySet) -> dict[str, str]:
 def check_out(managed_repo: Any, layout: codex_worker_sandbox.WorkerLayout, carry_set: CarrySet, block: Mapping[str, Any],
               *, prepared: codex_worker_tree.Prepared | None = None, runner: gitrepo.Runner | None = None) -> OutPlan:
     """D6: with the worker ended, and before any write to the managed repository, check in this order -- each with one
-    cause -- the plan role's clone ``HEAD`` and refs, the clone's ``.git``, the intent-to-add set, that no path outside
+    cause -- the clone's ``.git``, that no other repository is in the clone, the plan role's clone ``HEAD`` and refs, the
+    intent-to-add set, that the index watches every tracked path, that no path outside
     the set differs from the carried-in state, that every changed member is acceptable and none went absent, and that
     the managed members are still what was recorded; then return the :class:`OutPlan`. Writes nothing."""
     root = Path(managed_repo.root)
@@ -638,24 +639,36 @@ def check_out(managed_repo: Any, layout: codex_worker_sandbox.WorkerLayout, carr
     if not (clone / ".git").is_dir():
         raise _clone_gone(layout, block, root)
     quiet = codex_worker_tree.scrubbed_runner(layout.base, no_optional_locks=True)
+    in_clone = clone_state.in_clone(quiet)
+    # Before the first Git command in the clone.
+    try:
+        codex_worker_sandbox.check_guard(prepared.guard, codex_worker_sandbox.guard_digest_like(clone, prepared.guard))
+    except ControllerError as exc:
+        raise _refuse("clone_git_changed", f"the clone's .git changed: {exc.message}", **exc.evidence) from exc
+    try:
+        codex_worker_sandbox.check_nested(clone)
+    except ControllerError as exc:
+        raise _refuse("clone_git_changed", f"the clone is not alone: {exc.message}", **exc.evidence) from exc
+    except OSError as exc:
+        raise _refuse("clone_git_changed", f"the clone could not be read: {exc}") from exc
     try:
         if carry_set.stage == "plan":
-            head = gitrepo.head_state(clone, runner=quiet, no_optional_locks=True)
-            refs = gitrepo.clone_refs(clone, runner=quiet)
+            head = gitrepo.head_state(clone, runner=in_clone, no_optional_locks=True)
+            refs = gitrepo.clone_refs(clone, runner=in_clone)
             if head.commit != block["clone"]["head"] or refs != block["clone"]["refs"]:
                 raise _refuse("carry_unexpected_commit", "the plan role's clone has a commit or a ref it did not have",
                               head=head.commit, expected_head=block["clone"]["head"], refs=refs)
-        try:
-            codex_worker_sandbox.check_guard(prepared.guard, codex_worker_sandbox.guard_digest_like(clone, prepared.guard))
-        except ControllerError as exc:
-            raise _refuse("clone_git_changed", f"the clone's .git changed: {exc.message}", **exc.evidence) from exc
-        ita = gitrepo.intent_to_add_paths(clone, runner=quiet, no_optional_locks=True)
+        ita = gitrepo.intent_to_add_paths(clone, runner=in_clone, no_optional_locks=True)
         if ita != sorted(block["intent_to_add"]):
             raise _refuse("carry_index_changed", "the clone's intent-to-add set is not the carried-in one",
                           intent_to_add=ita, expected=sorted(block["intent_to_add"]))
+        unwatched = clone_state.unwatched_paths(clone, in_clone)
+        if unwatched:
+            raise _refuse("carry_index_changed", "the clone's index does not watch every tracked path",
+                          paths=_head(unwatched), count=len(unwatched))
         in_digests: Mapping[str, str] = block["in_digests"]
-        clone_dirty = {*gitrepo.tracked_change_paths(clone, runner=quiet, no_optional_locks=True),
-                       *gitrepo.untracked_files(clone, runner=quiet, no_optional_locks=True)}
+        clone_dirty = {*gitrepo.tracked_change_paths(clone, runner=in_clone, no_optional_locks=True),
+                       *gitrepo.untracked_files(clone, runner=in_clone, no_optional_locks=True)}
         outside = [path for path in sorted(clone_dirty) if path not in carry_set.named]
         files = _clone_files(clone, carry_set)
         for rel, kind in files.items():

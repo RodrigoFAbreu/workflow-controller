@@ -108,7 +108,7 @@ from typing import Any, Callable
 
 from controller import harness as adapters
 from controller import (
-    anchor, checkpoint_claims, codex_carry, codex_review_role, codex_tester, codex_worker, codex_worker_job, codex_worker_landing, codex_worker_sandbox, codex_worker_tree, evidence, functional_review, generator_run, gitrepo, identity, lock, milestone_branch, notify, pr_report, protocol, protocol_decision, review, review_mode, review_rounds,
+    anchor, checkpoint_claims, codex_carry, codex_review_role, codex_tester, codex_worker, codex_worker_job, codex_worker_landing, codex_worker_sandbox, codex_worker_tree, evidence, functional_review, generator_run, gitrepo, host_programs, identity, lock, milestone_branch, notify, pr_report, protocol, protocol_decision, review, review_mode, review_rounds,
     route_select, routing, runtime, target_state, telemetry, usage, usage_record, worker, worker_launch, worker_stream, workflow_contract,
 )
 from controller.decision import (
@@ -264,9 +264,7 @@ _BUNDLE_GENERATED_TOP_LEVEL_FILES = ("CHANGED_FILES.txt", "COMMITS.txt", "DIFF.p
 
 
 def _current_head(root: Path) -> str | None:
-    result = subprocess.run(
-        ["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, text=True, check=False,
-    )
+    result = host_programs.run_git(root, ["rev-parse", "HEAD"], text=True)
     if result.returncode != 0:
         return None
     return result.stdout.strip()
@@ -310,10 +308,7 @@ def _functional_review_consumed_blob(root: Path, work_item_id: str, bound: Bound
     findings_path = root / evidence.functional_review_findings_path(root, work_item_id, bound)
     if not findings_path.is_file():
         return None
-    result = subprocess.run(
-        ["git", "hash-object", "--", str(findings_path)], cwd=root,
-        capture_output=True, text=True, check=False,
-    )
+    result = host_programs.run_git(root, ["hash-object", "--", os.path.abspath(findings_path)], text=True)
     if result.returncode != 0:
         return None
     return result.stdout.strip()
@@ -3253,7 +3248,8 @@ def _end_review_group(record: Mapping, root: Path) -> None:
     deadline = time.monotonic() + _REVIEW_KILL_SETTLE_SECONDS
     while True:
         entries, verifiable = _scan_record_owned(record)
-        for entry in entries:
+        # A number is signalled only where it names the same process.
+        for entry in entries if worker._proc_numbers_own_namespace(worker._proc_root()) else ():
             with contextlib.suppress(ProcessLookupError, PermissionError):
                 os.kill(entry["pid"], signal.SIGKILL)
         if not entries and verifiable:
@@ -3268,7 +3264,7 @@ def _end_review_group(record: Mapping, root: Path) -> None:
             evidence={"job_id": job_id, "owned_processes": entries})
     raise LifecycleWorkerUnverifiableError(
         f"job {job_id}'s {_group_label(record)} processes cannot be verified from here: /proc could not "
-        f"be listed, or a "
+        f"be listed or belongs to another pid namespace, or a "
         f"same-uid process's stat could not be read, so none is assumed gone",
         evidence={"job_id": job_id})
 
@@ -4483,7 +4479,8 @@ def _owned_work_hold(record: JobRecord, root: Path) -> JobRecord | None:
         return {**record, "resume_marked": {
             "outcome": RESUME_WORKER_UNVERIFIABLE,
             "reason": (f"Job {job_id}'s owned processes cannot be verified from here: /proc could not be "
-                       f"listed, or a same-uid process's stat could not be read, so none is assumed gone. "
+                       f"listed or belongs to another pid namespace, or a same-uid process's stat could not be read, "
+                       f"so none is assumed gone. "
                        f"Run `{_resume_command(root)}` again once /proc is readable."),
         }}
     return None
@@ -4902,8 +4899,8 @@ def _abandon_supervision(managed_repo: Any, *, identity: Any, runtime_root: Path
         if not verifiable and not acknowledge:
             raise LifecycleWorkerUnverifiableError(
                 f"`resume --abandon {job_id!r}` refused without --acknowledge-unverifiable-worker: job "
-                f"{job_id}'s owned processes cannot be verified from here (/proc could not be listed, or a "
-                f"same-uid process's stat could not be read). If they are gone, state so with "
+                f"{job_id}'s owned processes cannot be verified from here (/proc could not be listed or belongs to "
+                f"another pid namespace, or a same-uid process's stat could not be read). If they are gone, state so with "
                 f"`{_abandon_command(job_id, root, acknowledge=True)}`.",
                 evidence={"job_id": job_id},
             )
@@ -8275,13 +8272,13 @@ def _conclude_functional(
     if outcome == "limit":
         return finish(STATUS_INCOMPLETE, outcome=functional_review.OUTCOME_LIMIT, fields=common, evidence_block={
             "code": FUNCTIONAL_LIMIT_CODE, "message": result.get("detail") or "the tester reported a usage limit"})
+    if outcome == "failed":  # a tester that ended with an error has given no results, whatever it wrote before
+        return finish(STATUS_FAILED, outcome=functional_review.OUTCOME_ERROR, fields=common, evidence_block={
+            "code": FUNCTIONAL_FAILED_CODE, "message": result.get("detail") or "the tester ended with an error"})
     output_dir = Path(result["output_dir"])
     try:
         entries = functional_review.validate_results(output_dir, flows)
     except functional_review.ResultsInvalid as exc:
-        if outcome == "failed":
-            return finish(STATUS_FAILED, outcome=functional_review.OUTCOME_ERROR, fields=common, evidence_block={
-                "code": FUNCTIONAL_FAILED_CODE, "message": result.get("detail") or exc.message})
         said = result.get("tester_message")
         return stop(functional_review.GATE_RESULTS_INVALID, functional_review.OUTCOME_INVALID, fields=common,
                     detail=exc.message + (f"; the tester's final message: {said}" if said else ""), sandbox=kept)
@@ -9141,8 +9138,12 @@ def _remove_landed_clone(runtime_root: Path, job_id: str, record: Mapping, block
     twin alike (D6b). For the implementer route a clone that holds work no commit carries (a tracked or staged change,
     an untracked file, or a read that cannot be made; :func:`codex_worker_landing.unfinished_work`) is kept: everything
     of the job directory but the tree goes, and the landing block records ``tree_left = {reason: "unfinished_work",
-    path, tracked, untracked}`` (counts, never contents). Nothing is carried to the managed tree. Every other clone is
-    removed exactly as before, and a removal that failed is ``tree_left`` with its reason. Returns the block."""
+    path, tracked, untracked}`` (counts, never contents). So is one that holds something that ``git status`` does not
+    show (a ref at another commit, a tracked path that the index does not watch or describes wrongly, a file that only
+    a rule of the worker ignores; :func:`codex_worker_landing.unseen_work`), with the reason ``unseen_work``. A folder that a tool marked as
+    its own does not keep the clone; ``tool_folders`` names each that only a rule of the worker ignores. Nothing is
+    carried to the managed tree. Every other clone is removed, and a removal that failed is ``tree_left`` with its
+    reason. Returns the block."""
     result = dict(block)
     probe = clone or (_standing_clone_path(record, runtime_root) if _is_implementer_record(record) else None)
     if _is_implementer_record(record) and probe is not None:
@@ -9151,6 +9152,14 @@ def _remove_landed_clone(runtime_root: Path, job_id: str, record: Mapping, block
             _settle_codex_worker_dir(runtime_root, job_id, keep_tree=True)
             result["clone_kept"] = True
             result["tree_left"] = {"reason": "unfinished_work", **found}
+            return result
+        found, tools = codex_worker_landing.unseen_work(probe, runtime_root, job_id, block)
+        if tools:
+            result["tool_folders"] = tools
+        if found is not None:
+            _settle_codex_worker_dir(runtime_root, job_id, keep_tree=True)
+            result["clone_kept"] = True
+            result["tree_left"] = {"reason": "unseen_work", **found}
             return result
     left = _settle_codex_worker_dir(runtime_root, job_id, keep_tree=False)
     if left is not None:
@@ -9512,8 +9521,8 @@ def _carry_gate_fields(fields: Mapping, record: Mapping, *, managed_repo: Any, d
                        regeneration: Mapping | None = None) -> dict | None:
     """``fields`` ended at the Controller's regeneration gate (D8): ``GATE_BLOCKED`` with the gate pending at the phase
     the resolution observed, the Workflow's reconcile answer kept in the record's ``protocol`` block and the cause in
-    ``reconciliation_evidence.code``. ``None`` when no gate can be made over ``decision`` (the caller then keeps the
-    resolution's own ending)."""
+    ``reconciliation_evidence.code``. ``None`` when no gate can be made over ``decision`` (the caller then ends the job
+    ``FAILED``)."""
     if decision is None:
         decision = _stored_decision(record)
     if decision is None or decision.protocol is None:
@@ -9538,7 +9547,7 @@ def _carry_gate_fields(fields: Mapping, record: Mapping, *, managed_repo: Any, d
         return None
     reconcile = (fields.get("protocol") or {}).get("reconcile") or {}
     ended = {key: value for key, value in fields.items() if key != "reconciliation_evidence"}
-    ended.update(status=STATUS_GATE_BLOCKED, human_gate_pending=_human_gate_dict(gate.gate),
+    ended.update(status=STATUS_GATE_BLOCKED, transition_verified=False, human_gate_pending=_human_gate_dict(gate.gate),
                  reconciliation_evidence={"code": CARRY_BUNDLE_GATE_CODE, "reconcile_class": reconcile.get("class"),
                                           "carry_base": block.get("base_commit"), "landed_head": landed,
                                           **({"regeneration": dict(regeneration)} if regeneration else {})})
@@ -9563,8 +9572,9 @@ def _guarded_regeneration(fields: Mapping, record: Mapping, *, managed_repo: Any
                           worker_outcome: str | None, decision: Decision | None) -> dict:
     """D6 and D7 of workflow-controller-h4e3b: the ending of a carried-out apply whose first reconcile asks for a
     regenerated bundle. The guarded generator run (:func:`generator_run.run`) is run first; a run that exits ``0`` and
-    passes its second check is followed by a second :func:`_protocol_resolution` whose answer is the ending, and every
-    refusal or failure ends at the Controller's regeneration gate, unchanged but for the cause it names. The record's
+    passes its second check is followed by a second :func:`_protocol_resolution` and the check of the job's branch,
+    whose answer is the ending. Every refusal or failure ends at the Controller's regeneration gate, which names the
+    cause, or ``FAILED`` with that cause when no gate can be made; the transition is not verified then. The record's
     ``regeneration`` block is written at each stage (``checked``, ``started``, ``finished``) so ``resume`` finds a
     run that was cut off and runs the guard and the generator again from the start."""
     root, block = Path(managed_repo.root), record["codex_carry"]
@@ -9577,8 +9587,11 @@ def _guarded_regeneration(fields: Mapping, record: Mapping, *, managed_repo: Any
         regeneration = {"cause": cause, "detail": detail}
         ended = _carry_gate_fields(fields, held, managed_repo=managed_repo, decision=decision,
                                    regeneration=regeneration)
-        if ended is None:
-            return dict(fields)
+        if ended is None:  # no gate can be made: the bundle is still not the landed state's, so the job has failed
+            observed = fields.get("observed_phase_after")
+            ended = {**fields, "status": STATUS_FAILED, "transition_verified": False,
+                     "reconciliation_evidence": _protocol_failure_evidence(
+                         cause, observed_phase=observed, worker_outcome=worker_outcome, detail=detail)}
         return {**ended, "regeneration": {"stage": "refused", "argument": stage, **regeneration, **extra},
                 "event_seq": held.get("event_seq")}
 
@@ -9616,6 +9629,11 @@ def _guarded_regeneration(fields: Mapping, record: Mapping, *, managed_repo: Any
                     event="regeneration_finished")
     second = _protocol_resolution(held, managed_repo=managed_repo, runtime_root=runtime_root,
                                   worker_outcome=worker_outcome)
+    if second["status"] == STATUS_FINISHED:
+        violation = _branch_invariant_violation(root, runtime_root, held)
+        if violation is not None:
+            second = {**second, "status": STATUS_FAILED, "transition_verified": False,
+                      "reconciliation_evidence": violation}
     return {**second, "regeneration": finished, "event_seq": held.get("event_seq")}
 
 

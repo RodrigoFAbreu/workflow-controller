@@ -26,7 +26,6 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import json
-import os
 import re
 import subprocess
 import tomllib
@@ -34,7 +33,7 @@ from collections.abc import Mapping
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from . import conventional_commit
+from . import conventional_commit, host_programs
 from .buildinfo import SEMVER_RE
 from .errors import InvalidRepositoryPolicyError
 
@@ -119,8 +118,9 @@ def _check_ref_format(args: list[str], *, invalid: tuple[int, bytes | None]) -> 
     """Run ``git check-ref-format``: ``True`` on exit 0, ``False`` on the
     exact ``invalid`` outcome (exit code, and a required stderr fragment
     under ``LC_ALL=C``), and a refusal on anything else (I9)."""
-    result = subprocess.run(["git", "check-ref-format", *args], capture_output=True, check=False,
-                            env={**os.environ, "LC_ALL": "C"})
+    options = host_programs.start_options("git")
+    options["env"]["LC_ALL"] = "C"
+    result = subprocess.run(["git", "check-ref-format", *args], capture_output=True, check=False, **options)
     if result.returncode == 0:
         return True
     code, fragment = invalid
@@ -720,7 +720,7 @@ def _bump_table(value: object, field: str, *, key_re: re.Pattern, key_name: str,
 
 
 def _git(repo_root: Path, args: list[str]) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", "-C", str(repo_root), *args], capture_output=True, check=False)
+    return host_programs.run_git(repo_root, args)
 
 
 def _read_blob(repo_root: Path, rev: str, path: str) -> bytes | None:

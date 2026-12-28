@@ -20,12 +20,12 @@ import dataclasses
 import enum
 import json
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-from . import codex_worker_sandbox, codex_worker_tree, gitrepo, review
+from . import clone_state, codex_worker_sandbox, codex_worker_tree, gitrepo, review
 from .errors import ControllerError, GitOperationError
 
 #: The most commits one landing carries (D3 (5)).
@@ -483,31 +483,45 @@ def land(managed_repo: Any, prepared: Any, runtime_root: Path, job_id: str, *, w
 
 def unfinished_work(clone: Path | str, runtime_root: Path, job_id: str) -> dict | None:
     """``workflow-controller-h4f`` D6b: whether the clone at ``clone`` holds work no commit carries, for the implementer
-    route's removal of a ``landed`` or ``nothing`` landing's clone. One bounded, hardened read: ``git status
-    --porcelain=v1 -z --untracked-files=all --no-renames`` (ignored files not listed) in the scrubbed environment with
-    :data:`gitrepo.LANDING_CONFIG` plus the filter-disabling set of the clone's own configuration
-    (:func:`gitrepo.filter_disabling_config`) and no optional locks, so the read runs no program of the clone and does
-    not depend on its ``config`` having been guard-checked first (the recovery path does not re-run the guard).
+    route's removal of a ``landed`` or ``nothing`` landing's clone. One bounded read
+    (:func:`clone_state.unfinished_work`): a ``git status`` with every untracked file, ignored ones not listed, without
+    the settings of the clone, so it runs no program of the clone and does not depend on its ``config`` having been
+    guard-checked first (the recovery path does not re-run the guard).
 
     Returns ``None`` for a clean clone, and for a path where no clone stands (nothing to keep). Otherwise
     ``{"path", "tracked", "untracked"}``: counts of tracked paths that differ from ``HEAD``, staged or not, and of
     untracked ones, never file contents. A read that cannot be made is unfinished work too, with both counts ``None``
-    and the reason in ``unreadable`` (the safe direction)."""
+    and the reason in ``unreadable`` (the safe direction); so is a clone with another repository in it."""
     path = Path(clone)
     if path.is_symlink():
         return {"path": str(path), "tracked": None, "untracked": None, "unreadable": "the clone path is a link"}
     if not path.is_dir():
         return None
-    read = _runner(codex_worker_sandbox.WorkerLayout(Path(runtime_root), job_id).base)
+    base = codex_worker_sandbox.WorkerLayout(Path(runtime_root), job_id).base
     try:
-        config = (*gitrepo.LANDING_CONFIG, *gitrepo.filter_disabling_config(path, runner=read))
-        tracked, untracked = gitrepo.status_counts(path, config=config, runner=read)
-    except (GitOperationError, OSError, subprocess.TimeoutExpired) as exc:
+        tracked, untracked = clone_state.unfinished_work(path, base, _runner(base))
+    except (ControllerError, OSError, subprocess.TimeoutExpired) as exc:
         return {"path": str(path), "tracked": None, "untracked": None,
                 "unreadable": str(getattr(exc, "message", exc))}
     if not tracked and not untracked:
         return None
     return {"path": str(path), "tracked": tracked, "untracked": untracked}
+
+
+def unseen_work(clone: Path | str, runtime_root: Path, job_id: str, landing: Mapping) -> tuple[dict | None, list[str]]:
+    """What the clone holds that neither the commits of the ``landing`` block nor :func:`unfinished_work` show, so that
+    it is kept too: ``{"path", "refs", "unwatched", "changed", "ignored"}``
+    (:func:`clone_state.unseen_work`), or ``{"path",
+    "unreadable"}``; ``None`` without any, and where no clone stands. And the folders of tools that do not count."""
+    path = Path(clone)
+    if not path.is_dir():
+        return None, []
+    base = codex_worker_sandbox.WorkerLayout(Path(runtime_root), job_id).base
+    try:
+        found, tools = clone_state.unseen_work(path, base, landing, _runner(base))
+    except (ControllerError, OSError, ValueError, subprocess.TimeoutExpired) as exc:
+        return {"path": str(path), "unreadable": str(getattr(exc, "message", exc))}, []
+    return None if found is None else {"path": str(path), **found}, tools
 
 
 # ---------------------------------------------------------------------------

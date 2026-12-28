@@ -593,7 +593,8 @@ generator copies, and it never runs anything else of the managed tree (no other 
   ending (`FINISHED` is `FINISHED`; the plan role's second `invalid` is `FAILED` `reconcile_invalid`, with no gate, because the
   bundle was just regenerated). Any refusal or failure ends at the same gate as before,
   `carry_bundle_regeneration_pending`, with `reconciliation_evidence.regeneration = {cause, detail}` and the cause leading the
-  gate text; the steps in the text are the ones you run by hand. The causes and their remedies are in
+  gate text; the steps in the text are the ones you run by hand. Where no gate can be made, or the run ends on another branch
+  than the job's, the job is `FAILED` with that cause (exit 30). The causes and their remedies are in
   [common problems](../common-problems.md#a-routed-apply-stopped-at-carry_bundle_regeneration_pending).
 - **Recovery.** The record's `regeneration` block holds the stage (`checked`, `started`, `finished`). `resume` of a run cut off
   at any of them runs the checks and the generator again from the start, so the bundle is regenerated once more before the
@@ -681,8 +682,12 @@ nothing is routed to Codex unless an operator selects it.
   `config`, a hook or an alternates file anywhere under the clone's `.git` is still a `sandbox_breach`.
 - **A clone with unfinished work** is kept. After a `landed` or `nothing` landing the clone is probed once; one with a tracked,
   staged or untracked change, or a probe that cannot read, is kept and named (`tree_left = {reason: unfinished_work, path,
-  tracked, untracked}`), on the uninterrupted ending and on `resume` alike. Recovering that work is the operator's, by reading
-  the clone; it is never carried back.
+  tracked, untracked}`), on the uninterrupted ending and on `resume` alike. So is one that holds something that `git status`
+  does not show: a ref at a commit that did not land, a tracked file that the index does not watch or describes
+  wrongly, or a file that only an ignore rule of the worker hides (`tree_left = {reason: unseen_work, path, refs, unwatched,
+  changed, ignored}`). What the ignore rules of the base commit hide does not count, nor does a folder with a `CACHEDIR.TAG` or a `pyvenv.cfg`, which a tool can make
+  again; `tool_folders` names each such folder that only a rule of the worker hides. Git reads the clone without the settings
+  in it. Recovering that work is the operator's, by reading the clone; it is never carried back.
 - **Every refusal keeps the managed repository as it was.** Its refs, index, tree and state file are unchanged and the clone is
   kept. [Common problems](../common-problems.md#a-codex-checkpoint-was-refused-surface_touched-state_touched-or-managed_)
   has each cause and its remedy.

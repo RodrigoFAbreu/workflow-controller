@@ -432,7 +432,7 @@ exactly this limit.
    commits and no GitHub-side adoption are provided.
 3. **The safeguards that remain**, so a forgery is harder and never silent:
    - **`gh` resolution.** The Workflow does not look `gh` up by name when it
-     runs. It takes the first `gh` on `PATH`, resolves symlinks to an
+     runs. It takes the first `gh` in an absolute folder of `PATH`, resolves symlinks to an
      **absolute path** and runs that path. It refuses (`forge_undecidable`, so
      the gate blocks) when the executable or its directory is inside the
      repository, inside any of its worktrees, inside the temporary directory,

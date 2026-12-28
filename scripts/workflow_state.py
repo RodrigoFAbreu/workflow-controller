@@ -191,6 +191,7 @@ from types import MappingProxyType
 from typing import Callable, Mapping, NamedTuple
 
 import workflow_fingerprint as fingerprint
+import workflow_forge as forge
 import workflow_gate_policy as gate_policy
 from workflow_fingerprint import (  # noqa: F401 - re-exported for callers
     InvalidWorkItemIdError,
@@ -1700,7 +1701,7 @@ class NonFirstParentFunctionalChecklistEvidenceError(Exception):
 
 
 def _run(args: list[str], cwd: Path, env: dict[str, str] | None = None) -> str:
-    result = subprocess.run(args, cwd=cwd, check=True, capture_output=True, text=True, env=env)
+    result = forge.run_program(args, cwd=cwd, check=True, capture_output=True, text=True, env=env)
     return result.stdout
 
 
@@ -1709,7 +1710,7 @@ def _run_bytes(args: list[str], cwd: Path) -> bytes:
     must never go through `text=True`'s own decode, since
     `load_pre_amendment_snapshot` (workflow-2.4.0) needs the exact bytes a
     Git blob holds, before this function's own caller decodes them."""
-    result = subprocess.run(args, cwd=cwd, check=True, capture_output=True)
+    result = forge.run_program(args, cwd=cwd, check=True, capture_output=True)
     return result.stdout
 
 
@@ -2098,7 +2099,7 @@ def _commit_trailers(repo_root: Path, commit: str) -> dict[str, str]:
     plain-Git-metadata mechanism D-Commit-Provenance relies on -- never a
     substring `git log --grep` match."""
     body = _run(["git", "log", "-1", "--format=%B", commit], cwd=repo_root)
-    parsed = subprocess.run(
+    parsed = forge.run_program(
         ["git", "interpret-trailers", "--parse"],
         cwd=repo_root, input=body, capture_output=True, text=True, check=True,
     ).stdout
@@ -2318,7 +2319,7 @@ def _is_ancestor(repo_root: Path, ancestor: str, descendant: str) -> bool:
     restricted) ancestor of it -- used by `implementing_entry_reachable`
     to confirm current HEAD is the plan-approval commit or a checkpoint-
     commit descendant of it (D-Approval-Commits)."""
-    result = subprocess.run(
+    result = forge.run_program(
         ["git", "merge-base", "--is-ancestor", ancestor, descendant],
         cwd=repo_root, capture_output=True,
     )
@@ -2608,7 +2609,7 @@ def verify_post_approval_manifest_match(
 
 
 def _read_committed_bytes(repo_root: Path, commit: str, rel_path: str) -> bytes:
-    return subprocess.run(
+    return forge.run_program(
         ["git", "show", f"{commit}:{rel_path}"], cwd=repo_root, capture_output=True, check=True,
     ).stdout
 
@@ -2716,7 +2717,7 @@ def verify_staged_blob_sha256(repo_root: Path, rel_path: str, expected_sha256: s
     stage `<n>` of `<rest>`, so a declared member named `0:notes.md` would
     otherwise be read back as `notes.md`'s staged blob (implementation
     review round 3, the `I1-residual` re-sweep)."""
-    content = subprocess.run(
+    content = forge.run_program(
         ["git", "show", f":0:{rel_path}"], cwd=repo_root, capture_output=True, check=True,
     ).stdout
     actual = hashlib.sha256(content).hexdigest()
@@ -4518,7 +4519,7 @@ def pin_plan_approval_state_blob(
         )
     mode_and_sha = _blob_mode_and_sha_at_commit(repo_root, "HEAD", str(state_path))
     mode = mode_and_sha[0] if mode_and_sha is not None else _FALLBACK_STATE_BLOB_MODE
-    blob_sha = subprocess.run(
+    blob_sha = forge.run_program(
         ["git", "hash-object", "-w", "--stdin"], cwd=repo_root,
         input=expected_state_bytes, capture_output=True, check=True,
     ).stdout.decode("ascii").strip()
@@ -4537,7 +4538,7 @@ def verify_staged_plan_approval_state_blob(
     creating the commit, to close the race window between pinning and
     commit creation. Raises `StagedStateBlobMismatchError` on a
     mismatch."""
-    content = subprocess.run(
+    content = forge.run_program(
         ["git", "show", f":{state_path}"], cwd=repo_root, capture_output=True, check=True,
     ).stdout
     actual = hashlib.sha256(content).hexdigest()
@@ -5848,7 +5849,7 @@ def _checkpoint_status_at_commit(
     Absence at a level is always a missing **key**, checked with `in`,
     never a falsy or non-object value -- a present `null`/list/string/
     number at any of the four levels is `"undecidable"`, not absence."""
-    listing = subprocess.run(
+    listing = forge.run_program(
         ["git", "ls-tree", commit, "--", state_rel_path],
         cwd=repo_root, capture_output=True, text=True,
     )
@@ -5862,7 +5863,7 @@ def _checkpoint_status_at_commit(
     blob_sha = meta.split()[2]
     if mode not in ("100644", "100755"):
         return "undecidable", {"commit": commit, "reason": f"state path is not a regular-file blob (mode {mode})"}
-    blob = subprocess.run(["git", "cat-file", "-p", blob_sha], cwd=repo_root, capture_output=True, text=True)
+    blob = forge.run_program(["git", "cat-file", "-p", blob_sha], cwd=repo_root, capture_output=True, text=True)
     if blob.returncode != 0:
         return "undecidable", {"commit": commit, "reason": "blob could not be read"}
     try:
@@ -6549,7 +6550,7 @@ def _checkpoint_entry_at(repo_root: Path, commit: str, work_item_id: str, checkp
     `commit`, or `None` when that state does not record it. A state that is
     absent at `commit` is an absent entry unless `required`; a torn one is
     never an absent entry (`CheckpointOwnershipStateMismatchError`)."""
-    shown = subprocess.run(
+    shown = forge.run_program(
         ["git", "show", f"{commit}:{DEFAULT_STATE_PATH.as_posix()}"], cwd=repo_root,
         capture_output=True)
     if shown.returncode != 0:
@@ -6638,8 +6639,8 @@ def _assert_no_commit_past_start(repo_root: Path, work_item_id: str, checkpoint_
     (a merge into the branch) records it exactly as `baseline` does."""
     resolved = None
     if isinstance(start_commit, str) and start_commit:
-        found = subprocess.run(["git", "rev-parse", "--verify", "--quiet", f"{start_commit}^{{commit}}"],
-                               cwd=repo_root, capture_output=True, text=True)
+        found = forge.run_program(["git", "rev-parse", "--verify", "--quiet", f"{start_commit}^{{commit}}"],
+                                  cwd=repo_root, capture_output=True, text=True)
         resolved = found.stdout.strip() if found.returncode == 0 else None
     if not resolved or not _is_ancestor(repo_root, resolved, "HEAD"):
         raise CheckpointOwnershipStateMismatchError(
@@ -8147,7 +8148,7 @@ def workflow_release_lags(version) -> bool:
 
 
 def _git_probe(cwd, args: list[str]) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", *args], cwd=str(cwd), capture_output=True)
+    return forge.run_program(["git", *args], cwd=str(cwd), capture_output=True)
 
 
 def _committed_blob(cwd, rev: str, rel_path: str) -> bytes | None:
@@ -9817,7 +9818,7 @@ def _identity_query_at_commit(
     - `"decidable"` -- the queried key is decidably **absent**: a missing
       key, established with `in`, at every level examined on the way to
       it."""
-    listing = subprocess.run(
+    listing = forge.run_program(
         ["git", "ls-tree", commit, "--", state_rel_path],
         cwd=repo_root, capture_output=True, text=True,
     )
@@ -9832,7 +9833,7 @@ def _identity_query_at_commit(
     if mode not in ("100644", "100755"):
         return "undecidable", {"commit": commit,
                                 "failure_class": f"state path is not a regular-file blob (mode {mode})"}
-    blob = subprocess.run(["git", "cat-file", "-p", blob_sha], cwd=repo_root, capture_output=True, text=True)
+    blob = forge.run_program(["git", "cat-file", "-p", blob_sha], cwd=repo_root, capture_output=True, text=True)
     if blob.returncode != 0:
         return "undecidable", {"commit": commit, "failure_class": "blob could not be read"}
     try:
@@ -11826,7 +11827,7 @@ def _hardened_run(args: list[str], cwd: Path) -> str:
     over a failing blob)."""
     env = dict(os.environ)
     env["GIT_NO_REPLACE_OBJECTS"] = "1"
-    result = subprocess.run(
+    result = forge.run_program(
         ["git", "--no-replace-objects", *args], cwd=cwd, env=env, capture_output=True, text=True,
     )
     if result.returncode != 0:
@@ -11837,7 +11838,7 @@ def _hardened_run(args: list[str], cwd: Path) -> str:
 def _hardened_run_bytes(args: list[str], cwd: Path) -> bytes:
     env = dict(os.environ)
     env["GIT_NO_REPLACE_OBJECTS"] = "1"
-    result = subprocess.run(
+    result = forge.run_program(
         ["git", "--no-replace-objects", *args], cwd=cwd, env=env, capture_output=True,
     )
     if result.returncode != 0:
@@ -12417,7 +12418,7 @@ def _load_and_run_named_test(repo_root: Path, test_id: str) -> tuple[bool, str]:
             "print(json.dumps({'ok': _ok, 'detail': _detail}))\n"
         )
         env = {"PATH": os.environ.get("PATH", "")}
-        proc = subprocess.run(
+        proc = forge.run_program(
             [sys.executable, "-I", "-B", "-S", str(driver_path)],
             capture_output=True, text=True, env=env, timeout=120, cwd=str(scripts_dir),
         )
@@ -13047,6 +13048,7 @@ def _materialize_pinned_worktree_at_commit(repo_root: Path, commit: str) -> Path
     since the caller never receives a path to clean up in that case
     (`OPUS-R134-M03`)."""
     scratch_dir = Path(tempfile.mkdtemp(prefix="wfo-ledger-evidence-worktree-"))
+    forge.belongs_to(scratch_dir, repo_root)
     materialized = False
     try:
         clone_hooks_dir = Path(tempfile.mkdtemp(prefix="wfo-ledger-evidence-clone-hooks-"))
@@ -13120,7 +13122,7 @@ def _run_named_test_in_scratch(scratch_dir: Path, test_id: str) -> tuple[bool, s
             "print(json.dumps({'ok': _ok, 'detail': _detail}))\n"
         )
         env = {"PATH": os.environ.get("PATH", "")}
-        proc = subprocess.run(
+        proc = forge.run_program(
             [sys.executable, "-I", "-B", "-S", str(driver_path)],
             capture_output=True, text=True, env=env, timeout=120, cwd=str(scratch_dir),
         )
@@ -13319,7 +13321,7 @@ def verify_wfo_ledger_coverage(repo_root: str | Path, commit: str) -> dict:
 def _blob_exists_at_commit(repo_root: Path, commit: str, path: str) -> bool:
     env = dict(os.environ)
     env["GIT_NO_REPLACE_OBJECTS"] = "1"
-    result = subprocess.run(
+    result = forge.run_program(
         ["git", "--no-replace-objects", "cat-file", "-e", f"{commit}:{path}"],
         cwd=repo_root, env=env, capture_output=True,
     )
@@ -13496,8 +13498,8 @@ def _run_verifier_driver(scratch_dir: Path, driver_src: str, *, extra_env: dict 
         env = {"PATH": os.environ.get("PATH", "")}
         if extra_env:
             env.update(extra_env)
-        result = subprocess.run(
-            [sys.executable, "-I", "-B", "-S", str(driver_path)],
+        result = forge.run_program(
+            [sys.executable, "-I", "-B", "-S", str(driver_path)], place=scratch_dir,
             capture_output=True, text=True, env=env, timeout=120,
         )
     finally:
@@ -13528,6 +13530,7 @@ def _execute_verifier_isolated(
     executes the named conformance function in isolation (items 358(c),
     361(e))."""
     scratch_dir = Path(tempfile.mkdtemp(prefix="wfo-verifier-scratch-"))
+    forge.belongs_to(scratch_dir, repo_root)
     try:
         _materialize_census(scratch_dir, repo_root, census)
         entry_module = Path(VERIFIER_ENTRY).stem
@@ -13556,6 +13559,7 @@ def replay_completion_obligation(repo_root: Path, obligation_id: str, recorded: 
         return {"status": "UNKNOWN_OBLIGATION"}
     census = recorded["verifier_census"]
     scratch_dir = Path(tempfile.mkdtemp(prefix="wfo-verifier-replay-"))
+    forge.belongs_to(scratch_dir, repo_root)
     try:
         try:
             _materialize_census(scratch_dir, repo_root, census)
@@ -15683,7 +15687,7 @@ def _read_json_at_commit_or_empty(repo_root: Path, commit: str, rel_path: str) -
     does not exist at that commit (e.g. a work item's very first
     Workflow-Bundle-Generation-Record commit, whose parent predates
     WORKFLOW_STATE.json's own creation)."""
-    result = subprocess.run(
+    result = forge.run_program(
         ["git", "show", f"{commit}:{rel_path}"], cwd=repo_root, capture_output=True, text=True,
     )
     if result.returncode != 0:
@@ -20522,8 +20526,8 @@ def _absent_stored_pr_head(repo_root: Path, work_item: dict) -> str | None:
     head = fact.get("head") if isinstance(fact, dict) else None
     if not isinstance(head, str) or not head:
         return None
-    probe = subprocess.run(["git", "cat-file", "-e", f"{head}^{{commit}}"], cwd=repo_root,
-                           capture_output=True, text=True, check=False)
+    probe = forge.run_program(["git", "cat-file", "-e", f"{head}^{{commit}}"], cwd=repo_root,
+                              capture_output=True, text=True, check=False)
     return head if probe.returncode != 0 else None
 
 
@@ -21207,7 +21211,7 @@ def stage_scoped_state(repo_root: Path, scope) -> bool:
     scoped = _scoped_state_from(head, working, scope)
     mode_and_sha = _blob_mode_and_sha_at_commit(repo_root, "HEAD", state_rel)
     mode = mode_and_sha[0] if mode_and_sha is not None else _FALLBACK_STATE_BLOB_MODE
-    blob_sha = subprocess.run(
+    blob_sha = forge.run_program(
         ["git", "hash-object", "-w", "--stdin"], cwd=repo_root,
         input=_serialize_state(scoped), capture_output=True, check=True,
     ).stdout.decode("ascii").strip()
@@ -21325,7 +21329,7 @@ def commit_pending_applying_review_feedback_entry(
 
 
 def _hash_object(repo_root: Path, data: bytes) -> str:
-    return subprocess.run(
+    return forge.run_program(
         ["git", "hash-object", "--stdin"], cwd=repo_root, input=data, capture_output=True, check=True,
     ).stdout.decode("ascii").strip()
 

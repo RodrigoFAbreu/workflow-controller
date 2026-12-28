@@ -3674,6 +3674,13 @@ def _rr_raw(state: str, number: int = 7) -> str:
                         "state": state.upper(), "headRefOid": "a" * 40}])
 
 
+def _rr_line(item_id: str, repository: str = "acme/widgets", number: int = 7, **pull) -> str:
+    """The index line that `archive` writes for an item of `repository`."""
+    pull = {"number": number, "url": f"https://github.com/{repository}/pull/{number}", **pull}
+    return json.dumps({"archived_at": "2026-09-01T00:00:00Z", "bytes": 10, "files": 1, "pull_request": pull,
+                       "work_item_id": item_id}, sort_keys=True) + "\n"
+
+
 def _rr_item(phase="MILESTONE_COMPLETE", last="2026-10-01T00:00:00Z", parent=None, anchor=True, **extra):
     item = {"phase": phase, "last_transition": last, "parent_work_item_id": parent}
     if anchor is True:
@@ -3696,6 +3703,15 @@ def _rr_snapshot(*roots):
                 else:
                     seen[full] = ("dir",)
     return seen
+
+
+def _rr_refusing_gh(place: Path) -> Path:
+    """A folder for the front of `PATH` whose `gh` answers nothing: a test never asks GitHub."""
+    folder = place / "refusing"
+    folder.mkdir()
+    (folder / "gh").write_text("#!/bin/sh\nexit 1\n")
+    (folder / "gh").chmod(0o755)
+    return folder
 
 
 def _rr_find_pycache(*roots):
@@ -3760,10 +3776,13 @@ class _RR:
         return code, out.getvalue(), err.getvalue()
 
     def archive(self, name, age_seconds, size=10):
+        """An archive that is a file of `size` bytes, with its index line."""
         path = self.archive_root / "widgets" / name
         path.write_bytes(b"x" * size)
         stamp = _RR_NOW.timestamp() - age_seconds
         os.utime(path, (stamp, stamp))
+        with open(path.with_name("index.jsonl"), "a") as index:
+            index.write(_rr_line(name.removesuffix(wr.ARCHIVE_SUFFIX)))
         return path
 
     def reasons(self, report):
@@ -5351,6 +5370,7 @@ class RetentionArchive(unittest.TestCase):
         # (ii) killed after the link, before the unlink: both names, no index line
         os.unlink(rr.adir / ".w00.partial")
         rr.archive("w00.tar.zst", 10)
+        index.unlink()
         os.link(archive, rr.adir / ".w00.partial")
         step = both("already_archived").error.next_step
         self.assertIn(".w00.partial", step)
@@ -5402,6 +5422,7 @@ class RetentionArchive(unittest.TestCase):
                if k not in ("PYTHONDONTWRITEBYTECODE", "PYTHONPYCACHEPREFIX", "PYTHONPATH")}
         copy = Path(tempfile.mkdtemp(prefix="wfo-scripts-"))
         self._dirs.append(copy)
+        env["PATH"] = f"{_rr_refusing_gh(copy)}{os.pathsep}{env['PATH']}"
         for name in ("workflow_retention.py", "workflow_forge.py"):
             shutil.copy(Path(wr.__file__).resolve().parent / name, copy / name)
         items = {**_rr_many(7), "busy": _rr_item(phase="IMPLEMENTING")}
@@ -6376,6 +6397,7 @@ class RetentionRemove(unittest.TestCase):
                if k not in ("PYTHONDONTWRITEBYTECODE", "PYTHONPYCACHEPREFIX", "PYTHONPATH")}
         copy = Path(tempfile.mkdtemp(prefix="wfo-scripts-"))
         self._dirs.append(copy)
+        env["PATH"] = f"{_rr_refusing_gh(copy)}{os.pathsep}{env['PATH']}"
         for name in ("workflow_retention.py", "workflow_forge.py"):
             shutil.copy(Path(wr.__file__).resolve().parent / name, copy / name)
         rr = self.env({**_rr_many(7), "busy": _rr_item(phase="IMPLEMENTING")})
@@ -7488,7 +7510,7 @@ class RetentionPrune(unittest.TestCase):
         self.assertEqual(data["index"], os.path.join(data["archive_dir"], "index.jsonl"))
         self.assertEqual(rr.snap(), before)
         self.assertEqual(_fd_count(), fds)
-        self.assertEqual((rr.unlinks, rr.index_opened()), ([], []))
+        self.assertEqual(rr.unlinks, [])
         self.assertFalse(any(e[0] == "fsync" for e in rr.events))
         # a fresh interpreter leaves no bytecode and no cache directory
         scripts = Path(wr.__file__).resolve().parent
@@ -7530,7 +7552,6 @@ class RetentionPrune(unittest.TestCase):
         adir = os.path.realpath(rr.adir)
         self.assertEqual(rr.events, [("unlink", "w00.tar.zst"), ("fsync", adir), ("unlink", "w01.tar.zst"),
                                      ("fsync", adir)])
-        self.assertEqual(rr.index_opened(), [])
         self.assertEqual([a["name"] for a in rr.build()["archives"]], ["w02.tar.zst", "w03.tar.zst"])
         self.assertEqual((rr.root / "README.md").read_text(), "base\n")
         self.assertEqual(rr.call("w00", apply=True).err_code, "already_indexed")
@@ -7810,13 +7831,15 @@ class RetentionPrune(unittest.TestCase):
 
     # -- P6 -------------------------------------------------------------
 
-    def test_p6_the_index_is_never_opened(self):
+    def test_p6_the_index_is_only_read(self):
         rr = self.env()
+        before = (rr.adir / "index.jsonl").read_bytes()
         self.refused(rr, ["w03"], "not_prunable")
         self.assertEqual(rr.pr(["w00"], apply=False).code, 0)
         self.assertEqual(rr.pr(["w00", "w01"], apply=True).code, 0)
         self.assertEqual(rr.pr(["w02"], apply=True).code, 0)
-        self.assertEqual(rr.index_opened(), [])
+        self.assertTrue(rr.index_opened())  # the guard refuses every open for writing
+        self.assertEqual((rr.adir / "index.jsonl").read_bytes(), before)
         lines = (rr.adir / "index.jsonl").read_text().splitlines()
         self.assertEqual(sorted(json.loads(l)["work_item_id"] for l in lines), ["w00", "w01", "w02", "w03"])
 
@@ -7872,6 +7895,344 @@ class RetentionPrune(unittest.TestCase):
         with self.assertRaises(wr.RetentionError) as caught:
             wr._check_id("runtime", "archive")
         self.assertEqual(caught.exception.code, "invalid_id")
+
+
+# -- whose an archive is: the index decides ------------------------------------
+
+class _RO(_RP, _RM):
+    """A repository `name` whose pull requests have its address, and an archive directory that
+    another one can share. `now_name` is what the forge names, None when it cannot be asked."""
+
+    def __init__(self, name="acme/widgets", store=None, items=None):
+        super().__init__(items if items is not None else _rr_many(5))
+        self.name = self.now_name = name
+        self.store = store
+
+    def __enter__(self):
+        super().__enter__()
+        if self.store is not None:
+            shutil.rmtree(self.archive_root)
+            self.archive_root, self.adir = self.store.archive_root, self.store.adir
+            self.removing = self.store.removing
+        self.set_origin(self.name)
+        return self
+
+    def set_origin(self, name):
+        _run(["git", "remote", "set-url", "origin", f"https://github.com/{name}.git"], cwd=self.root)
+
+    def run(self, argv, timeout):
+        if self.now_name is None:
+            raise wr.workflow_forge.ForgeUnavailableError("no answer")
+        return super().run(argv, timeout).replace("acme/widgets", self.now_name)
+
+    def place(self, *items, days=40):
+        """Files of `days` days in the place of archives; only `remove` and `archive` read one."""
+        for item in items:
+            (self.adir / f"{item}.tar.zst").write_bytes(b"abc")
+            self.age(item, days)
+
+    def index(self, text):
+        (self.adir / "index.jsonl").write_text(text)
+
+
+@unittest.skipUnless(_HAVE_ZSTD, "the owner tests need the zstd program on PATH")
+class RetentionArchiveOwner(unittest.TestCase):
+    """`w00` and `w01` are finished, `w02` to `w04` are recent, `older` is no item of the state file."""
+
+    US, THEM = "acme/widgets", "umbrella/widgets"
+    ROOT = "use another --archive-root for this repository"
+    HALF = "index.jsonl does not end in a newline (a half line)"
+
+    def env(self, *args, **kwargs):
+        rr = _RO(*args, **kwargs)
+        self.addCleanup(rr.__exit__, None, None, None)
+        return rr.__enter__()
+
+    def foreign(self, item, them, us):
+        return ("archive_foreign", f"{item}.tar.zst belongs to {them} by index.jsonl, not to {us}",
+                f"{self.ROOT}; nothing was removed")
+
+    def unproven(self, item, why, us=US):
+        return ("archive_unproven", f"index.jsonl does not show that {item}.tar.zst belongs to {us}: {why}",
+                "compare the archive with the repository by hand; nothing was removed")
+
+    def refused(self, rr, result, expected, before=None):
+        self.assertEqual(result.code, 2, result.result)
+        error = result.error
+        self.assertEqual((error.code, str(error), error.next_step), expected)
+        if before is not None:
+            self.assertEqual(rr.snap(), before)
+
+    def test_o1_only_the_whole_address_of_a_pull_request_names_a_repository(self):
+        for url, named in (
+                ("https://github.com/owner/app/pull/7", "owner/app"),
+                ("https://github.com/O_w.n-er/App/pull/70", "O_w.n-er/App"),
+                ("https://github.com/pull/pull/pull/7", "pull/pull"),
+                ("https://github.com/other/app/pull/1?x=owner/app", None),
+                ("https://github.com/other/app/pull/1#/owner/app/pull/1", None),
+                ("https://github.com/owner/app/pull/7/files", None),
+                ("https://github.com/owner/app/pull/", None),
+                ("https://github.com/owner/app/pull/7\n", None),
+                ("https://github.com/owner/app\n/pull/7", None),
+                ("https://github.com/owner/app/pull/\u0667", None),
+                ("https://github.com/owner/app/issues/7", None),
+                ("https://github.com/owner/pull/7", None),
+                ("https://github.com/a/owner/app/pull/7", None),
+                ("https://github.com.example.org/owner/app/pull/7", None),
+                ("http://github.com/owner/app/pull/7", None),
+                (" https://github.com/owner/app/pull/7", None),
+                ("owner/app", None), ("", None), (None, None), (7, None),
+                (["https://github.com/owner/app/pull/7"], None)):
+            with self.subTest(url=url):
+                self.assertEqual(wr._repository_of(url), named)
+
+    def test_o2_an_archive_is_ours_when_every_line_for_its_id_names_us(self):
+        rr = self.env()
+        index = rr.adir / "index.jsonl"
+
+        def judge(text, us=self.US):
+            rr.index(text)
+            return wr._owner(wr._index_of(rr.adir), "w00", us)
+
+        ours, theirs = _rr_line("w00"), _rr_line("w00", self.THEM)
+        no_url = _rr_line("w00", url=None)
+        them = ("foreign", self.THEM)
+        for text, expected in (
+                (ours, ("ours", "")),
+                (_rr_line("w00", "ACME/Widgets"), ("ours", "")),
+                (ours + _rr_line("w00", number=9), ("ours", "")),
+                (ours.replace('"bytes": 10', '"later": {"a": [1.5]}'), ("ours", "")),
+                (theirs, them), (ours + theirs, them), (theirs + ours, them), (no_url + theirs, them),
+                (_rr_line("w00", "acme/other"), ("foreign", "acme/other")),
+                ("", ("unproven", "no line")),
+                (_rr_line("W00"), ("unproven", "no line")),
+                (_rr_line("w00\n"), ("unproven", "no line")),
+                (no_url, ("unproven", "no pull request URL")),
+                (ours + no_url, ("unproven", "no pull request URL")),
+                ('{"work_item_id": "w00"}\n', ("unproven", "no pull request URL")),
+                ('{"work_item_id": "w00", "pull_request": "https://github.com/acme/widgets/pull/7"}\n',
+                 ("unproven", "no pull request URL")),
+                (_rr_line("w00", url=f"https://github.com/{self.THEM}/pull/1?x={self.US}"),
+                 ("unproven", "no pull request URL")),
+                (ours[:-1], ("unproven", f"index cannot be used: {self.HALF}"))):
+            with self.subTest(text=text):
+                self.assertEqual(judge(text), expected)
+        bad = "index cannot be used: line %d of index.jsonl is not a JSON object"
+        self.assertEqual(judge(ours + "[]\n"), ("unproven", bad % 2))
+        self.assertEqual(judge(ours + "[" * 200_000 + "]" * 200_000 + "\n"), ("unproven", bad % 2))
+        for twice in (ours.replace('"work_item_id"', '"work_item_id": "else", "work_item_id"'),
+                      ours.replace('"url"', f'"url": "https://github.com/{self.THEM}/pull/7", "url"')):
+            with self.subTest(twice=twice):
+                self.assertEqual(judge(twice), ("unproven", bad % 1))
+        self.assertEqual(judge(ours, None), ("unproven", "the item's pull request has no address on github.com"))
+        index.unlink()
+        self.assertEqual(wr._owner(wr._index_of(rr.adir), "w00", self.US), ("unproven", "no line"))
+        os.symlink("else.jsonl", index)
+        self.assertEqual(wr._owner(wr._index_of(rr.adir), "w00", self.US), (
+            "unproven", "index cannot be used: index.jsonl is a symlink, a directory or not an ordinary file"))
+
+    def test_o3_the_report_classes_an_archive_by_the_index(self):
+        items = {**_rr_many(5), "busy": _rr_item(phase="IMPLEMENTING")}
+        rr = self.env(items=items)
+        rr.place("busy", "w00", "w02", "older", "Not An Id")
+
+        def both(repository, **pull):
+            return "".join(_rr_line(item, repository, **pull) for item in ("w00", "older"))
+
+        def classes(report):
+            return {a["work_item_id"]: (a["item"], a["prunable"]) for a in report["archives"]}
+
+        kept = {"Not An Id": ("other", True), "busy": ("open", True), "w02": ("recent", True)}
+        rr.index(both("Acme/WIDGETS"))
+        report = rr.build()
+        self.assertEqual(classes(report), {**kept, "w00": ("finished", True), "older": ("other", True)})
+        self.assertNotIn("index_problem", report)
+        fact = next(r for r in report["finished"] if r["work_item_id"] == "w00")["archive"]
+        self.assertEqual((fact["present"], fact["readable"], fact["prunable"]), (True, True, True))
+        for text, kind, problem in ((both(self.THEM), "foreign", None), ("", "unproven", None),
+                                    (both(self.US, url=None), "unproven", None),
+                                    (both(self.US)[:-1], "unproven", self.HALF)):
+            with self.subTest(text=text):
+                rr.index(text)
+                before, fds = rr.snap(), _fd_count()
+                report = rr.build()
+                self.assertEqual((rr.snap(), _fd_count()), (before, fds))
+                self.assertEqual(classes(report), {**kept, "w00": (kind, False), "older": (kind, False)})
+                fact = next(r for r in report["finished"] if r["work_item_id"] == "w00")["archive"]
+                self.assertEqual(fact, {"present": False, "readable": False, "bytes": None, "modified": None,
+                                        "age_days": None, "prunable": False})
+                self.assertEqual((report["totals"]["archives"], report["totals"]["prunable"]), (5, 3))
+                self.assertEqual(report.get("index_problem"), problem)
+                self.assertEqual((report["complete"], report["read_errors"]), (True, []))
+                shown = wr.render_text(report)
+                self.assertIn(f"; archive {kind}\n", shown)
+                line = f"\n\nThe index cannot be used, so no archive of a work item is prunable: {problem}\n"
+                self.assertEqual("The index cannot be used" in shown, problem is not None)
+                self.assertTrue(problem is None or line in shown, shown)
+        # the pull request names the repository of a finished item, `origin` that of another id
+        rr.index(both(self.US))
+        rr.now_name = "moved/widgets"
+        found = classes(rr.build())
+        self.assertEqual((found["w00"], found["older"]), (("foreign", False), ("other", True)))
+
+    def test_o4_prune_refuses_an_archive_that_the_index_does_not_give_us(self):
+        rr = self.env(items={**_rr_many(5), "busy": _rr_item(phase="IMPLEMENTING")})
+        rr.place("w00", "older", "busy", "w02")
+
+        def refuses(ids, expected):
+            before = rr.snap()
+            for apply in (False, True):
+                with self.subTest(ids=ids, apply=apply, expected=expected):
+                    self.refused(rr, rr.pr(ids, apply=apply), expected, before)
+
+        for item in ("w00", "older"):
+            ours, theirs = _rr_line(item), _rr_line(item, self.THEM)
+            for text, expected in (
+                    (theirs, self.foreign(item, self.THEM, self.US)),
+                    (ours + theirs, self.foreign(item, self.THEM, self.US)),
+                    ("", self.unproven(item, "no line")),
+                    (_rr_line(item, url=None), self.unproven(item, "no pull request URL")),
+                    (ours[:-1], self.unproven(item, f"index cannot be used: {self.HALF}"))):
+                rr.index(text)
+                refuses([item], expected)
+        # whose it is comes before how old it is
+        rr.age("older", 2)
+        rr.index(_rr_line("older", self.THEM))
+        refuses(["older"], self.foreign("older", self.THEM, self.US))
+        rr.index(_rr_line("older"))
+        self.assertEqual(rr.pr(["older"]).err_code, "not_prunable")
+        rr.age("older", 40)
+        # one bad name stops the run before anything is removed
+        refuses(["older", "w00"], self.unproven("w00", "no line"))
+        # an item at work or kept as recent has its own refusal
+        for item in ("busy", "w02"):
+            self.assertEqual(rr.pr([item], apply=True).err_code, "item_not_finished")
+        self.assertEqual(rr.unlinks, [])
+        rr.index(_rr_line("w00") + _rr_line("older"))
+        self.assertEqual(rr.pr(["w00", "older"], apply=True).result["result"]["removed"], ["older", "w00"])
+        self.assertFalse(rr.archive_name("w00").exists() or rr.archive_name("older").exists())
+
+    def test_o5_prune_asks_again_under_the_lock_whose_an_archive_is(self):
+        rr = self.env()
+        rr.place("w00", "older")
+
+        def both(repository):
+            return _rr_line("w00", repository) + _rr_line("older", repository)
+
+        def refuses(item, change, expected):
+            with self.subTest(item=item, expected=expected):
+                rr.index(both(self.US))
+                rr.set_origin(self.US)
+                rr.now_name = self.US
+                self.assertEqual(rr.pr([item]).code, 0)
+                with _hook_after_flock(change) as done:
+                    result = rr.pr([item], apply=True, guard=False)
+                self.assertTrue(done)
+                self.refused(rr, result, expected)
+                self.assertTrue(rr.archive_name("w00").exists() and rr.archive_name("older").exists())
+
+        for item in ("w00", "older"):
+            refuses(item, lambda: rr.index(both(self.THEM)), self.foreign(item, self.THEM, self.US))
+            added = both(self.US) + _rr_line(item, self.THEM, 9)
+            refuses(item, lambda: rr.index(added), self.foreign(item, self.THEM, self.US))
+            refuses(item, lambda: rr.index(""), self.unproven(item, "no line"))
+            refuses(item, lambda: rr.index("7\n"), self.unproven(
+                item, "index cannot be used: line 1 of index.jsonl is not a JSON object"))
+        refuses("older", lambda: rr.set_origin("moved/widgets"), self.foreign("older", self.US, "moved/widgets"))
+
+        def all_moved():
+            rr.set_origin("moved/widgets")
+            rr.index(both("moved/widgets"))
+        refuses("older", all_moved, self.foreign("older", "moved/widgets", self.US))
+        refuses("w00", lambda: setattr(rr, "now_name", "moved/widgets"), self.foreign("w00", self.US, "moved/widgets"))
+        refuses("w00", lambda: setattr(rr, "now_name", None), self.unproven(
+            "w00", "its pull request could not be read again (query_failed:forge_unavailable)"))
+        rr.now_name = self.US
+        with _hook_after_flock(lambda: setattr(rr, "now_name", "Acme/Widgets")):
+            self.assertEqual(rr.pr(["w00"], apply=True, guard=False).code, 0)
+        self.assertFalse(rr.archive_name("w00").exists())
+
+    def test_o6_a_finished_item_belongs_to_the_repository_of_its_pull_request(self):
+        rr = self.env("former/widgets")
+        rr.now_name = "present/widgets"
+        rr.place("w00")
+        rr.index(_rr_line("w00", "former/widgets"))
+        expected = self.foreign("w00", "former/widgets", "present/widgets")
+        self.refused(rr, rr.pr(["w00"], apply=True), expected)
+        self.refused(rr, rr.rm(apply=True), expected)
+        rr.index(_rr_line("w00", "present/widgets"))
+        self.assertEqual(rr.pr(["w00"], apply=True).code, 0)
+
+    def test_o7_remove_refuses_an_equal_archive_that_the_index_does_not_give_us(self):
+        rr = self.env()
+        folder = rr.prepared()
+        own = (rr.adir / "index.jsonl").read_text()
+        theirs = _rr_line("w00", self.THEM)
+        scenes = ((theirs, self.foreign("w00", self.THEM, self.US)),
+                  (own + theirs, self.foreign("w00", self.THEM, self.US)),
+                  (_rr_line("w00", url=None), self.unproven("w00", "no pull request URL")))
+        for text, expected in scenes:
+            with self.subTest(text=text):
+                rr.index(text)
+                before = rr.snap()
+                for apply in (False, True):
+                    self.refused(rr, rr.rm(apply=apply), expected, before)
+                # the same change after the preview
+                rr.index(own)
+                with _hook_after_flock(lambda: rr.index(text)) as done:
+                    self.refused(rr, rr.rm(apply=True), expected)
+                self.assertTrue(done)
+                self.assertEqual((rr.renames, folder.is_dir()), ([], True))
+        for text, them, now in ((own, self.US, "moved/widgets"),
+                                (_rr_line("w00", "moved/widgets"), "moved/widgets", self.US)):
+            def change():
+                rr.index(text)
+                rr.now_name = "moved/widgets"
+            with self.subTest(now=now):
+                rr.index(own)
+                rr.now_name = self.US
+                with _hook_after_flock(change):
+                    self.refused(rr, rr.rm(apply=True), self.foreign("w00", them, now))
+                self.assertEqual((rr.renames, folder.is_dir()), ([], True))
+        # what an earlier run moved aside stays there, and the refusal says where
+        rr.now_name = self.US
+        left = rr.park()
+        whole = rr.files(left)
+        for text, (code, message, step) in scenes:
+            with self.subTest(left=text):
+                rr.index(text)
+                step += f"; {wr._leftover_note(os.path.realpath(rr.adir), 'w00')}"
+                self.refused(rr, rr.rm(apply=True), (code, message, step))
+                self.assertEqual(rr.files(left), whole)
+        rr.index(own)
+        self.assertEqual(rr.rm(apply=True).code, 0)
+        self.assertFalse(left.exists())
+
+    def test_o8_two_repositories_of_one_name_leave_each_others_archives_alone(self):
+        for first, second in ((self.US, self.THEM), (self.THEM, self.US)):
+            with self.subTest(first=first):
+                one = self.env(first)
+                two = self.env(second, one)
+                one.prepared()
+                self.assertEqual(one.rm(apply=True).code, 0)
+                one.age("w00", 90)
+                folder = two.folder()
+                kept = _ra_snap(one.archive_root)
+                report = two.build()
+                self.assertEqual([(a["work_item_id"], a["item"], a["prunable"]) for a in report["archives"]],
+                                 [("w00", "foreign", False)])
+                line = f"index.jsonl has a line for w00 from {first}"
+                for apply in (False, True):
+                    self.refused(two, two.pr(["w00"], apply=apply), self.foreign("w00", first, second))
+                    self.refused(two, two.rm(apply=apply), self.foreign("w00", first, second))
+                    self.refused(two, two.call(apply=apply),
+                                 ("already_archived", f"w00.tar.zst exists and {line}", self.ROOT))
+                self.assertEqual(_ra_snap(one.archive_root), kept)
+                self.assertTrue(folder.is_dir())
+                self.assertEqual(one.pr(["w00"], apply=True).code, 0)
+                self.refused(two, two.call(apply=True),
+                             ("already_indexed", f"{line} but there is no w00.tar.zst", self.ROOT))
+                self.assertEqual(str(one.call().error), "index.jsonl has a line for w00 but there is no w00.tar.zst")
 
 
 # -- W51 (retention-engine-error-paths-2): the remaining error paths -----------
@@ -8271,7 +8632,7 @@ class RetentionErrorPathsTwo(unittest.TestCase):
                             code, out, err = rr.main("w00", "--apply")
                         else:
                             code, out, err = rr.main_rm("w00", "--apply")
-                self.assertEqual(len(counted), 1)
+                self.assertEqual(len(counted), 1 if flow == "archive" else 2)  # the report reads the index too
                 self.assertEqual(closed, counted)
                 self.assertEqual(open_fds(), fds_before)
                 self.assertEqual(code, 2)
@@ -8290,7 +8651,7 @@ class RetentionErrorPathsTwo(unittest.TestCase):
                     self.assertEqual(rr.rm(apply=True).code, 0)
 
     def test_t7b_remove_turns_a_stray_oserror_into_unreadable(self):
-        for site in ("_same_device", "_flow", "_judge_removal_archive"):
+        for site in ("_same_device", "_flow", "_read_index"):
             with self.subTest(site=site):
                 rr = self.rm_env()
                 before = rr.snap(times=False)
@@ -8303,7 +8664,7 @@ class RetentionErrorPathsTwo(unittest.TestCase):
                 self.assertEqual(rr.snap(times=False), before)
                 self.assertEqual(rr.rm(apply=True).code, 0)
         rr = self.rm_env()
-        with _call_fails("close", "_judge_removal_archive", errno.EIO) as counted:
+        with _call_fails("close", "_read_index", errno.EIO) as counted:
             code, _, err = rr.main_rm("w00", "--apply")
         self.assertTrue(counted)
         self.assertEqual((code, "unexpected I/O error: EIO" in err), (2, True))
@@ -8328,7 +8689,7 @@ class RetentionErrorPathsTwo(unittest.TestCase):
         cases = (
             ("remove --apply, the stat after the open", True, "_open_index", 0),
             ("remove, the stat after the open", False, "_open_index", 0),
-            ("remove --apply, the size stat", True, "_judge_removal_archive", 0),
+            ("remove --apply, the size stat", True, "_read_index", 0),
         )
         for label, apply, site, skip in cases:
             with self.subTest(label):
@@ -8364,7 +8725,7 @@ class RetentionErrorPathsTwo(unittest.TestCase):
         with self.subTest("remove --apply, the close"):
             rr = self.rm_env()
             before = rr.snap(times=False)
-            with _call_fails("close", "_judge_removal_archive", errno.EIO) as counted:
+            with _call_fails("close", "_read_index", errno.EIO) as counted:
                 code, _, err = rr.main_rm("w00", "--apply")
             self.assertTrue(counted)
             self.assertEqual(code, 2)
@@ -8444,7 +8805,7 @@ class RetentionErrorPathsTwo(unittest.TestCase):
             self.assertTrue((rr.removing / "w00").is_dir())
             self.assertFalse((rr.root / ".ai-review" / "w00").exists())
             self.assertEqual(rr.rm(apply=True).code, 0)
-        for function, site in (("pread", "_index_ids"), ("fstat", "_judge_removal_archive")):
+        for function, site in (("pread", "_index_ids"), ("fstat", "_read_index")):
             with self.subTest("in the leftover state a failed index read names the leftover once",
                               function=function, site=site):
                 rr = self.rm_env()

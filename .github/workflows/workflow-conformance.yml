@@ -15,6 +15,14 @@
 # limit, and a coverage check requires every acceptance test to run exactly once.
 # A pull request's earlier run is cancelled when a newer push supersedes it; any
 # other run is keyed by its own run identity, so none is ever replaced.
+#
+# The checkout is sparse: it leaves out /rust/parity/cases/, a recorded test
+# corpus in the Workflow's own repository with hundreds of thousands of small
+# files that no suite reads. Each suite runs in its own copy of the checkout
+# under RUNNER_TEMP, and the runner deletes RUNNER_TEMP after the job, so every
+# file in the checkout is copied once per suite and deleted again after the
+# job; for a tree that large the deletion alone adds minutes to the job. In an
+# installation that has no such path the exclusion changes nothing.
 
 name: Workflow conformance
 
@@ -32,6 +40,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            /*
+            !/rust/parity/cases/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"

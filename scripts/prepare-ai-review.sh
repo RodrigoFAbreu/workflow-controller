@@ -17,11 +17,120 @@
 #     compatibility layout; given -> .ai-review/<work-item-id>/current/
 #     (WF5's relayout, D-Bundle-Manifest).
 set -euo pipefail
-# Every declared-path Git call below runs under `--literal-pathspecs`, which
-# Git refuses (exit 128) alongside any global glob/noglob/icase pathspec
-# mode -- drop those for this script and the Python it runs (implementation
-# review round 3, `O1`; `workflow_fingerprint.CONFLICTING_PATHSPEC_ENV`).
-unset GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_ICASE_PATHSPECS
+# Which programs and which `GIT_*` variables this script and what it starts use: the
+# rule of `run_program` (`workflow_forge.py`), written here in bash alone, because
+# `git` and `python3` are looked up by it too. A program comes from an absolute
+# folder of PATH outside every checkout of this repository, and the working
+# directory decides which repository Git reads.
+
+# The physical path of the folder $1.
+physical() { (unset CDPATH; cd -P -- "$1" 2> /dev/null && pwd -P); }
+
+# The path in the small Git file $1 after the prefix $2; a relative one starts at the file's folder.
+named_in() {
+  local line=""
+  [[ -f "$1" ]] || return 1
+  IFS= read -r line < "$1" || [[ -n "$line" ]] || return 1
+  line=${line%$'\r'}
+  [[ "$line" == "$2"?* ]] || return 1
+  line=${line#"$2"}
+  [[ "$line" == /* ]] || line=${1%/*}/$line
+  printf '%s\n' "$line"
+}
+
+set +f # the names of the linked worktrees below are a pattern
+CHECKOUTS=()
+# A repository in the home folder does not take the programs below it away.
+add_checkout() {
+  [[ "${HOME:-}" == /* && "$1" -ef "$HOME" ]] || CHECKOUTS+=("$1")
+}
+
+find_checkouts() {
+  local top git_dir common file checkout
+  top=$(pwd -P)
+  while :; do
+    if [[ -e "$top/.git" || -L "$top/.git" ]]; then
+      add_checkout "${top:-/}"
+      git_dir=$top/.git
+      [[ ! -f "$git_dir" ]] || git_dir=$(named_in "$git_dir" "gitdir: ") || git_dir=""
+      if [[ -n "$git_dir" ]] && git_dir=$(physical "$git_dir"); then
+        common=$(named_in "$git_dir/commondir" "") && common=$(physical "$common") || common=$git_dir
+        [[ "${common##*/}" != .git ]] || add_checkout "${common%/.git}/"
+        for file in "$common"/worktrees/*/gitdir "$common"/worktrees/.[!.]*/gitdir; do
+          checkout=$(named_in "$file" "") && add_checkout "${checkout%/*}"
+        done
+      fi
+    fi
+    [[ -n "$top" && "$top" != / ]] || break
+    top=${top%/*}
+  done
+}
+
+# Whether the physical path $1 is a checkout or below one; compared as files.
+in_checkout() {
+  local folder checkout
+  for checkout in ${CHECKOUTS[@]+"${CHECKOUTS[@]}"}; do
+    folder=$1
+    while :; do
+      [[ ! "${folder:-/}" -ef "$checkout" ]] || return 0
+      [[ -n "$folder" && "$folder" != / ]] || break
+      folder=${folder%/*}
+    done
+  done
+  return 1
+}
+
+# Whether the folder $1 of PATH stays: neither it nor a program below leads into a checkout.
+folder_stays() {
+  local folder name file
+  [[ "$1" == /* ]] && folder=$(physical "$1") || return 1
+  ! in_checkout "$folder" || return 1
+  for name in git python3 cp date diff dirname grep mkdir mktemp mv rm sed tar gzip; do
+    # A link that leads nowhere is no program.
+    if [[ -L "$1/$name" && -e "$1/$name" ]]; then
+      # `command -p` looks in the system's own folders.
+      file=$(command -p readlink -f -- "$1/$name") || return 1
+      ! in_checkout "$file" || return 1
+    fi
+  done
+}
+
+own_path() {
+  local entry kept=""
+  local -a entries=()
+  IFS=: read -r -d "" -a entries < <(printf '%s:\0' "$PATH") || true
+  for entry in ${entries[@]+"${entries[@]}"}; do
+    if folder_stays "$entry"; then
+      kept=$kept${kept:+:}$entry
+    fi
+  done
+  # An empty PATH would mean the working directory.
+  PATH=${kept:-/nonexistent}
+}
+command -p readlink -f -- / > /dev/null 2>&1 || {
+  echo "error: this script needs a readlink that knows -f (GNU coreutils, or macOS 12.3 and later)" >&2
+  exit 1
+}
+find_checkouts
+own_path
+
+UNUSED_REPOSITORY=""
+for name in "${!GIT_@}"; do
+  case "$name" in
+    GIT_ASKPASS | GIT_SSH | GIT_SSH_COMMAND | GIT_SSH_VARIANT | GIT_PROXY_COMMAND | GIT_TERMINAL_PROMPT) ;;
+    GIT_ALLOW_PROTOCOL | GIT_PROTOCOL_FROM_USER | GIT_ATTR_NOSYSTEM | GIT_CEILING_DIRECTORIES) ;;
+    GIT_DISCOVERY_ACROSS_FILESYSTEM | GIT_CONFIG_GLOBAL | GIT_CONFIG_NOSYSTEM | GIT_CONFIG_SYSTEM) ;;
+    GIT_CONFIG_COUNT | GIT_CONFIG_PARAMETERS | GIT_NO_REPLACE_OBJECTS | GIT_OPTIONAL_LOCKS) ;;
+    GIT_AUTHOR_* | GIT_COMMITTER_* | GIT_HTTP_* | GIT_SSL_* | GIT_PROXY_SSL_* | GIT_LFS_*) ;;
+    GIT_CONFIG_KEY_* | GIT_CONFIG_VALUE_*) ;;
+    GIT_INDEX_FILE) ;; # looked at below, once the repository is known
+    *)
+      [[ "$name" != GIT_DIR && "$name" != GIT_WORK_TREE ]] \
+        || UNUSED_REPOSITORY=$UNUSED_REPOSITORY${UNUSED_REPOSITORY:+ and }$name
+      unset "$name"
+      ;;
+  esac
+done
 
 usage() {
   echo "Usage: $0 <base-sha> <stage> [work-item-id]" >&2
@@ -57,10 +166,25 @@ if [[ -n "$WORK_ITEM_ID" ]] && ! [[ "$WORK_ITEM_ID" =~ ^[a-z0-9][a-z0-9_-]{0,63}
   exit 1
 fi
 
+for name in git python3; do
+  command -v "$name" > /dev/null || {
+    echo "error: no $name in an absolute folder of PATH outside this repository" >&2
+    exit 1
+  }
+done
 REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || {
+  if [[ -n "$UNUSED_REPOSITORY" ]]; then
+    echo "note: no Git repository at or above $(pwd -P); $UNUSED_REPOSITORY of the environment is not used" >&2
+  fi
   echo "error: not inside a git repository" >&2
   exit 1
 }
+if [[ -n "${GIT_INDEX_FILE+set}" ]] && ! PYTHONPATH="$REPO_ROOT/scripts" python3 -B -c '
+import sys; sys.path[:] = [entry for entry in sys.path if entry]
+import workflow_forge as forge
+sys.exit(0 if forge.index_stays(sys.argv[1]) else 1)' "$REPO_ROOT"; then
+  unset GIT_INDEX_FILE
+fi
 cd "$REPO_ROOT"
 
 if ! BASE_SHA=$(git rev-parse --verify "${BASE_SHA}^{commit}" 2>/dev/null); then
@@ -79,7 +203,8 @@ fi
 # reader.
 if [[ "$STAGE" == "plan" ]]; then
   PLAN_STAGE_BASE_CHECK=$(
-    PYTHONPATH="$REPO_ROOT/scripts:${PYTHONPATH:-}" python3 - "$WORK_ITEM_ID" "$BASE_SHA" "$REPO_ROOT" <<'PYEOF'
+    PYTHONPATH="$REPO_ROOT/scripts${PYTHONPATH:+:$PYTHONPATH}" python3 - "$WORK_ITEM_ID" "$BASE_SHA" "$REPO_ROOT" <<'PYEOF'
+import sys; sys.path[:] = [entry for entry in sys.path if entry]  # no module of the working directory
 import json
 import sys
 from pathlib import Path
@@ -203,7 +328,7 @@ if [[ "$STAGE" == "plan" ]]; then
       rm -rf -- "$leftover"
     fi
   done
-  STAGING_TOKEN=$(python3 -c 'import secrets; print(secrets.token_hex(16))')
+  STAGING_TOKEN=$(python3 -I -c 'import secrets; print(secrets.token_hex(16))')
   STAGING_ROOT="$ROOT_DIR/current.staging-$STAGING_TOKEN"
   STAGING_PIN_DIR="$ROOT_DIR/.pin.staging-$STAGING_TOKEN"
   BUNDLE_DIR="$STAGING_ROOT/current"
@@ -250,7 +375,8 @@ fi
 # of the repository (an untracked file would change the next bundle_id). The
 # governing version is read inside the function, never named here.
 if [[ "$STAGE" == "plan" ]]; then
-  PYTHONPATH="$REPO_ROOT/scripts:${PYTHONPATH:-}" python3 -B - "$REPO_ROOT" "$WORK_ITEM_ID" "$STAGING_PIN_DIR" <<'PYEOF'
+  PYTHONPATH="$REPO_ROOT/scripts${PYTHONPATH:+:$PYTHONPATH}" python3 -B - "$REPO_ROOT" "$WORK_ITEM_ID" "$STAGING_PIN_DIR" <<'PYEOF'
+import sys; sys.path[:] = [entry for entry in sys.path if entry]  # no module of the working directory
 import sys
 from pathlib import Path
 import workflow_state as state
@@ -357,6 +483,7 @@ if [[ ( "$STAGE" == "implementation" || "$STAGE" == "post-fix" ) && -n "$WORK_IT
 
   GUARD_CHECK=$(
     python3 - "$REPO_ROOT" "$WORK_ITEM_ID" "$HEAD_SHA" "$PREV_HEAD" "$PREV_REVISION" "$BASE_SHA" <<'PYEOF'
+import sys; sys.path[:] = [entry for entry in sys.path if entry]  # no module of the working directory
 import json
 import sys
 from pathlib import Path
@@ -470,7 +597,8 @@ fi
 # else stubbed empty -- so bundle_id covers exactly the bytes an in-place
 # generation would have hashed (INV-8), and nothing writes current/.
 if [[ "$STAGE" == "plan" ]]; then
-  PYTHONPATH="$REPO_ROOT/scripts:${PYTHONPATH:-}" python3 - "$REPO_ROOT" "$WORK_ITEM_ID" "$BUNDLE_DIR" <<'PYEOF'
+  PYTHONPATH="$REPO_ROOT/scripts${PYTHONPATH:+:$PYTHONPATH}" python3 - "$REPO_ROOT" "$WORK_ITEM_ID" "$BUNDLE_DIR" <<'PYEOF'
+import sys; sys.path[:] = [entry for entry in sys.path if entry]  # no module of the working directory
 import sys
 from pathlib import Path
 import workflow_fingerprint as fingerprint
@@ -632,7 +760,8 @@ done < <(git diff --name-status -z "$BASE_SHA" -- .)
 # does not otherwise touch. A protected path absent from files/ (not part
 # of this round's diff) is left absent.
 if [[ "$STAGE" == "plan" ]]; then
-  PYTHONPATH="$REPO_ROOT/scripts:${PYTHONPATH:-}" python3 - "$REPO_ROOT" "$WORK_ITEM_ID" "$BUNDLE_DIR" "$STAGING_PIN_DIR" <<'PYEOF'
+  PYTHONPATH="$REPO_ROOT/scripts${PYTHONPATH:+:$PYTHONPATH}" python3 - "$REPO_ROOT" "$WORK_ITEM_ID" "$BUNDLE_DIR" "$STAGING_PIN_DIR" <<'PYEOF'
+import sys; sys.path[:] = [entry for entry in sys.path if entry]  # no module of the working directory
 import sys
 from pathlib import Path
 import workflow_fingerprint as fingerprint
@@ -808,15 +937,16 @@ fi
 # have an open amendment is exactly what a reviewer needs to see.
 if [[ "$STAGE" == "plan" ]]; then
   AMENDMENT_DIFF_FILE="$ARCHIVE_ROOT/AMENDMENT_DIFF.patch"
-  PYTHONPATH="$REPO_ROOT/scripts:${PYTHONPATH:-}" python3 - \
+  PYTHONPATH="$REPO_ROOT/scripts${PYTHONPATH:+:$PYTHONPATH}" python3 - \
       "$REPO_ROOT" "$WORK_ITEM_ID" "$AMENDMENT_DIFF_FILE" "$BUNDLE_DIR/MANIFEST.md" <<'PYEOF'
+import sys; sys.path[:] = [entry for entry in sys.path if entry]  # no module of the working directory
 import json
 import os
-import subprocess
 import sys
 from pathlib import Path
 
 import workflow_fingerprint as fingerprint
+import workflow_forge
 
 repo_root, work_item_id = Path(sys.argv[1]), sys.argv[2]
 out_path, manifest_path = Path(sys.argv[3]), Path(sys.argv[4])
@@ -839,7 +969,7 @@ if is_open:
     except fingerprint.MissingWorkItemArtifactsDeclarationError:
         base_protected = frozenset()
     pathspec = sorted(base_protected | metadata.protected_paths | {artifacts_path.as_posix()})
-    diff = subprocess.run(
+    diff = workflow_forge.run_program(
         [
             "git", "--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv",
             "--no-color", "--src-prefix=a/", "--dst-prefix=b/", "--no-renames",
@@ -879,9 +1009,10 @@ fi
 # the file alone. The writer never fails a generation: on any error it deletes
 # the file, prints one warning and returns.
 if [[ "$STAGE" == "plan" ]]; then
-  PYTHONPATH="$REPO_ROOT/scripts:${PYTHONPATH:-}" python3 -B - \
+  PYTHONPATH="$REPO_ROOT/scripts${PYTHONPATH:+:$PYTHONPATH}" python3 -B - \
       "$REPO_ROOT" "$WORK_ITEM_ID" "$ARCHIVE_ROOT/CHANGES_SINCE_REVIEW.md" "$ROOT_DIR/current" \
       "$ROOT_DIR/.pin" "$STAGING_PIN_DIR" <<'PYEOF'
+import sys; sys.path[:] = [entry for entry in sys.path if entry]  # no module of the working directory
 import sys
 from pathlib import Path
 
@@ -895,8 +1026,9 @@ fingerprint.write_changes_since_review(
 )
 PYEOF
 elif [[ ( "$STAGE" == "implementation" || "$STAGE" == "post-fix" ) && -n "$WORK_ITEM_ID" && "$MANIFEST_WRITTEN" == 1 ]]; then
-  PYTHONPATH="$REPO_ROOT/scripts:${PYTHONPATH:-}" python3 -B - \
+  PYTHONPATH="$REPO_ROOT/scripts${PYTHONPATH:+:$PYTHONPATH}" python3 -B - \
       "$REPO_ROOT" "$WORK_ITEM_ID" "$ROOT_DIR/CHANGES_SINCE_REVIEW.md" "$OUTGOING_DIR" "$BUNDLE_DIR/MANIFEST.md" <<'PYEOF'
+import sys; sys.path[:] = [entry for entry in sys.path if entry]  # no module of the working directory
 import re
 import sys
 from pathlib import Path

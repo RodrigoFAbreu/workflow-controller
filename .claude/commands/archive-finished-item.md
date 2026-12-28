@@ -26,7 +26,7 @@ of another command's execution, whatever the flag says.
 
 One item per run. Never retry: after any refusal the run ends and the user runs the
 command again. The engines stay the authority on which item is finished, kept,
-archived or left over; this command re-derives none of it.
+archived or left over and on whose an archive is; this command re-derives none of it.
 
 1. **Resolve the id** from `$ARGUMENTS` only, never from the confirmation and never
    from `active_work_item_id`. `$ARGUMENTS` must be exactly one token matching:

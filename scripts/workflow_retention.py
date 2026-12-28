@@ -56,7 +56,13 @@ The prune (workflow-2.24.0, `retention-prune`):
 removes the named archives `<archive-root>/<repo>/<id>.tar.zst` that the report
 lists as past the time to live: one `unlink` each through the archive
 directory's descriptor, checked just before and made durable. A dry run without
-`--apply`. The index is never opened and no other file is touched.
+`--apply`. The index is only read and no other file is touched.
+
+Whose archive it is. The archive directory has the repository's name without its
+owner, so `index.jsonl` decides: an archive belongs to this repository when every
+line for its id has the pull request address `https://github.com/<owner>/<name>/
+pull/<number>` of this repository. The report classes any other one `foreign` or
+`unproven`, and `prune` and `remove` refuse it.
 
 Stdlib-only plus `workflow_forge`.
 """
@@ -156,8 +162,8 @@ def _anchor(item: dict) -> str | None:
 def _tracked_counts(repo_root: Path) -> dict[str, int]:
     """Paths under `.ai-review/<id>/` that Git tracks, per id (one call)."""
     try:
-        result = subprocess.run(["git", "ls-files", "-z", "--", ".ai-review"], cwd=repo_root,
-                                capture_output=True)
+        result = workflow_forge.run_program(["git", "ls-files", "-z", "--", ".ai-review"], cwd=repo_root,
+                                            capture_output=True)
     except OSError as exc:
         raise RetentionError("repository_unknown", f"git could not run: {exc}", "install Git") from None
     if result.returncode != 0:
@@ -383,6 +389,15 @@ def _query(repo_root: Path, commit: str, run, resolve) -> dict | str:
         return "query_failed:unexpected"
 
 
+def _origin(repo_root: Path) -> str:
+    """`<owner>/<name>` of the `origin` remote."""
+    try:
+        return workflow_forge.origin_repository(repo_root)
+    except workflow_forge.ForgeError as exc:
+        raise RetentionError("repository_unknown", str(exc),
+                             "add a github.com `origin` remote, or pass --repo-root") from None
+
+
 def build_report(repo_root, *, archive_root, ttl_days: int = DEFAULT_TTL_DAYS, now: datetime.datetime,
                  run=None, resolve=None, review_root_fd: int | None = None) -> dict:
     """`review_root_fd` is an open descriptor of `.ai-review` (opened without
@@ -393,11 +408,7 @@ def build_report(repo_root, *, archive_root, ttl_days: int = DEFAULT_TTL_DAYS, n
         raise RetentionError("path_unsafe", "this platform has no descriptor-relative file access",
                              "run it on Linux or macOS")
     state = _load_state(repo_root)
-    try:
-        repository = workflow_forge.origin_repository(repo_root)
-    except workflow_forge.ForgeError as exc:
-        raise RetentionError("repository_unknown", str(exc),
-                             "add a github.com `origin` remote, or pass --repo-root") from None
+    repository = _origin(repo_root)
     repo_name = repository.split("/", 1)[1]
     if repo_name in (".", ".."):
         raise RetentionError("repository_unknown", f"the repository name {repo_name!r} cannot name a directory",
@@ -504,6 +515,12 @@ def _assemble(repo_root, repository, archive_dir, ai_fd, tracked, errors, merged
         pass
     if archive_dir_linked:
         errors.setdefault(str(archive_dir), "symlink: not followed")
+    index = {} if archive_dir_linked else _index_of(archive_dir)
+
+    def elsewhere(key, us):
+        """The class of an archive that the index does not show to be this repository's."""
+        kind = _owner(index, key, us)[0]
+        return None if kind == "ours" else kind
 
     def listing(last, key, facts):
         pr = facts.get("pr") if isinstance(facts.get("pr"), dict) else {}
@@ -517,11 +534,14 @@ def _assemble(repo_root, repository, archive_dir, ai_fd, tracked, errors, merged
         record = listing(last, key, facts)
         record["archive"] = dict(_ABSENT_ARCHIVE) if archive_dir_linked \
             else _archive_fact(archive_dir / f"{key}{ARCHIVE_SUFFIX}", now, ttl_days, errors)
+        if record["archive"]["present"] and elsewhere(key, _repository_of(record["pull_request"]["url"])):
+            record["archive"] = {**_ABSENT_ARCHIVE, "readable": False}
         finished.append(record)
 
     classes = {record["work_item_id"]: "finished" for record in finished}
     classes.update({record["work_item_id"]: "recent" for record in kept_recent})
     classes.update({record["work_item_id"]: "open" for record in not_finished})
+    pulls = {record["work_item_id"]: _repository_of(record["pull_request"]["url"]) for record in finished}
     archives = []
     names: list[str] = []
     try:
@@ -537,12 +557,18 @@ def _assemble(repo_root, repository, archive_dir, ai_fd, tracked, errors, merged
             if not fact.pop("present"):
                 continue
             stem = name[:-len(ARCHIVE_SUFFIX)]
-            archives.append({"name": name, "work_item_id": stem, **fact, "item": classes.get(stem, "other")})
+            item = classes.get(stem, "other")
+            # No command takes a name that is no work item id, so nobody asks whose it is.
+            if item in ("finished", "other") and _ID_RE.match(stem) and stem not in RESERVED_IDS:
+                found = elsewhere(stem, pulls.get(stem, repository))
+                if found:
+                    item, fact["prunable"] = found, False
+            archives.append({"name": name, "work_item_id": stem, **fact, "item": item})
     archives.sort(key=lambda a: a["name"])
     not_finished.sort(key=lambda r: r["work_item_id"])
     removing = [] if archive_dir_linked else _removing_ids(archive_dir, errors)
 
-    return {
+    report = {
         "schema_version": SCHEMA_VERSION, "kind": "retention-report", "generated_at": _iso(now),
         "repository": repository, "archive_dir": str(archive_dir), "ttl_days": ttl_days,
         "keep_recent": KEEP_RECENT, "finished": finished, "kept_recent": kept_recent,
@@ -552,6 +578,10 @@ def _assemble(repo_root, repository, archive_dir, ai_fd, tracked, errors, merged
                    "finished_folder_bytes": sum(r["review_folder"]["bytes"] for r in finished),
                    "archives": len(archives), "prunable": sum(1 for a in archives if a["prunable"])},
     }
+    # Not a read error: those stop every cleanup and prune of the Manager.
+    if isinstance(index, str):
+        report["index_problem"] = index
+    return report
 
 
 # --------------------------------------------------------------------------
@@ -825,10 +855,15 @@ def _stderr_of(proc: subprocess.Popen) -> str:
         return ""
 
 
+def _start_zstd(args: list[str], **streams) -> subprocess.Popen:
+    """`args[0]` is the program that `which` found, or the caller's."""
+    workflow_forge.keep_exit_codes()
+    return subprocess.Popen(args, stderr=subprocess.PIPE, close_fds=True, **streams)
+
+
 def _pack_to(zstd: str, tmp_fd: int, ai_fd: int, item_id: str) -> list[dict]:
     try:
-        proc = subprocess.Popen([zstd, "-q", "-T1", "-c"], stdin=subprocess.PIPE, stdout=tmp_fd,
-                                stderr=subprocess.PIPE, close_fds=True)
+        proc = _start_zstd([zstd, "-q", "-T1", "-c"], stdin=subprocess.PIPE, stdout=tmp_fd)
     except OSError as exc:
         raise _refuse("pack_failed", f"zstd could not start: {exc}", "check the zstd program") from None
     try:
@@ -865,8 +900,7 @@ def _verify(zstd: str, adir_fd: int, tmp_name: str, item_id: str, records: list[
     except OSError as exc:
         raise bad(f"the temporary cannot be read back: {exc}") from None
     try:
-        proc = subprocess.Popen([zstd, "-dc"], stdin=rfd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                close_fds=True)
+        proc = _start_zstd([zstd, "-dc"], stdin=rfd, stdout=subprocess.PIPE)
     except OSError as exc:
         raise bad(f"zstd could not start: {exc}") from None
     finally:
@@ -988,8 +1022,29 @@ def _index_unsafe(why: str) -> RetentionError:
                    "rewrites it")
 
 
-def _index_ids(fd: int, size: int) -> set[str]:
-    """The work item ids of a valid `index.jsonl`; `index_invalid` otherwise."""
+#: The only address whose repository counts as named by an index line or a pull request.
+_PULL_URL_RE = re.compile(r"https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/pull/[0-9]+")
+_OTHER_ROOT = "use another --archive-root for this repository"
+
+
+def _repository_of(url) -> str | None:
+    """`<owner>/<name>` of exactly `https://github.com/<owner>/<name>/pull/<number>`."""
+    match = _PULL_URL_RE.fullmatch(url) if isinstance(url, str) else None
+    return match.group(1) if match else None
+
+
+def _unique_keys(pairs: list) -> dict:
+    """An object of an index line; a key given twice in it is no valid line."""
+    record = dict(pairs)
+    if len(record) != len(pairs):
+        raise ValueError("a key is given twice")
+    return record
+
+
+def _index_ids(fd: int, size: int) -> dict[str, list[str | None]]:
+    """What the lines of a valid `index.jsonl` say, by work item id: the
+    `<owner>/<name>` in the address of each line's pull request, None where a line
+    shows none; `index_invalid` otherwise."""
     data = b""
     while len(data) < size:
         chunk = os.pread(fd, size - len(data), len(data))
@@ -997,22 +1052,24 @@ def _index_ids(fd: int, size: int) -> set[str]:
             break
         data += chunk
     if not data:
-        return set()
+        return {}
     if not data.endswith(b"\n"):
         raise _refuse("index_invalid", f"{_INDEX_NAME} does not end in a newline (a half line)",
                       "repair or remove its last line by hand, then run it again")
-    ids = set()
+    lines: dict[str, list[str | None]] = {}
     for number, line in enumerate(data.split(b"\n")[:-1], 1):
         try:
-            record = json.loads(line)
-        except ValueError:
+            record = json.loads(line, object_pairs_hook=_unique_keys)
+        except (ValueError, RecursionError):
             record = None
         if not isinstance(record, dict):
             raise _refuse("index_invalid", f"line {number} of {_INDEX_NAME} is not a JSON object",
                           "repair or remove that line by hand, then run it again")
         if isinstance(record.get("work_item_id"), str):
-            ids.add(record["work_item_id"])
-    return ids
+            pull = record.get("pull_request")
+            lines.setdefault(record["work_item_id"], []).append(
+                _repository_of(pull.get("url")) if isinstance(pull, dict) else None)
+    return lines
 
 
 def _open_index(adir_fd: int, *, write: bool, create: bool = False) -> tuple[int | None, bool]:
@@ -1054,29 +1111,93 @@ def _open_index(adir_fd: int, *, write: bool, create: bool = False) -> tuple[int
     return fd, created
 
 
-def _judge_archive_side(adir_fd: int | None, item_id: str, resolved: str, *, check_partial: bool,
+def _read_index(adir_fd: int) -> dict[str, list[str | None]]:
+    """The lines of the archive directory's `index.jsonl`; none when it is absent."""
+    fd, _ = _open_index(adir_fd, write=False)
+    if fd is None:
+        return {}
+    try:
+        return _index_ids(fd, os.fstat(fd).st_size)
+    finally:
+        os.close(fd)
+
+
+def _usable_index(adir_fd: int) -> dict[str, list[str | None]] | str:
+    """The index that a report or `prune` can ask, or why it cannot be used."""
+    try:
+        return _read_index(adir_fd)
+    except RetentionError as exc:
+        return str(exc)
+    except OSError as exc:
+        return f"{_INDEX_NAME} cannot be read: {exc.strerror or exc}"
+
+
+def _index_of(archive_dir) -> dict[str, list[str | None]] | str:
+    """The index as the report reads it, without the lock. A directory that cannot be
+    opened holds no proof, and the report names it among its read errors."""
+    try:
+        adir_fd = os.open(archive_dir, _FLAGS_DIR)
+    except OSError:
+        return {}
+    try:
+        return _usable_index(adir_fd)
+    finally:
+        os.close(adir_fd)
+
+
+def _owner(index: dict[str, list[str | None]] | str, item_id: str, us: str | None) -> tuple[str, str]:
+    """Whose archive the index says `item_id`'s is: `("ours", "")` only when every
+    line for it names `us`, `("foreign", <owner>/<name>)` when one names another
+    repository, else `("unproven", why)`."""
+    if isinstance(index, str):
+        return "unproven", f"index cannot be used: {index}"
+    if us is None:
+        return "unproven", "the item's pull request has no address on github.com"
+    names = index.get(item_id, [])
+    for name in names:
+        if name is not None and name.lower() != us.lower():
+            return "foreign", name
+    if not names:
+        return "unproven", "no line"
+    return ("unproven", "no pull request URL") if None in names else ("ours", "")
+
+
+def _check_owner(owner: tuple[str, str], item_id: str, us: str | None, repository: str) -> None:
+    """Refuse the archive of `item_id` unless it is ours. `repository` is the name to
+    show for us when the item's pull request has none."""
+    kind, detail = owner
+    us, name = us or repository, f"{item_id}{ARCHIVE_SUFFIX}"
+    if kind == "foreign":
+        raise _refuse("archive_foreign", f"{name} belongs to {detail} by {_INDEX_NAME}, not to {us}",
+                      f"{_OTHER_ROOT}; nothing was removed")
+    if kind != "ours":
+        raise _refuse("archive_unproven", f"{_INDEX_NAME} does not show that {name} belongs to {us}: {detail}",
+                      "compare the archive with the repository by hand; nothing was removed")
+
+
+def _judge_archive_side(adir_fd: int | None, item_id: str, us: str | None, resolved: str, *, check_partial: bool,
                         after: str = "nothing was written or removed") -> None:
     """D-Selection step 7, after the walk: the index's integrity first, then the
     archive, then the index line, then the temporary."""
     if adir_fd is None:
         return
-    ids: set[str] = set()
-    fd, _ = _open_index(adir_fd, write=False)
-    if fd is not None:
-        try:
-            ids = _index_ids(fd, os.fstat(fd).st_size)
-        finally:
-            os.close(fd)
+    index = _read_index(adir_fd)
+    kind, them = _owner(index, item_id, us)
+    foreign = f"{_INDEX_NAME} has a line for {item_id} from {them}" if kind == "foreign" else None
     final = f"{item_id}{ARCHIVE_SUFFIX}"
     if _lstat_at(final, adir_fd, shown=os.path.join(resolved, final), after=after) is not None:
-        if item_id in ids:
+        if foreign:
+            raise _refuse("already_archived", f"{final} exists and {foreign}", _OTHER_ROOT)
+        if item_id in index:
             raise _refuse("already_archived", f"{final} exists and {_INDEX_NAME} has its line",
                           "the item is archived; nothing to do")
         raise _refuse("already_archived", f"{final} exists but {_INDEX_NAME} has no line for {item_id}",
                       f"the index has no line for {item_id}, so a run was killed after placing the archive; the "
                       f"folder is intact: compare it with the archive (`zstd -dc {final} | tar -tvf -`), then remove "
                       f"{final} by hand (and a `.{item_id}.partial` beside it) and run it again")
-    if item_id in ids:
+    if foreign:
+        raise _refuse("already_indexed", f"{foreign} but there is no {final}", _OTHER_ROOT)
+    if item_id in index:
         raise _refuse("already_indexed", f"{_INDEX_NAME} has a line for {item_id} but there is no {final}",
                       f"the archive was pruned or removed by hand; the engine never rewrites {_INDEX_NAME}, "
                       "so the owner decides")
@@ -1088,8 +1209,8 @@ def _judge_archive_side(adir_fd: int | None, item_id: str, resolved: str, *, che
 
 def _git_tracked(repo_root: Path, item_id: str) -> bool:
     try:
-        result = subprocess.run(["git", "ls-files", "-z", "--", f".ai-review/{item_id}"], cwd=repo_root,
-                                capture_output=True)
+        result = workflow_forge.run_program(["git", "ls-files", "-z", "--", f".ai-review/{item_id}"], cwd=repo_root,
+                                            capture_output=True)
     except OSError as exc:
         raise _refuse("unreadable", f"git could not run: {exc}", "install Git") from None
     if result.returncode != 0:
@@ -1204,7 +1325,8 @@ def archive_item(repo_root, item_id: str, *, apply: bool = False, archive_root=D
     try:
         root, ai_fd, report, record, resolved, adir_fd = _select_finished(
             repo_root, item_id, archive_root, now, run, resolve, fds, "archive")
-        _judge_archive_side(adir_fd, item_id, resolved, check_partial=True)
+        _judge_archive_side(adir_fd, item_id, _repository_of(record["pull_request"]["url"]), resolved,
+                            check_partial=True)
         folder = root / ".ai-review" / item_id
         if ai_fd is None or not _is_real_dir(ai_fd, item_id):
             raise _refuse("review_folder_absent", f"{folder} is not a real directory",
@@ -1217,7 +1339,7 @@ def archive_item(repo_root, item_id: str, *, apply: bool = False, archive_root=D
                 raise _refuse("unreadable", f"{entry['path']} cannot be read ({entry['error']})",
                               "repair it; the engine does not archive from a partial view")
         entries = _scan(ai_fd, item_id)
-        program = zstd or shutil.which("zstd")
+        program = zstd or workflow_forge.which("zstd", workflow_forge.repository_folders(repo_root))
         if not program:
             raise _refuse("zstd_missing", "the zstd program was not found on PATH",
                           "install zstd so that it is on the PATH")
@@ -1311,7 +1433,8 @@ def _apply(ai_fd, item_id, program, resolved, fds, created, record, now) -> tupl
                 raise _refuse("archive_busy", "another `archive` run holds this repository's archive directory",
                               "wait for it to finish, then run it again") from None
             state["locked"] = True
-            _judge_archive_side(adir_fd, item_id, resolved, check_partial=False,
+            _judge_archive_side(adir_fd, item_id, _repository_of(record["pull_request"]["url"]), resolved,
+                                check_partial=False,
                                 after="nothing was archived; the temporary and the directories this run created "
                                       "were removed")
             _fsync(tmp_fd, tmp_name)
@@ -1426,8 +1549,7 @@ def _archive_table(zstd: str, adir_fd: int, name: str, item_id: str) -> dict:
     except OSError as exc:
         raise _bad_archive(name, str(exc.strerror or exc), item_id) from None
     try:
-        proc = subprocess.Popen([zstd, "-dc"], stdin=rfd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                close_fds=True)
+        proc = _start_zstd([zstd, "-dc"], stdin=rfd, stdout=subprocess.PIPE)
     except OSError as exc:
         raise _bad_archive(name, f"zstd could not start: {exc}", item_id) from None
     finally:
@@ -1686,17 +1808,11 @@ def _open_removing(adir_fd: int, fds: list[int], *, create: bool = False) -> int
     return fd
 
 
-def _judge_removal_archive(adir_fd: int | None, item_id: str, resolved: str) -> int:
+def _judge_removal_archive(adir_fd: int | None, item_id: str, us: str | None, resolved: str,
+                           repository: str) -> int:
     """D-Selection 6: the index's integrity first, then the archive file and the
-    index line. Returns the archive's size."""
-    ids: set[str] = set()
-    if adir_fd is not None:
-        fd, _ = _open_index(adir_fd, write=False)
-        if fd is not None:
-            try:
-                ids = _index_ids(fd, os.fstat(fd).st_size)
-            finally:
-                os.close(fd)
+    index line, then whose archive it is. Returns the archive's size."""
+    ids = _read_index(adir_fd) if adir_fd is not None else {}
     final = f"{item_id}{ARCHIVE_SUFFIX}"
     info = _lstat_at(final, adir_fd, shown=os.path.join(resolved, final)) if adir_fd is not None else None
     has_file = info is not None and stat.S_ISREG(info.st_mode)
@@ -1706,6 +1822,7 @@ def _judge_removal_archive(adir_fd: int | None, item_id: str, resolved: str) -> 
                   (f"its line in {_INDEX_NAME}" if item_id not in ids else "")
         raise _refuse("not_archived", f"{item_id} has no verified archive: {missing} is missing",
                       f"run `archive {item_id} --apply` first; the engine never removes a folder without an archive")
+    _check_owner(_owner(ids, item_id, us), item_id, us, repository)
     return info.st_size
 
 
@@ -1755,7 +1872,8 @@ def _select_removal(repo_root, item_id, archive_root, now, run, resolve, zstd, f
     try:
         root, ai_fd, report, record, resolved, adir_fd = _select_finished(
             repo_root, item_id, archive_root, now, run, resolve, fds, "remove", needs=("rename",))
-        archive_bytes = _judge_removal_archive(adir_fd, item_id, resolved)                       # 6
+        us = _repository_of(record["pull_request"]["url"])
+        archive_bytes = _judge_removal_archive(adir_fd, item_id, us, resolved, report["repository"])  # 6
         if _git_tracked(root, item_id):                                                # 7
             raise _refuse("tracked_files", f"Git tracks an entry at or under .ai-review/{item_id}",
                           "this command removes the untracked folder only")
@@ -1787,7 +1905,7 @@ def _select_removal(repo_root, item_id, archive_root, now, run, resolve, zstd, f
             raise _refuse("cross_device", ".ai-review and the archive directory are on different file systems",
                           "run the engine by hand with an --archive-root on the repository's file system (archive "
                           "there, then remove), or leave the folder; nothing was moved")
-        program = zstd or shutil.which("zstd")                                         # 11
+        program = zstd or workflow_forge.which("zstd", workflow_forge.repository_folders(repo_root))  # 11
         if not program:
             raise _refuse("zstd_missing", "the zstd program was not found on PATH",
                           "install zstd so that it is on the PATH")
@@ -1796,7 +1914,7 @@ def _select_removal(repo_root, item_id, archive_root, now, run, resolve, zstd, f
         raise
     except OSError as exc:
         raise _add_leftover_note(_before_the_rename(exc), adir_fd, resolved, item_id) from None
-    return {"root": root, "ai_fd": ai_fd, "adir_fd": adir_fd, "removing_fd": removing_fd, "report": report,
+    return {"root": root, "us": us, "ai_fd": ai_fd, "adir_fd": adir_fd, "removing_fd": removing_fd, "report": report,
             "record": record, "resolved": resolved, "state": state, "folder_fd": folder_fd,
             "folder_path": folder_path, "entries": entries, "program": program, "archive_bytes": archive_bytes}
 
@@ -1873,6 +1991,9 @@ def _flow(sel, item_id, name, archive, removing_place, ai_place, note, fds, repo
             raise _refuse("archive_busy", "another `archive` or `remove` run holds this repository's archive "
                           "directory", "wait for it to finish, then run it again") from None
         again = _select_removal(repo_root, item_id, archive_root, now, run, resolve, zstd, fds)
+        if again["us"].lower() != sel["us"].lower():
+            # Judged as ours in both, so a name that changed is one that is not the preview's.
+            _check_owner(("foreign", again["us"]), item_id, sel["us"], sel["report"]["repository"])
         held = os.fstat(adir_fd)
         now_adir = os.fstat(again["adir_fd"])
         changed = None
@@ -1996,9 +2117,32 @@ def _seen_by_report(entry: dict, info: os.stat_result | None) -> bool:
     return _iso(modified) == entry["modified"]
 
 
+def _check_owners(root: Path, adir_fd: int, entries: list[dict], before: dict, run, resolve) -> None:
+    """Under the lock: every archive still belongs to the repository of the preview, and to
+    the one that `origin` and the pull requests name now."""
+    index = _usable_index(adir_fd)
+    origin = _origin(root)
+    items = _load_state(root)["work_items"]
+    for entry in entries:
+        item_id = entry["work_item_id"]
+        us = before[item_id]
+        _check_owner(_owner(index, item_id, us), item_id, us, origin)
+        now = origin
+        if entry["item"] == "finished":
+            item = items.get(item_id)
+            commit = _anchor(item) if isinstance(item, dict) else None
+            facts = _query(root, commit, run, resolve) if commit is not None else "no_anchor"
+            if isinstance(facts, str):
+                _check_owner(("unproven", f"its pull request could not be read again ({facts})"), item_id, us, origin)
+            pr = facts.get("pr") if isinstance(facts.get("pr"), dict) else {}
+            now = _repository_of(pr.get("url"))
+        _check_owner(_owner(index, item_id, now), item_id, now, origin)
+
+
 def _prune_select(repo_root, ids: list[str], archive_root, ttl_days: int, now, run, resolve, fds: list[int]):
     """D-Selection 1 to 9 for `prune`; nothing is written. Returns
-    `(report, resolved, adir_fd, entries, seen)`."""
+    `(root, report, resolved, adir_fd, entries, seen, owners)`; `owners` has the
+    `<owner>/<name>` that each archive has to belong to."""
     for item_id in ids:                                                                # 1
         _check_id(item_id, "prune", _PRUNE_IDS_NEXT)
     supported = {fn.__name__ for fn in os.supports_dir_fd}
@@ -2021,13 +2165,20 @@ def _prune_select(repo_root, ids: list[str], archive_root, ttl_days: int, now, r
                           f"{os.path.join(resolved, _REMOVING, item_id)}",
                           f"finish it first with `remove {item_id} --apply`; the archive may be the only copy of "
                           "the leftover's missing entries")
+    pulls = {r["work_item_id"]: _repository_of(r["pull_request"]["url"]) for r in report["finished"]}
+    owners = {item_id: pulls.get(item_id, report["repository"]) for item_id in ids}
+    index = _usable_index(adir_fd) if adir_fd is not None else {}
+    for item_id in ids:
+        if listed[item_id]["item"] not in ("open", "recent"):
+            us = owners[item_id]
+            _check_owner(_owner(index, item_id, us), item_id, us, report["repository"])
     for item_id in ids:                                                                # 7
         entry = listed[item_id]
         if not entry["prunable"]:
             raise _refuse("not_prunable", f"{entry['name']} is {entry['age_days']} days old, not above the time to "
                           f"live of {ttl_days} days", "it becomes prunable when it is older than the time to live")
     for item_id in ids:                                                                # 8
-        if listed[item_id]["item"] in ("open", "recent"):
+        if listed[item_id]["item"] not in ("finished", "other"):
             raise _refuse("item_not_finished", f"{item_id} is {listed[item_id]['item']}: its archive may be the "
                           "only copy of its review folder",
                           "wait until the report classes the item `finished`")
@@ -2042,7 +2193,7 @@ def _prune_select(repo_root, ids: list[str], archive_root, ttl_days: int, now, r
             raise _refuse("archive_changed", f"{entry['name']} is not the file the report saw",
                           f"{_PRUNE_AGAIN}; nothing was removed")
         seen[item_id] = (info.st_size, info.st_mtime_ns)
-    return report, resolved, adir_fd, [listed[i] for i in ids], seen
+    return root, report, resolved, adir_fd, [listed[i] for i in ids], seen, owners
 
 
 def _unchanged(entry: dict, adir_fd: int, seen: tuple) -> bool:
@@ -2108,15 +2259,15 @@ def prune_archives(repo_root, ids, *, apply: bool = False, archive_root=DEFAULT_
     """Removes the named archives `<id>.tar.zst` that the report lists as past
     the time to live: one `unlink` each through the archive directory's
     descriptor, checked just before and made durable. Dry run unless `apply`.
-    Never opens the index, an archive's contents, a review folder or the
-    repository for writing."""
+    Only reads the index, and never opens an archive's contents, a review folder or
+    the repository for writing."""
     ids = sorted(set(ids))
     if not ids:
         raise RetentionError("usage", "at least one work item id is required", "pass one or more ids")
     fds: list[int] = []
     try:
-        report, resolved, adir_fd, entries, seen = _prune_select(repo_root, ids, archive_root, ttl_days, now, run,
-                                                                 resolve, fds)
+        root, report, resolved, adir_fd, entries, seen, owners = _prune_select(
+            repo_root, ids, archive_root, ttl_days, now, run, resolve, fds)
         removed: list[str] = []
         if apply:
             try:                                                                       # 10
@@ -2136,6 +2287,7 @@ def prune_archives(repo_root, ids, *, apply: bool = False, archive_root=DEFAULT_
                     path, why = sorted(errors.items())[0]
                     raise _refuse("unreadable", f"{path} cannot be read ({why})",
                                   "repair it; the engine does not prune from a partial view")
+                _check_owners(root, adir_fd, entries, owners, run, resolve)
                 for entry in entries:                                                  # 12
                     _check_unchanged(entry, adir_fd, seen[entry["work_item_id"]], [], ids, resolved)
                 removed = _prune_delete(entries, seen, adir_fd, resolved, ids)         # 13
@@ -2174,13 +2326,14 @@ def render_text(report: dict) -> str:
              f"Archive directory: {report['archive_dir']}",
              f"Time to live: {report['ttl_days']} days; the {report['keep_recent']} most recent merged items are kept",
              "", f"Finished ({len(report['finished'])}):"]
+    elsewhere = {a["work_item_id"]: a["item"] for a in report["archives"] if a["item"] in ("foreign", "unproven")}
     for record in report["finished"]:
         folder, archive = record["review_folder"], record["archive"]
         if archive["present"]:
             state = f"archive {_size(archive['bytes'])}, {archive['age_days']} days old" \
                     + (", prunable" if archive["prunable"] else "")
         elif not archive.get("readable", True):
-            state = "archive unreadable"
+            state = f"archive {elsewhere.get(record['work_item_id'], 'unreadable')}"
         else:
             state = "no archive"
         complete = folder.get("complete", True)
@@ -2213,6 +2366,9 @@ def render_text(report: dict) -> str:
     lines += ["", f"Archives ({len(report['archives'])}), prunable ({len(prunable)}):"]
     lines += [f"  {a['name']}: {_size(a['bytes'])}, {a['age_days']} days old, {a['item']}" for a in prunable] \
         or ["  none prunable"]
+    if report.get("index_problem"):
+        lines += ["", "The index cannot be used, so no archive of a work item is prunable: "
+                      f"{report['index_problem']}"]
     if not report["complete"]:
         lines += ["", f"INCOMPLETE: {len(report['read_errors'])} path(s) could not be read; the sizes, archives and "
                       "absences above are not reliable for them:"]

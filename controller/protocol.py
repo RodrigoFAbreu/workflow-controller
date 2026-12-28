@@ -151,9 +151,9 @@ def read_managed(root: Path) -> Any:
     return managed if isinstance(managed, dict) else None
 
 
-def _check_executable_record(managed: Any, key: str, digest: str) -> None:
-    """Hold the native executable's observed ``digest`` to the installation
-    record's ``sha256`` for it (the Python files are not compared)."""
+def _check_record(managed: Any, key: str, digest: str) -> None:
+    """Hold the observed ``digest`` of a script that is about to run to the
+    installation record's ``sha256`` for it."""
     entry = managed.get(key) if isinstance(managed, dict) else None
     recorded = entry.get("sha256") if isinstance(entry, dict) else None
     if not isinstance(recorded, str) or not _SHA256_RE.fullmatch(recorded):
@@ -161,7 +161,9 @@ def _check_executable_record(managed: Any, key: str, digest: str) -> None:
                       reason="protocol_executable_record_invalid", path=key)
     if recorded != digest:
         raise _failed(f"the Workflow script {key} differs from the installation record "
-                      f"(record {recorded}, file {digest}); nothing was run",
+                      f"(record {recorded}, file {digest}); nothing was run. If the file is the release's own, the "
+                      f"record is wrong: `workflow-manager --release-version VERSION update TARGET` with the installed "
+                      f"release writes it again, and refuses when a file was edited",
                       reason="protocol_script_modified", path=key,
                       recorded_sha256=recorded, observed_sha256=digest)
 
@@ -171,7 +173,7 @@ def script_set(root: Path, managed: Any, *, verify_record: bool = True) -> Scrip
     digest them. Refuses naming the path when a listed file is missing or is
     not a regular file (a symlink, a directory); examines nothing else.
     With ``verify_record`` (the default, for the consumers that run the
-    bytes) the native executable's digest must equal the record's; the
+    bytes) every digest must equal the record's; the
     read-only readers of the map pass ``False`` and get the observed
     digest."""
     sources: dict[str, bytes] = {}
@@ -192,11 +194,20 @@ def script_set(root: Path, managed: Any, *, verify_record: bool = True) -> Scrip
         finally:
             os.close(fd)
         digest = hashlib.sha256(data).hexdigest()
-        if verify_record and key == NATIVE_EXECUTABLE_KEY:
-            _check_executable_record(managed, key, digest)
         sources[key] = data
         digests[key] = digest
-    return ScriptSet(sources, digests)
+    scripts = ScriptSet(sources, digests)
+    if verify_record:
+        require_recorded(managed, scripts)
+    return scripts
+
+
+def require_recorded(managed: Any, scripts: ScriptSet) -> None:
+    """Refuse a script set whose bytes are not the ones that the
+    installation record names. A caller that is bound to earlier digests
+    compares those first: a release that changed has its own answer."""
+    for key, digest in scripts.digests.items():
+        _check_record(managed, key, digest)
 
 
 def managed_digests(root: Path) -> dict[str, str] | None:
@@ -209,6 +220,13 @@ def managed_digests(root: Path) -> dict[str, str] | None:
         return dict(script_set(root, read_managed(root), verify_record=False).digests)
     except WorkflowProtocolFailedError:
         return None
+
+
+def changed_scripts(root: Path, digests: Mapping[str, str]) -> list[str]:
+    """The managed scripts of ``root`` that are not the ones of ``digests``, read without running any; empty when
+    they cannot be read."""
+    now = managed_digests(root)
+    return [] if now is None else sorted(key for key in {*digests, *now} if digests.get(key) != now.get(key))
 
 
 def _modified(key: str, problem: str) -> WorkflowProtocolFailedError:
@@ -417,9 +435,10 @@ def run(root: Path, operation: str, args: list[str] | tuple[str, ...] = (), *,
     if not protocol_script_listed(managed):
         raise _failed(f"{root}'s installation record does not list {SCRIPT_KEY}: the Workflow does not "
                       f"ship the orchestration protocol", reason="no_protocol", operation=operation)
-    scripts = script_set(root, managed)
+    scripts = script_set(root, managed, verify_record=False)
     if expected_digests is not None:
         _require_digests(root, operation, dict(expected_digests), scripts.digests)
+    require_recorded(managed, scripts)
     argv_args = ["--protocol-major", str(PROTOCOL_MAJOR), "--repo-root", str(root), operation, *args]
     context = {
         "release": None, "query": f"protocol {operation}", "work_item_id": "", "operation": operation,
@@ -437,13 +456,29 @@ def run(root: Path, operation: str, args: list[str] | tuple[str, ...] = (), *,
     return _envelope(operation, completed, context, scripts)
 
 
-def _require_digests(root: Path, operation: str, expected: dict[str, str], actual: Mapping[str, str]) -> None:
+def require_digests(root: Path, expected: Mapping[str, str]) -> None:
+    """Refuse when a managed script of ``root`` is not the one of ``expected`` now, or is not there. No script
+    runs."""
+    then = "the step does not go on"
+    managed = read_managed(root)
+    try:
+        scripts = script_set(root, managed, verify_record=False)
+    except WorkflowProtocolFailedError as exc:
+        raise _digests_changed(root, "next-action", [exc.evidence["path"]], then) from exc
+    _require_digests(root, "next-action", dict(expected), scripts.digests, then)
+
+
+def _require_digests(root: Path, operation: str, expected: dict[str, str], actual: Mapping[str, str],
+                     then: str | None = None) -> None:
     changed = sorted(key for key in {*expected, *actual} if expected.get(key) != actual.get(key))
     if changed:
-        raise WorkflowReleaseChangedError(
-            f"{root}'s managed Workflow scripts are not the ones this operation is bound to ({', '.join(changed)}); "
-            f"protocol {operation} was not run",
-            evidence={"reason": "protocol_script_changed", "operation": operation, "changed_scripts": changed})
+        raise _digests_changed(root, operation, changed, then or f"protocol {operation} was not run")
+
+
+def _digests_changed(root: Path, operation: str, changed: list[str], then: str) -> WorkflowReleaseChangedError:
+    return WorkflowReleaseChangedError(
+        f"{root}'s managed Workflow scripts are not the ones this operation is bound to ({', '.join(changed)}); {then}",
+        evidence={"reason": "protocol_script_changed", "operation": operation, "changed_scripts": changed})
 
 
 def _envelope(operation: str, completed, context: dict, scripts: ScriptSet) -> Envelope:

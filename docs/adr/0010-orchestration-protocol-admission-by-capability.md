@@ -70,11 +70,10 @@ what already stands, and records what it ran:
   native executable, no near name qualifies), run under the ADR 0006 Git
   isolation, now shared by both modes (`workflow_contract.run_in_private_copy`).
   A managed symlink or missing file is refused by name; a script that is not
-  Workflow's own is neither copied nor digested. The executable is read once
+  Workflow's own is neither copied nor digested. Every script is read once
   and its SHA-256 is held to the installation record's `sha256` for it (a
   difference is `protocol_script_modified`, a missing or malformed record entry
-  `protocol_executable_record_invalid`); the Python files are not compared with
-  the record. The copy gets mode `0700` and the launcher finds it through
+  `protocol_executable_record_invalid`). The executable's copy gets mode `0700` and the launcher finds it through
   `WORKFLOW_PRIVATE_EXECUTABLE`, the copy's absolute path, set only after the
   copy and the chmod succeeded, only by the protocol runner and only for a
   release that carries the executable; every runner entry point removes an

@@ -12,6 +12,7 @@ import os
 import shutil
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -1204,7 +1205,7 @@ class FakeLaunchTest(unittest.TestCase):
                 self.assertEqual(sorted(record["env"]), sorted(review.ENV_ALLOWLIST))
                 self.assertNotIn("evil", json.dumps(record["env"]))
                 self.assertEqual(record["codex_home"], str(self.runtime / "reviews" / self.jid("job1") / "codex-home"))
-                self.assertEqual(record["env"][review.OWNERSHIP_VAR], self.jid("job1"))
+                self.assertRegex(record["env"][review.OWNERSHIP_VAR], f"^{self.jid('job1')}:run-[0-9a-f]{{16}}$")
         execution = self.records("exec")[0]
         self.assertEqual(execution["approval_policy"], "never")
         self.assertIs(execution["network_access"], False)
@@ -1858,6 +1859,26 @@ class RunnerTest(unittest.TestCase):
             review.run_bounded([sys.executable, "-c", "import time; time.sleep(30)"], cwd=Path("/"),
                                env={"PATH": review.SYSTEM_PATH}, timeout=30, on_spawn=interrupt)
         self.assertTrue(process_fixtures.wait_until(lambda: not FakeLaunchTest.group_alive(pgids[0])))
+
+    def test_a_run_of_another_job_with_the_same_id_goes_on(self) -> None:
+        """Two state folders can hold a job of the same id; its mark in the environment is then the same too."""
+        env = {"PATH": "/usr/bin:/bin", review.OWNERSHIP_VAR: f"outer:job1-{os.getpid()}"}
+        started, other = threading.Event(), []
+
+        def run_other() -> None:
+            other.append(review.run_bounded(
+                [sys.executable, "-c", "import time; time.sleep(3); print('done')"], cwd=Path("/"), env=env, timeout=30,
+                on_spawn=lambda pid, pgid: started.set()))
+
+        thread = threading.Thread(target=run_other)
+        thread.start()
+        self.addCleanup(thread.join)
+        self.assertTrue(started.wait(10))
+        result = review.run_bounded([sys.executable, "-c", "import os; print(os.environ['" + review.OWNERSHIP_VAR + "'])"],
+                                    cwd=Path("/"), env=env, timeout=30)
+        self.assertEqual(result.stdout.decode().strip().split(":")[:2], ["outer", f"job1-{os.getpid()}"])  # `resume` finds it by the id
+        thread.join()
+        self.assertEqual((other[0].exit_code, other[0].stdout), (0, b"done\n"))
 
     def test_a_detached_descendant_is_killed_and_the_deadline_holds_with_an_inherited_pipe(self):
         code = ("import os, subprocess, sys, time\n"

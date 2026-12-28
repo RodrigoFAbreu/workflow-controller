@@ -2004,6 +2004,11 @@ def _verification_contract(root: Path, recorded: Any) -> BoundContract:
         ) from exc
 
 
+def _no_currency(exc: ControllerError) -> str:
+    """Why the check before a start gave no currency. A release that changed is an answer of that check."""
+    return exc.message if isinstance(exc, WorkflowReleaseChangedError) else "the currency check could not run"
+
+
 def _protocol_identity_change(managed_repo: Any) -> tuple[str, str, dict] | None:
     """The per-step re-check of a protocol target's identity (orchestration-
     protocol-v1 B.3, M1): the release ``describe`` reports and the managed-
@@ -2021,10 +2026,16 @@ def _protocol_identity_change(managed_repo: Any) -> tuple[str, str, dict] | None
     try:
         now = protocol.identity(managed_repo.root)
     except (WorkflowProtocolFailedError, WorkflowProtocolUnsupportedError) as exc:
-        return (f"{managed_repo.root}'s Workflow protocol script no longer answers ({exc.message}); this step was "
-                f"admitted under Workflow {admitted_release}",
+        changed = protocol.changed_scripts(managed_repo.root, admitted_digests)
+        what = (f"{managed_repo.root}'s Workflow identity changed since this step was admitted under Workflow "
+                f"{admitted_release}; {protocol.managed_word(changed)} changed: {', '.join(changed)} ({exc.message})"
+                if changed else
+                f"{managed_repo.root}'s Workflow protocol script no longer answers ({exc.message}); this step was "
+                f"admitted under Workflow {admitted_release}")
+        return (what,
                 "restore the Workflow's scripts (the Workflow Manager's update or repair), then re-run",
-                {"protocol_error": {"code": exc.code, "message": exc.message, "evidence": exc.evidence}})
+                {"protocol_error": {"code": exc.code, "message": exc.message, "evidence": exc.evidence},
+                 "changed_scripts": changed})
     changed = sorted(key for key in {*admitted_digests, *now.digests}
                      if admitted_digests.get(key) != now.digests.get(key))
     if now.release == admitted_release and not changed:
@@ -2955,11 +2966,15 @@ def _protocol_release_change(root: Path, record: Mapping) -> dict | None:
     try:
         now = protocol.identity(root)
     except (WorkflowProtocolFailedError, WorkflowProtocolUnsupportedError) as exc:
+        changed = protocol.changed_scripts(root, recorded_digests)
         return {"code": WorkflowReleaseChangedError.code, "message": (
+            f"{root}'s Workflow identity changed since the job was decided under Workflow {recorded_release}; "
+            f"{protocol.managed_word(changed)} changed: {', '.join(changed)} ({exc.message})" if changed else
             f"{root}'s Workflow protocol script no longer answers ({exc.message}); the job was decided under "
             f"Workflow {recorded_release}"),
             "evidence": {"recorded": recorded_release, "protocol_error": {
-                "code": exc.code, "message": exc.message, "evidence": exc.evidence}}}
+                "code": exc.code, "message": exc.message, "evidence": exc.evidence},
+                "changed_scripts": changed}}
     changed = sorted(key for key in {*recorded_digests, *now.digests}
                      if recorded_digests.get(key) != now.digests.get(key))
     if now.release == recorded_release and not changed and installed == record.get("target_workflow_version"):
@@ -3226,47 +3241,218 @@ def _is_codex_review_record(record: Mapping) -> bool:
             and isinstance(record.get("codex_review"), Mapping))
 
 
-def _end_review_group(record: Mapping, root: Path) -> None:
-    """Kill the review's (or a Codex worker's) process group, or verify it dead (D9). The
-    group is found by the recorded process identity **and** by the ownership
-    tag in its environment, so a Controller killed between the spawn and the
-    `worker_process` flush still has its group found. A process that cannot
-    be judged is refused as any other worker the Controller cannot judge --
-    never guessed gone."""
+@dataclasses.dataclass(frozen=True)
+class _JobProcesses:
+    """What runs of a job by its record (:func:`_job_processes`). ``assessment`` is the recorded worker's (``None``:
+    no worker is recorded), ``entries`` are the job's other processes, ``anchor`` is
+    :func:`worker.recorded_anchor_state`, and ``undecided`` says why something cannot be judged (``None``: all can)."""
+
+    assessment: worker.LivenessAssessment | None
+    entries: list[dict]
+    anchor: str
+    undecided: str | None
+
+    @property
+    def leader_counts(self) -> bool:
+        """The recorded leader is there, or it is a zombie and its group runs."""
+        return self.assessment is not None and self.assessment.verdict == worker.ACTIVE
+
+    @property
+    def leader_runs(self) -> bool:
+        """The recorded leader runs. A zombie does not."""
+        return self.leader_counts and self.assessment.process is not None \
+            and self.assessment.process.basis == "leader_running"
+
+    @property
+    def run(self) -> bool:
+        return self.leader_counts or bool(self.entries)
+
+    def liveness(self) -> dict | None:
+        return None if self.assessment is None else self.assessment.to_dict()
+
+
+def _job_processes(record: Mapping) -> _JobProcesses:
+    """The one rule for what is a job's, asked by `resume`, `--abandon` and its flag for every kind of record:
+
+    1. A process is the job's when it is the recorded leader or anchor (number, start time and boot; a zombie leader
+       counts), carries the job's mark, or is named in ``owned_processes`` with its start time, in this boot.
+    2. A group's members are the job's while its leader is matched so. In another boot, or when another process has the
+       leader's number, the group is over, and its number says nothing. When the leader has only ended, a running
+       member that is not the job's by 1 cannot be decided.
+    3. What cannot be decided (such a member, no start time, a foreign or unreadable ``/proc``, a damaged block) is
+       never ended and never waited for: the refusal names the flag."""
+    entries, verifiable = _scan_record_owned(record)
+    assessment = recorded_worker(record, entries)
+    anchor = worker.recorded_anchor_state(record)
+    undecided = None
+    if assessment is not None and assessment.verdict == worker.UNVERIFIABLE:
+        undecided = "its recorded worker cannot be verified"
+    elif not verifiable:
+        undecided = "its processes cannot be verified"
+    elif anchor == worker.POSSIBLY_LIVE:
+        undecided = "its recorded stdin anchor cannot be verified"
+    return _JobProcesses(assessment, entries, anchor, undecided)
+
+
+def recorded_worker(record: Mapping, entries: list[dict] | None = None) -> worker.LivenessAssessment | None:
+    """The liveness of ``record``'s worker, without the members of its group that are surely the job's (``entries``:
+    :func:`_scan_record_owned`'s). ``None``: no worker is recorded."""
+    process = record.get("worker_process")
+    if process is None:
+        return None
+    process = process if isinstance(process, Mapping) else {}
+    regeneration = record.get("regeneration")
+    tags = [holder.get("ownership_tag") for holder in (record, regeneration) if isinstance(holder, Mapping)]
+    tags = [tag for tag in tags if isinstance(tag, str) and tag]
+    assessment = worker.assess_worker_liveness(process)
+    if assessment.process is None or assessment.process.basis != "leader_gone":
+        return assessment
+    entries = _scan_record_owned(record)[0] if entries is None else entries
+    rest = worker.rest_of_group(assessment, owned=(entry["pid"] for entry in entries), tags=tags)
+    if rest.verdict == worker.INACTIVE:
+        return rest
+    # A member may have ended or started between the two looks.
+    assessment, entries = worker.assess_worker_liveness(process), _scan_record_owned(record)[0]
+    return worker.rest_of_group(assessment, owned=(entry["pid"] for entry in entries), tags=tags)
+
+
+def _undecided_guidance(record: Mapping, found: _JobProcesses, root: Path) -> str:
+    """What a person can do about ``found.undecided``. No process is named to end."""
     job_id = record.get("job_id")
-    worker_process = record.get("worker_process") if isinstance(record.get("worker_process"), Mapping) else None
-    if worker_process is not None:
-        assessment = worker.assess_worker_liveness(worker_process)
-        if assessment.verdict == worker.UNVERIFIABLE:
-            raise LifecycleWorkerUnverifiableError(
-                f"job {job_id}'s {_group_label(record)} process cannot be judged from here: "
-                f"{_unverifiable_guidance(job_id, assessment, root)}",
-                evidence={"job_id": job_id, "worker_liveness": assessment.to_dict()})
-        pgid = worker_process.get("pgid")
-        if assessment.verdict == worker.ACTIVE and runtime.signalable_group(pgid):
-            worker._kill_drained_group(pgid)
+    if found.assessment is not None and found.assessment.verdict == worker.UNVERIFIABLE:
+        guidance = _unverifiable_guidance(job_id, found.assessment, root)
+        return guidance if found.anchor == worker.NOT_LIVE else f"{guidance} {_anchor_end()}"
+    if found.anchor == worker.POSSIBLY_LIVE:
+        anchor = record.get("worker_anchor")
+        pid = anchor.get("pid") if isinstance(anchor, Mapping) else None
+        return (f"Job {job_id}'s recorded stdin anchor (pid {pid!r}) cannot be verified from here: a process with "
+                f"that number may be another program's, so it gets no signal. {_anchor_end()} "
+                f"{_after_the_anchor(job_id, root)}.")
+    return (f"Job {job_id}'s processes cannot be verified from here: /proc could not be listed or belongs to another "
+            f"pid namespace, a same-uid process's stat could not be read, or a process has the number of a recorded "
+            f"one that has no start time, so none is assumed gone. If they are gone, state so with "
+            f"`{_abandon_command(job_id, root, acknowledge=True)}`.")
+
+
+def _anchor_end() -> str:
+    """What becomes of a stdin anchor that gets no signal."""
+    return (f"The stdin anchor ends itself within {int(anchor_orphan_seconds())} s of the last process that carries the "
+            f"job's mark, and holds the lifecycle lock until then. The open record keeps `step` away until it is "
+            f"closed.")
+
+
+def _after_the_anchor(job_id: Any, root: Path) -> str:
+    """The way on after that. The number of an anchor that cannot be judged can stay in use."""
+    then = _resume_command(root) if root.is_dir() else _abandon_command(job_id, root)
+    return (f"After that run `{then}`; if the number is still in use then, close the record with "
+            f"`{_abandon_command(job_id, root, acknowledge=True)}`, which signals nothing that is not surely the job's")
+
+
+#: What a person can do about a process that no signal of the Controller ends.
+_BY_HAND = ("End them by hand with the account that may, wait until they have ended, or restart the computer; then "
+            "run")
+
+
+def _end_by_hand(assessment: worker.LivenessAssessment) -> str:
+    """The command that ends a worker whose recorded leader is matched: its group, or its number alone when it is not
+    in its own group. For a zombie the running members are named then."""
+    group, process = worker.recorded_group(assessment.recorded, assessment), assessment.process
+    if group is not None:
+        return f"kill -TERM -- -{group}"
+    if process is not None and process.basis == "member_scan":
+        return f"kill {' '.join(str(pid) for pid in process.members)}"
+    return f"kill {assessment.recorded.get('pid')}"
+
+
+def _ending_command(job_id: Any, root: Path) -> str:
+    """The command that ends the processes of a review, a tester or a Codex job. `resume` refuses a record whose root
+    is gone."""
+    return _resume_command(root) if root.is_dir() else _abandon_command(job_id, root)
+
+
+def _refuse_running_group(record: Mapping, found: _JobProcesses, root: Path) -> None:
+    """No flag closes a record while a process that is surely the job's runs. ``resume`` ends those."""
+    if not found.run:
+        return
+    job_id = record.get("job_id")
+    if found.leader_counts:
+        recorded = found.assessment.recorded
+        listed = f"pid {recorded.get('pid')}, process group {recorded.get('pid')}"
+        by_hand = _end_by_hand(found.assessment)
+        evidence: dict = {"worker_liveness": found.liveness()}
+    else:
+        listed = f"pids {', '.join(str(entry['pid']) for entry in found.entries)}"
+        by_hand = f"kill {' '.join(str(entry['pid']) for entry in found.entries)}"
+        evidence = {"owned_processes": found.entries}
+    raise LifecycleWorkerActiveError(
+        f"`resume --abandon {job_id!r}` refused, and no flag overrides it: job {job_id}'s {_group_label(record)} "
+        f"processes run ({listed}). `{_ending_command(job_id, root)}` ends them; or end them yourself (`{by_hand}`) and run "
+        f"this again",
+        evidence={"job_id": job_id, **evidence})
+
+
+#: What a record says of the group when the operator closed it with ``--acknowledge-unverifiable-worker``.
+_ACKNOWLEDGED_END = ("its operator stated that its processes are gone or that what still runs is not the job's, no "
+                     "signal was sent")
+
+
+def _end_review_group(record: Mapping, root: Path, *, acknowledge: bool = False) -> dict | None:
+    """End what is the job's (D9; :func:`_job_processes`) for a review, a
+    tester and a Codex job, or verify it gone. The mark in the environment
+    finds the group of a Controller killed between the spawn and the
+    `worker_process` flush. What got a signal is the job's until it has
+    gone (:class:`worker.SignalledProcesses`). What cannot be decided gets
+    no signal and is refused after that, never waited for and never guessed
+    gone.
+
+    With ``acknowledge`` the operator says that what cannot be judged is not
+    the job's: nothing is signalled, and the liveness that was acknowledged
+    is returned for the record. It is still refused while something runs that
+    is surely the job's."""
+    job_id = record.get("job_id")
+    found = _job_processes(record)
+    if acknowledge:
+        _refuse_running_group(record, found, root)
+        liveness = found.liveness()
+        return None if liveness is None else {**liveness, "acknowledged": found.undecided is not None}
     deadline = time.monotonic() + _REVIEW_KILL_SETTLE_SECONDS
-    while True:
-        entries, verifiable = _scan_record_owned(record)
-        # A number is signalled only where it names the same process.
-        for entry in entries if worker._proc_numbers_own_namespace(worker._proc_root()) else ():
+    # A number is signalled only where it names the same process.
+    own_numbers = worker._proc_numbers_own_namespace(worker._proc_root())
+    signalled, exiting = worker.SignalledProcesses(), []
+    while found.run or exiting:
+        if found.leader_counts:
+            process = record["worker_process"]
+            group = worker.recorded_group(process, found.assessment)
+            if group is not None:
+                signalled.group = group
+            elif process["pid"] > 1 and worker.identity_alive(process["pid"], process["start_ticks"]):
+                with contextlib.suppress(ProcessLookupError, PermissionError):
+                    os.kill(process["pid"], signal.SIGKILL)
+        if signalled.group is not None:
+            with contextlib.suppress(PermissionError):
+                worker._kill_drained_group(signalled.group)
+        for entry in found.entries if own_numbers else ():
             with contextlib.suppress(ProcessLookupError, PermissionError):
                 os.kill(entry["pid"], signal.SIGKILL)
-        if not entries and verifiable:
-            return
+            signalled.entries.add((entry["pid"], entry["start_ticks"]))
         if time.monotonic() >= deadline:
-            break
+            pids = [entry["pid"] for entry in found.entries]
+            pids = ([found.assessment.recorded["pid"]] if found.leader_counts else []) + pids
+            pids = list(dict.fromkeys(pids + exiting))
+            raise LifecycleWorkerActiveError(
+                f"job {job_id}'s {_group_label(record)} process group could not be ended (pids "
+                f"{', '.join(str(pid) for pid in pids)}); nothing was reconciled. {_BY_HAND} "
+                f"`{_ending_command(job_id, root)}`",
+                evidence={"job_id": job_id, "owned_processes": found.entries})
         time.sleep(0.05)
-    if entries:
-        raise LifecycleWorkerActiveError(
-            f"job {job_id}'s {_group_label(record)} process group could not be ended (pids "
-            f"{', '.join(str(e['pid']) for e in entries)}); nothing was reconciled",
-            evidence={"job_id": job_id, "owned_processes": entries})
-    raise LifecycleWorkerUnverifiableError(
-        f"job {job_id}'s {_group_label(record)} processes cannot be verified from here: /proc could not "
-        f"be listed or belongs to another pid namespace, or a "
-        f"same-uid process's stat could not be read, so none is assumed gone",
-        evidence={"job_id": job_id})
+        exiting = signalled.running()  # before the look at the record: what has gone is not in that
+        found = _job_processes(record)
+    if found.undecided is not None:
+        raise LifecycleWorkerUnverifiableError(
+            f"job {job_id}'s {_group_label(record)} processes cannot be judged from here: "
+            f"{_undecided_guidance(record, found, root)}",
+            evidence={"job_id": job_id, "worker_liveness": found.liveness()})
+    return None
 
 
 def _settle_codex_credentials(record: Mapping, runtime_root: Path) -> None:
@@ -3409,7 +3595,7 @@ def _persist_named_clone(record: JobRecord, runtime_root: Path, *, seed: Mapping
                     details={"clone": named["reconciliation_evidence"]["clone"]})
 
 
-def _reconcile_review(record: JobRecord, *, runtime_root: Path, root: Path | None = None) -> JobRecord:
+def _reconcile_review(record: JobRecord, *, runtime_root: Path, acknowledge: bool = False) -> JobRecord:
     """The `resume` review-job branch (D9), run in phase 2 under the lifecycle
     lock the dead Controller no longer holds (the review's group never held it):
     end the group or verify it dead, copy the credentials back (D4), remove the
@@ -3418,10 +3604,12 @@ def _reconcile_review(record: JobRecord, *, runtime_root: Path, root: Path | Non
     The reservation is left to the usage sweep, which settles a launched
     review at the forecast and releases only one that never started (the
     `review` block's intent decides, :func:`_review_never_launched`). The next
-    step re-runs the review, which is idempotent."""
+    step re-runs the review, which is idempotent. ``acknowledge`` is
+    :func:`_end_review_group`'s."""
     job_id = record["job_id"]
     block = record.get("review") if isinstance(record.get("review"), Mapping) else {}
-    _end_review_group(record, Path(record.get("target_repo") or "."))
+    liveness = _end_review_group(record, Path(record.get("target_repo") or "."), acknowledge=acknowledge)
+    is_statement = acknowledge and (liveness is None or liveness["acknowledged"])
     layout = review.JobLayout(runtime_root, job_id)
     credentials = None
     digest = block.get("captured_digest")
@@ -3449,15 +3637,19 @@ def _reconcile_review(record: JobRecord, *, runtime_root: Path, root: Path | Non
         **record, "status": status, "transition_verified": False,
         "review": {**block, "outcome": "interrupted", "credentials": credentials, "verdicts": held["verdicts"]},
         "reconciliation_evidence": {"code": code, "abandoned_status": record.get("status"),
-                                    "message": "the Controller that ran this review ended before it finished; its "
-                                               f"{_review_display(record)} group was ended and the next step "
-                                               "re-runs the review"},
+                                    "message": "the Controller that ran this review ended before it finished; "
+                                               + (_ACKNOWLEDGED_END if is_statement else
+                                                  f"its {_review_display(record)} group was ended")
+                                               + " and the next step re-runs the review"},
         "reconciled_at": now, "updated_at": now,
     }
+    if liveness is not None:
+        reconciled["worker_liveness"] = liveness
     return _persist(runtime_root, job_id, reconciled, event="reconciled", details=_reconciled_details(reconciled))
 
 
-def _abandon_review(managed_repo: Any, *, runtime_root: Path, job_id: str, record: dict) -> JobRecord:
+def _abandon_review(managed_repo: Any, *, runtime_root: Path, job_id: str, record: dict,
+                    acknowledge: bool = False) -> JobRecord:
     """`resume --abandon` of a review record: the same branch as `resume`
     (D9), after the target and terminality checks every abandon makes."""
     if record.get("target_repo") != str(managed_repo.root):
@@ -3470,17 +3662,18 @@ def _abandon_review(managed_repo: Any, *, runtime_root: Path, job_id: str, recor
         raise JobAbandonRefusedError(
             f"`resume --abandon {job_id!r}` refused: job {job_id} is already terminal ({status}) -- "
             f"it is history, not a pending job", evidence={"job_id": job_id, "status": status})
-    return _reconcile_review(record, runtime_root=runtime_root)
+    return _reconcile_review(record, runtime_root=runtime_root, acknowledge=acknowledge)
 
 
-def _reconcile_functional(record: JobRecord, *, runtime_root: Path) -> JobRecord:
+def _reconcile_functional(record: JobRecord, *, runtime_root: Path, acknowledge: bool = False) -> JobRecord:
     """The `resume` branch of a tester job (the review's, D9, for the tester): end its process group or verify
     it dead, copy the credentials back, remove the sandbox, and write the record terminal -- `INTERRUPTED`, or
     `INCOMPLETE` when its deadline had passed -- without calling `reconcile`. Nothing the tester wrote is
-    recorded: the next step runs a fresh tester."""
+    recorded: the next step runs a fresh tester. ``acknowledge`` is :func:`_end_review_group`'s."""
     job_id = record["job_id"]
     block = record.get("functional") if isinstance(record.get("functional"), Mapping) else {}
-    _end_review_group(record, Path(record.get("target_repo") or "."))
+    liveness = _end_review_group(record, Path(record.get("target_repo") or "."), acknowledge=acknowledge)
+    is_statement = acknowledge and (liveness is None or liveness["acknowledged"])
     layout = review.JobLayout(runtime_root, job_id, area=functional_review.SANDBOX_AREA)
     credentials = None
     digest, operator_home = block.get("captured_digest"), block.get("operator_home")
@@ -3502,15 +3695,19 @@ def _reconcile_functional(record: JobRecord, *, runtime_root: Path) -> JobRecord
         **record, "status": STATUS_INCOMPLETE if timed_out else STATUS_INTERRUPTED, "transition_verified": False,
         "functional": {**block, "outcome": functional_review.OUTCOME_INTERRUPTED, "credentials": credentials},
         "reconciliation_evidence": {"code": FUNCTIONAL_INTERRUPTED_CODE, "abandoned_status": record.get("status"),
-                                    "message": "the Controller that ran this tester ended before it finished; its "
-                                               "process group was ended, its sandbox removed and the next step "
-                                               "runs a fresh tester"},
+                                    "message": "the Controller that ran this tester ended before it finished; "
+                                               + (_ACKNOWLEDGED_END if is_statement else
+                                                  "its process group was ended")
+                                               + ", its sandbox removed and the next step runs a fresh tester"},
         "reconciled_at": now, "updated_at": now,
     }
+    if liveness is not None:
+        reconciled["worker_liveness"] = liveness
     return _persist(runtime_root, job_id, reconciled, event="reconciled", details=_reconciled_details(reconciled))
 
 
-def _abandon_functional(managed_repo: Any, *, runtime_root: Path, job_id: str, record: dict) -> JobRecord:
+def _abandon_functional(managed_repo: Any, *, runtime_root: Path, job_id: str, record: dict,
+                        acknowledge: bool = False) -> JobRecord:
     """`resume --abandon` of a tester record: the `resume` branch, after the target and terminality checks."""
     if record.get("target_repo") != str(managed_repo.root):
         raise JobAbandonRefusedError(
@@ -3522,7 +3719,7 @@ def _abandon_functional(managed_repo: Any, *, runtime_root: Path, job_id: str, r
         raise JobAbandonRefusedError(
             f"`resume --abandon {job_id!r}` refused: job {job_id} is already terminal ({status}) -- "
             f"it is history, not a pending job", evidence={"job_id": job_id, "status": status})
-    return _reconcile_functional(record, runtime_root=runtime_root)
+    return _reconcile_functional(record, runtime_root=runtime_root, acknowledge=acknowledge)
 
 
 def _reconcile_completed(record: JobRecord, *, managed_repo: Any, runtime_root: Path) -> JobRecord:
@@ -3759,6 +3956,15 @@ def _resume_records(managed_repo: Any, *, identity: Any, runtime_root: Path) -> 
             ) from exc
         if not isinstance(record, dict) or record.get("target_repo") != target_repo_str:
             continue  # not "for this target repository" -- left untouched.
+        status = record.get("status")
+        if record.get("job_id") != path.stem and not (isinstance(status, str) and status in TERMINAL_STATUSES):
+            # Everything the job writes is found by its id: with another one it would go to another job's files.
+            clearing = _abandon_command(path.stem, root)
+            raise StaleJobRecordError(
+                f"job file {path} holds a record of job {record.get('job_id')!r}, not of {path.stem!r}: it was copied, "
+                f"renamed or damaged, and nothing was written -- `{clearing}` marks it FAILED",
+                evidence={"path": str(path), "job_id": path.stem, "recorded_job_id": record.get("job_id"),
+                          "clearing_command": clearing})
 
         validity = validate_record(record, managed_repo=managed_repo, identity=identity)
         if not validity.valid:
@@ -4205,28 +4411,34 @@ _OTHER_HOLDER_SENTENCE = (
 
 
 def _active_guidance(job_id: Any, assessment: worker.LivenessAssessment, root: Path, *,
-                     then: str | None = None) -> str:
+                     then: str | None = None, followed: bool = False) -> str:
     """What to do about an ``active`` recorded worker (round 1's O3 of the
     manual external plan review): the process group to end when the
-    recorded leader itself was matched; the discovered members, to verify
-    first, when only a member scan found the group running. ``then`` is the command to run
-    afterwards (``resume`` by default)."""
+    recorded leader itself was matched; the members too, when that leader is
+    a zombie. ``then`` is the command to run
+    afterwards (``resume`` by default). ``followed``: ``resume`` waits for
+    them itself, up to the drain bound."""
     then = then or _resume_command(root)
-    pid, pgid = assessment.recorded.get("pid"), assessment.recorded.get("pgid")
-    process = assessment.process
+    pid = pgid = assessment.recorded.get("pid")  # it leads its own group
+    process, by_hand = assessment.process, _end_by_hand(assessment)
     if process is not None and process.basis == "member_scan":
         members = ", ".join(str(member) for member in process.members)
+        waits = (f" `{_resume_command(root)}` itself waits for them, for at most the drain bound (the "
+                 f"`worker.drain_detach_seconds` setting, {worker.DRAIN_DETACH_SECONDS:g} s by default).") if followed else ""
         return (
-            f"Job {job_id}'s recorded worker leader (pid {pid}) is not running, but running "
-            f"process(es) {members} are in its recorded process group {pgid}. That group number may "
-            f"have been reused since the job started: verify those processes "
-            f"(`ps -o pid,pgid,lstart,args -g {pgid}`) before ending the group "
-            f"(`kill -TERM -- -{pgid}`), or wait for them; then run `{then}`."
+            f"Job {job_id}'s recorded worker leader (pid {pid}) has ended, but running process(es) {members} are in "
+            f"its process group {pgid}. Wait for them, or end that group (`{by_hand}`); then run `{then}`."
+            f"{waits}"
         )
     return (
         f"Job {job_id}'s recorded worker is running: pid {pid}, process group {pgid}. Wait for it, or "
-        f"end that group (`kill -TERM -- -{pgid}`); then run `{then}`."
+        f"end that group (`{by_hand}`); then run `{then}`."
     )
+
+
+def _is_followed(record: Mapping) -> bool:
+    """`resume` re-attaches to this record's worker (a Claude worker with ``worker_state``)."""
+    return "worker_state" in record and not _is_codex_owned_record(record)
 
 
 def _context_text(context: Mapping) -> str:
@@ -4237,18 +4449,27 @@ def _context_text(context: Mapping) -> str:
 
 def _unverifiable_guidance(job_id: Any, assessment: worker.LivenessAssessment, root: Path) -> str:
     """What to do about an ``unverifiable`` recorded worker. It names **no**
-    process group: nothing observable here ties the recorded one to a
+    process group to end: nothing observable here ties the recorded one to a
     running process."""
+    process, command = assessment.process, _abandon_command(job_id, root, acknowledge=True)
+    if process is not None and process.basis == "leader_gone":
+        # `resume` refuses a record whose root is gone.
+        then = _resume_command(root) if root.is_dir() else _abandon_command(job_id, root)
+        return (
+            f"Job {job_id}'s recorded worker cannot be verified from here: {assessment.reason}. They get no signal. "
+            f"Look at them (`ps -o pid,pgid,lstart,args -p {','.join(str(pid) for pid in process.members)}`). When "
+            f"they have ended, run `{then}`. If they are not the job's, state so with `{command}`."
+        )
     text = (
         f"Job {job_id}'s recorded worker cannot be verified from here: {assessment.reason}. "
         f"Recorded context: {_context_text(assessment.recorded)}; current context: "
         f"{_context_text(assessment.current)}. "
     )
-    if assessment.process is not None and assessment.process.answer == worker.POSSIBLY_LIVE:
+    if assessment.process is not None and assessment.process.basis == "killpg_possibly_live":
         text += "killpg cannot tell a running member of the recorded process group from a zombie. "
     return text + (
         "No process group is named, because the recorded one cannot be tied to anything running here. "
-        f"If that worker is gone, state so with `{_abandon_command(job_id, root, acknowledge=True)}`."
+        f"If that worker is gone, state so with `{command}`."
     )
 
 
@@ -4272,8 +4493,9 @@ def _launched_worker_records(runtime_root: Path, root: Path) -> list[dict]:
 def _recorded_worker_detail(runtime_root: Path, root: Path) -> tuple[str, list[dict]]:
     """The exit-45 lock-refusal's recorded-worker half: the recorded worker
     pid/pgid only for a ``LAUNCHED`` record whose liveness verdict is
-    ``active``; for any other verdict, why the recorded group is not named
-    (after a reboot its number may name an unrelated live group)."""
+    ``active``; for any other verdict, the processes that surely are the
+    job's, or why the recorded group is not named (after a reboot its
+    number may name an unrelated live group)."""
     parts: list[str] = []
     recorded: list[dict] = []
     records = _launched_worker_records(runtime_root, root)
@@ -4281,10 +4503,15 @@ def _recorded_worker_detail(runtime_root: Path, root: Path) -> tuple[str, list[d
         parts.append("No recorded worker process group is named: no LAUNCHED job record for this "
                      "target carries a worker process.")
     for record in records:
-        assessment = worker.assess_worker_liveness(record["worker_process"])
+        assessment = recorded_worker(record)
         recorded.append({"job_id": record.get("job_id"), "verdict": assessment.verdict})
         if assessment.verdict == worker.ACTIVE:
-            parts.append(_active_guidance(record.get("job_id"), assessment, root))
+            parts.append(_active_guidance(record.get("job_id"), assessment, root, followed=_is_followed(record)))
+        elif assessment.verdict == worker.UNVERIFIABLE:
+            parts.append(_unverifiable_guidance(record.get("job_id"), assessment, root))
+        elif entries := _scan_record_owned(record)[0]:
+            parts.append(_owned_guidance(record.get("job_id"), entries, root,
+                                         resume_ends=_is_codex_owned_record(record)))
         else:
             parts.append(
                 f"Job {record.get('job_id')}'s recorded worker process group is not named: its "
@@ -4305,15 +4532,21 @@ def _recorded_anchor_sentence(record: Mapping, assessment: worker.LivenessAssess
     re-attaches while its worker or owned work lives; otherwise it ends
     itself within the orphan lifetime of its last owned process."""
     anchor = record.get("worker_anchor")
-    if not isinstance(anchor, Mapping) or worker.identity_alive(anchor.get("pid"), anchor.get("start_ticks")) is False:
+    state, job_id = worker.recorded_anchor_state(record), record.get("job_id")
+    if state == worker.NOT_LIVE:
         return None
-    job_id = record.get("job_id")
+    if state == worker.POSSIBLY_LIVE:
+        pid = anchor.get("pid") if isinstance(anchor, Mapping) else None
+        return (f"Job {job_id}'s recorded stdin anchor (pid {pid!r}) cannot be verified from here and may hold the "
+                f"lock. {_anchor_end()} Then run this again.")
     head = f"Job {job_id}'s stdin anchor (pid {anchor.get('pid')}) holds the lock"
     supervisor, holders = supervisor_probe(runtime_root, record)
     if supervisor == SUPERVISOR_ATTACHED:
         return (f"{head}, and a Controller (pid {', '.join(str(pid) for pid in holders)}) is attached to "
                 f"the job, supervising it.")
     entries, _verifiable = _scan_record_owned(record) if "worker_state" in record else ([], True)
+    if assessment.verdict == worker.UNVERIFIABLE:
+        return f"{head}, and no Controller is attached. {_anchor_end()}"
     if assessment.verdict != worker.INACTIVE or entries:
         return (f"{head} for the job's owned lifetime, and no Controller is attached: "
                 f"`{_resume_command(root)}` re-attaches to it.")
@@ -4339,7 +4572,7 @@ def _waiting_run(runtime_root: Path, root: Path) -> tuple[str, dict] | None:
             record = json.loads(path.read_text())
         except (OSError, UnicodeDecodeError, ValueError, RecursionError):
             continue
-        if not (isinstance(record, dict) and isinstance(record.get("run_id"), str)
+        if not (isinstance(record, dict) and runtime.plain_name(record.get("run_id"))
                 and record.get("state") == RUN_STATE_RUNNING and record.get("target_repo") == str(root)):
             continue
         process = record.get("controller_process")
@@ -4394,19 +4627,24 @@ def _worker_liveness_hold(record: JobRecord, root: Path) -> JobRecord | None:
     worker_process = record.get("worker_process")
     if worker_process is None:
         return None
-    assessment = worker.assess_worker_liveness(worker_process if isinstance(worker_process, Mapping) else {})
+    assessment = recorded_worker(record)
     if assessment.verdict == worker.INACTIVE:
         return None
     job_id = record.get("job_id")
+    if assessment.verdict == worker.UNVERIFIABLE and "worker_state" in record:
+        entries, _verifiable = _scan_record_owned(record)
+        if entries:  # what carries the mark of the job is its own, whatever the block of its worker says
+            return _owned_hold(record, entries, root, ended=False)
     if assessment.verdict == worker.ACTIVE:
-        outcome, reason = RESUME_WORKER_ACTIVE, _active_guidance(job_id, assessment, root)
+        outcome = RESUME_WORKER_ACTIVE
+        reason = _active_guidance(job_id, assessment, root, followed=_is_followed(record))
     else:
         outcome, reason = RESUME_WORKER_UNVERIFIABLE, _unverifiable_guidance(job_id, assessment, root)
     return {**record, "resume_marked": {"outcome": outcome, "reason": reason, "liveness": assessment.to_dict()}}
 
 
 def _owned_guidance(job_id: Any, entries: list[dict], root: Path, *, then: str | None = None,
-                    resume_ends: bool = False) -> str:
+                    resume_ends: bool = False, ended: bool = True) -> str:
     """What to do about a job whose owned processes still run (plan E):
     each pid with its command line, and the two ways on (``then``, the
     command to run afterwards: ``resume`` by default). ``resume_ends`` is a Codex worker's record,
@@ -4420,8 +4658,9 @@ def _owned_guidance(job_id: Any, entries: list[dict], root: Path, *, then: str |
             f"`{_resume_command(root)}` ends them (it ends a Codex worker it finds); or end them yourself "
             f"(`kill {pids}`) and then run `{then or _resume_command(root)}`."
         )
+    head = f"Job {job_id}'s worker has ended, but" if ended else f"Job {job_id}'s worker cannot be verified, and"
     return (
-        f"Job {job_id}'s worker has ended, but {len(entries)} process(es) it owns are still running: "
+        f"{head} {len(entries)} process(es) it owns are still running: "
         f"{listed}. Wait for them, or end them (`kill {pids}`); then run `{then or _resume_command(root)}`."
     )
 
@@ -4449,6 +4688,12 @@ def _scan_record_owned(record: Mapping) -> tuple[list[dict], bool]:
     return entries, verifiable
 
 
+def _owned_hold(record: JobRecord, entries: list[dict], root: Path, *, ended: bool = True) -> JobRecord:
+    return {**record, "resume_marked": {"outcome": RESUME_OWNED_WORK_ACTIVE,
+                                        "reason": _owned_guidance(record.get("job_id"), entries, root, ended=ended),
+                                        "owned_processes": entries}}
+
+
 def _owned_work_hold(record: JobRecord, root: Path) -> JobRecord | None:
     """``resume``'s ownership hold (worker-lifecycle-ownership CP5, plan E;
     ``_worker_liveness_hold`` generalised): ``None`` when the record may be
@@ -4472,16 +4717,15 @@ def _owned_work_hold(record: JobRecord, root: Path) -> JobRecord | None:
     job_id = record.get("job_id")
     entries, verifiable = _scan_record_owned(record)
     if entries:
-        return {**record, "resume_marked": {"outcome": RESUME_OWNED_WORK_ACTIVE,
-                                            "reason": _owned_guidance(job_id, entries, root),
-                                            "owned_processes": entries}}
+        return _owned_hold(record, entries, root)
     if not verifiable:
         return {**record, "resume_marked": {
             "outcome": RESUME_WORKER_UNVERIFIABLE,
             "reason": (f"Job {job_id}'s owned processes cannot be verified from here: /proc could not be "
                        f"listed or belongs to another pid namespace, or a same-uid process's stat could not be read, "
                        f"so none is assumed gone. "
-                       f"Run `{_resume_command(root)}` again once /proc is readable."),
+                       f"Run `{_resume_command(root)}` again once /proc is readable. If they are gone, state so with "
+                       f"`{_abandon_command(job_id, root, acknowledge=True)}`."),
         }}
     return None
 
@@ -4560,7 +4804,13 @@ def _supervise_record(managed_repo: Any, *, identity: Any, runtime_root: Path, p
     - with no recorded worker (a Controller lost between spawn and the
       ``on_spawn`` flush): a live process carrying the job's tag is exit 45,
       naming it and the by-hand remedy; with none, phase 2 fails it closed;
-    - a recorded worker whose liveness is ``unverifiable``: phase 2 holds it;
+    - a recorded worker that has ended while processes that cannot be judged
+      run in its group: exit 45, and the anchor, which holds the lifecycle
+      lock, goes on;
+    - a recorded worker whose liveness is otherwise ``unverifiable``: phase 2
+      holds it;
+    - a stdin anchor that cannot be judged, or a live worker whose anchor
+      is missing or gone: exit 45, before anything is followed;
     - the worker alive, or gone with ``ending_offset`` recorded (a
       supervisor ended the session): re-attach, follow it to its end, drain,
       end the anchor, flush ``ENDED`` and ``COMPLETED`` with the stream's
@@ -4584,19 +4834,79 @@ def _supervise_record(managed_repo: Any, *, identity: Any, runtime_root: Path, p
         worker_process = record.get("worker_process")
         if not isinstance(worker_process, Mapping):
             _refuse_unrecorded_worker(record, root)
+            found = _job_processes(record)
+            if found.assessment is None and found.anchor == worker.POSSIBLY_LIVE:
+                _refuse_unusable_anchor(record, found, root, runtime_root, alive=False)
             return
         streams = record.get("worker_streams") if isinstance(record.get("worker_streams"), Mapping) else {}
         if not isinstance(streams.get("stdout_path"), str) or not isinstance(streams.get("stderr_path"), str):
             return
-        assessment = worker.assess_worker_liveness(worker_process)
-        if assessment.verdict == worker.UNVERIFIABLE:
+        found = _job_processes(record)
+        _refuse_unjudged_group(record, found, root)
+        if found.assessment.verdict == worker.UNVERIFIABLE:
             return
-        leader = worker.identity_alive(worker_process.get("pid"), worker_process.get("start_ticks"))
-        if leader is None:
+        alive = found.leader_runs
+        _refuse_unusable_anchor(record, found, root, runtime_root, alive=alive)
+        if found.undecided is not None and not found.run:
             return
-        alive = assessment.verdict == worker.ACTIVE and leader
         _reattach(runtime_root, root, record, streams, classify=alive or record.get("ending_offset") is not None,
                   drain_detach_seconds=drain_detach_seconds, alive=alive)
+
+
+def _refuse_unjudged_group(record: JobRecord, found: _JobProcesses, root: Path) -> None:
+    """Exit 45 before anything is waited for or signalled while processes that may be the job's run in the group of a
+    worker that has ended."""
+    assessment = found.assessment
+    process = assessment.process
+    if assessment.verdict != worker.UNVERIFIABLE or process is None or process.basis != "leader_gone":
+        return
+    job_id = record.get("job_id")
+    guidance = (_owned_guidance(job_id, found.entries, root, ended=False) if found.entries
+                else _undecided_guidance(record, found, root))
+    raise LifecycleWorkerUnverifiableError(
+        f"job {job_id} was not followed and nothing was reconciled. {guidance}",
+        evidence={"job_id": job_id, "worker_liveness": found.liveness(), "owned_processes": found.entries})
+
+
+def _refuse_unusable_anchor(record: JobRecord, found: _JobProcesses, root: Path, runtime_root: Path, *,
+                            alive: bool) -> None:
+    """Exit 45 before anything is followed when the job's stdin anchor cannot be judged, or when the worker is
+    ``alive`` and its anchor is missing or gone: without an anchor to signal, the worker's stdin stays open and its
+    session does not end. Nothing is signalled."""
+    if found.anchor == worker.LIVE or (found.anchor == worker.NOT_LIVE and not alive):
+        return
+    job_id, anchor = record.get("job_id"), record.get("worker_anchor")
+    shown = f"stdin anchor (pid {anchor.get('pid')!r})" if isinstance(anchor, Mapping) else "stdin anchor"
+    if found.anchor == worker.NOT_LIVE:
+        why = f"{shown} is not running or not recorded"
+    elif isinstance(anchor, Mapping) and not worker.start_recorded(anchor):
+        why = (f"{shown} was recorded without its start time: the process with that number may be another program's "
+               f"and gets no signal")
+    else:
+        why = f"{shown} cannot be judged from its record and gets no signal"
+    evidence = {"job_id": job_id, "worker_anchor": dict(anchor) if isinstance(anchor, Mapping) else anchor,
+                "worker_liveness": found.liveness()}
+    head = f"job {job_id}'s {why}, so the job was not followed and nothing was reconciled. "
+    if not alive:
+        raise LifecycleWorkerUnverifiableError(
+            f"{head}{_anchor_end()} {_after_the_anchor(job_id, root)}", evidence=evidence)
+    raise LifecycleWorkerUnverifiableError(
+        head + _let_it_finish(record, root, runtime_root, anchor=found.anchor), evidence=evidence)
+
+
+def _let_it_finish(record: Mapping, root: Path, runtime_root: Path, *, anchor: str) -> str:
+    """What to do about a worker that surely is the job's and that cannot be followed. The command that ends it is
+    named only while the recorded leader is matched at this moment."""
+    text = (f"Its worker may still be doing good work: watch its log with "
+            f"`{follow_command(runtime_root, root)}` and let its turn finish")
+    assessment = recorded_worker(record)
+    then = f"run `{_resume_command(root)}`"
+    if anchor == worker.POSSIBLY_LIVE:
+        then = f"wait up to {int(anchor_orphan_seconds())} s, in which the anchor ends itself, and {then}"
+    if assessment is None or assessment.verdict != worker.ACTIVE:
+        return f"{text}; then {then}"
+    return (f"{text}. It does not end by itself then, because its input stays open: when its turn has finished, or to "
+            f"stop it now, end it (`{_end_by_hand(assessment)}`); then {then}")
 
 
 def _refuse_unrecorded_worker(record: JobRecord, root: Path) -> None:
@@ -4744,7 +5054,9 @@ def _telemetry_block(record: Mapping, streams: Mapping, *, completed_at: str,
         drain = record.get("worker_group_drain")
         exited_at = drain.get("direct_child_exited_at") if isinstance(drain, Mapping) else None
         if reattached:
-            events_path = streams.get("events_path") or str(Path(streams["stdout_path"]).parent / "events.jsonl")
+            events_path = streams.get("events_path")
+            if not isinstance(events_path, str) or not events_path:
+                events_path = str(Path(streams["stdout_path"]).parent / "events.jsonl")
             spawned_at = telemetry.first_event_time(telemetry.read_events(events_path), "worker_spawned")
             exited_at = exited_at or telemetry.mtime_time(streams["stdout_path"])
         else:
@@ -4870,47 +5182,54 @@ def _abandon_supervision(managed_repo: Any, *, identity: Any, runtime_root: Path
         record = _supervision_candidate(path, managed_repo, identity, valid=False)
         if record is None:
             return
-        codex = _is_codex_owned_record(record)
-        worker_process = record.get("worker_process")
-        if worker_process is not None:
-            assessment = worker.assess_worker_liveness(worker_process if isinstance(worker_process, Mapping) else {})
-            if assessment.verdict == worker.ACTIVE:
-                # A Codex orphan is ended by `resume`, never followed (H4c2, D7).
-                way_on = (f"`{_resume_command(root)}` ends a Codex worker it finds." if codex
-                          else f"Follow it: `{follow_command(runtime_root, root)}`")
-                raise LifecycleWorkerActiveError(
-                    f"`resume --abandon {job_id!r}` refused, and no flag overrides it: "
-                    f"{_active_guidance(job_id, assessment, root)} {way_on}",
-                    evidence={"job_id": job_id, "worker_liveness": assessment.to_dict()},
-                )
-            if assessment.verdict == worker.UNVERIFIABLE and not acknowledge:
-                raise LifecycleWorkerUnverifiableError(
-                    f"`resume --abandon {job_id!r}` refused without --acknowledge-unverifiable-worker: "
-                    f"{_unverifiable_guidance(job_id, assessment, root)}",
-                    evidence={"job_id": job_id, "worker_liveness": assessment.to_dict()},
-                )
-        entries, verifiable = _scan_record_owned(record)
-        if entries:
-            raise LifecycleWorkerActiveError(
-                f"`resume --abandon {job_id!r}` refused, and no flag overrides it: "
-                f"{_owned_guidance(job_id, entries, root, then=_abandon_command(job_id, root), resume_ends=codex)}",
-                evidence={"job_id": job_id, "owned_processes": entries},
-            )
-        if not verifiable and not acknowledge:
-            raise LifecycleWorkerUnverifiableError(
-                f"`resume --abandon {job_id!r}` refused without --acknowledge-unverifiable-worker: job "
-                f"{job_id}'s owned processes cannot be verified from here (/proc could not be listed or belongs to "
-                f"another pid namespace, or a same-uid process's stat could not be read). If they are gone, state so with "
-                f"`{_abandon_command(job_id, root, acknowledge=True)}`.",
-                evidence={"job_id": job_id},
-            )
-        anchor = record.get("worker_anchor")
-        if isinstance(anchor, Mapping) and not worker.end_recorded_process(anchor):
+        found = _job_processes(record)
+        _refuse_abandon(record, found, root, runtime_root, acknowledge)
+        if found.anchor == worker.LIVE and not worker.end_recorded_process(record["worker_anchor"]):
+            anchor = record["worker_anchor"]
             raise LifecycleWorkerActiveError(
                 f"`resume --abandon {job_id!r}` could not end job {job_id}'s stdin anchor (pid "
-                f"{anchor.get('pid')}), which holds the lifecycle lock -- nothing was abandoned",
+                f"{anchor.get('pid')}), which holds the lifecycle lock -- nothing was abandoned. {_BY_HAND} this again",
                 evidence={"job_id": job_id, "worker_anchor": dict(anchor)},
             )
+
+
+def _refuse_abandon(record: Mapping, found: _JobProcesses, root: Path, runtime_root: Path, acknowledge: bool) -> None:
+    """``--abandon``'s refusals for a worker's record: while something of the job runs, which no flag overrides, and,
+    without ``acknowledge``, while something cannot be judged."""
+    job_id = record.get("job_id")
+    codex = _is_codex_owned_record(record)
+    refused = f"`resume --abandon {job_id!r}` refused, and no flag overrides it: "
+    if found.leader_counts:
+        if found.leader_runs and _is_followed(record) and root.is_dir() and found.anchor != worker.LIVE:
+            raise LifecycleWorkerActiveError(
+                f"{refused}job {job_id}'s worker (pid {found.assessment.recorded.get('pid')}) runs, and its stdin "
+                f"anchor cannot be used. {_let_it_finish(record, root, runtime_root, anchor=found.anchor)}",
+                evidence={"job_id": job_id, "worker_liveness": found.liveness()})
+        if not root.is_dir():
+            # `resume` refuses a record whose root is gone and ends nothing, so it is not named (H4c2, D7).
+            then, way_on = _abandon_command(job_id, root), ""
+        elif codex:
+            # A Codex orphan is ended by `resume`, never followed (H4c2, D7).
+            then, way_on = None, f" `{_resume_command(root)}` ends a Codex worker it finds."
+        else:
+            then, way_on = None, f" Follow it: `{follow_command(runtime_root, root)}`"
+        guidance = _active_guidance(job_id, found.assessment, root, then=then,
+                                    followed=then is None and _is_followed(record))
+        raise LifecycleWorkerActiveError(
+            f"{refused}{guidance}{way_on}",
+            evidence={"job_id": job_id, "worker_liveness": found.liveness()})
+    if found.entries:
+        ended = found.assessment is None or found.assessment.verdict != worker.UNVERIFIABLE
+        guidance = _owned_guidance(job_id, found.entries, root, then=_abandon_command(job_id, root),
+                                   resume_ends=codex and root.is_dir(), ended=ended)
+        raise LifecycleWorkerActiveError(
+            f"{refused}{guidance}",
+            evidence={"job_id": job_id, "owned_processes": found.entries})
+    if found.undecided is not None and not acknowledge:
+        raise LifecycleWorkerUnverifiableError(
+            f"`resume --abandon {job_id!r}` refused without --acknowledge-unverifiable-worker: "
+            f"{_undecided_guidance(record, found, root)}",
+            evidence={"job_id": job_id, "worker_liveness": found.liveness()})
 
 
 _JOB_ID_CONSTRAINT = (
@@ -4984,8 +5303,8 @@ def abandon(
       record (:class:`~controller.errors.JobAbandonRefusedError`, exit 20); a
       recorded worker that is ``active``
       (:class:`~controller.errors.LifecycleWorkerActiveError`, exit 45 --
-      no flag overrides it); or one that is ``unverifiable`` without
-      ``acknowledge_unverifiable_worker``
+      no flag overrides it), or another process that is the job's; or one
+      that cannot be judged, without ``acknowledge_unverifiable_worker``
       (:class:`~controller.errors.LifecycleWorkerUnverifiableError`, exit
       45).
 
@@ -5039,10 +5358,13 @@ def _abandon_locked(managed_repo: Any, *, identity: Any, runtime_root: Path, pat
                 evidence={"job_id": job_id, "record_generation": generation,
                           "running_generation": identity.generation},
             )
+        record = {**record, "job_id": job_id}  # the file names the job, also where the record says something else
         if is_review_record(record):
-            return _abandon_review(managed_repo, runtime_root=runtime_root, job_id=job_id, record=record)
+            return _abandon_review(managed_repo, runtime_root=runtime_root, job_id=job_id, record=record,
+                                   acknowledge=acknowledge)
         if is_functional_record(record):
-            return _abandon_functional(managed_repo, runtime_root=runtime_root, job_id=job_id, record=record)
+            return _abandon_functional(managed_repo, runtime_root=runtime_root, job_id=job_id, record=record,
+                                       acknowledge=acknowledge)
         if record.get("schema_version") == SCHEMA_VERSION:
             return _abandon_mark_failed(managed_repo, identity=identity, runtime_root=runtime_root,
                                         job_id=job_id, record=record, acknowledge=acknowledge)
@@ -5066,30 +5388,11 @@ def _abandon_mark_failed(managed_repo: Any, *, identity: Any, runtime_root: Path
             f"it is history, not a pending job",
             evidence={"job_id": job_id, "status": status},
         )
-    worker_liveness = None
-    worker_process = record.get("worker_process")
-    if worker_process is not None:
-        assessment = worker.assess_worker_liveness(
-            worker_process if isinstance(worker_process, Mapping) else {},
-        )
-        if assessment.verdict == worker.ACTIVE:
-            # `resume` refuses this record (its root is gone) and ends nothing, so a Codex record is
-            # never sent there: the by-hand end, then this command (H4c2, D7).
-            guidance = (_active_guidance(job_id, assessment, root, then=_abandon_command(job_id, root))
-                        if _is_codex_owned_record(record)
-                        else f"{_active_guidance(job_id, assessment, root)} Follow it: "
-                             f"`{follow_command(runtime_root, root)}`")
-            raise LifecycleWorkerActiveError(
-                f"`resume --abandon {job_id!r}` refused, and no flag overrides it: {guidance}",
-                evidence={"job_id": job_id, "worker_liveness": assessment.to_dict()},
-            )
-        if assessment.verdict == worker.UNVERIFIABLE and not acknowledge:
-            raise LifecycleWorkerUnverifiableError(
-                f"`resume --abandon {job_id!r}` refused without --acknowledge-unverifiable-worker: "
-                f"{_unverifiable_guidance(job_id, assessment, root)}",
-                evidence={"job_id": job_id, "worker_liveness": assessment.to_dict()},
-            )
-        worker_liveness = {**assessment.to_dict(), "acknowledged": assessment.verdict == worker.UNVERIFIABLE}
+    found = _job_processes(record)
+    _refuse_abandon(record, found, root, runtime_root, acknowledge)
+    worker_liveness = found.liveness()
+    if worker_liveness is not None:
+        worker_liveness["acknowledged"] = found.undecided is not None
     recovery = None
     if _is_codex_worker_record(record):
         _settle_codex_credentials(record, runtime_root)
@@ -5725,17 +6028,35 @@ def _bootstrap_work_item(record: Mapping) -> str | None:
     return next(iter(new)) if len(new) == 1 else None
 
 
+def _job_events(record: Mapping, root: str | os.PathLike) -> "list[DerivedEvent]":
+    """:func:`derive_job_event` with what the repository at ``root`` adds: the
+    work item that a first plan created, and whether the completion of a
+    milestone is committed. ``milestone_accepted`` waits for the commit, and
+    ``resume`` recovers it afterwards."""
+    new_id = None
+    if (record.get("status") == STATUS_FINISHED and not record.get("work_item_id")
+            and _record_command(record) == "/milestone-plan"):
+        new_id = _bootstrap_work_item(record)
+    return [event for event in derive_job_event(record, new_work_item_id=new_id)
+            if event.event_type != "milestone_accepted" or _completion_committed(Path(root), event.ident)]
+
+
+def _completion_committed(root: Path, work_item_id: str) -> bool:
+    """Whether ``HEAD`` records the milestone as complete; a state that cannot be read does not."""
+    try:
+        entry = evidence.committed_work_item(root, work_item_id)
+    except (OSError, ValueError):
+        return False
+    return entry is not None and entry.get("phase") == "MILESTONE_COMPLETE"
+
+
 def _notify_job_record(record: Mapping, run_id: str | None, *, recovered: bool = False) -> None:
     """Derive and enqueue the events of a terminal job record. Never raises."""
     try:
         if notify.installed() is None:
             return
-        new_id = None
-        if (record.get("status") == STATUS_FINISHED and not record.get("work_item_id")
-                and _record_command(record) == "/milestone-plan"):
-            new_id = _bootstrap_work_item(record)
-        events = derive_job_event(record, new_work_item_id=new_id)
-        _send_derived(events, notify.repository_name(str(record.get("target_repo"))),
+        root = str(record.get("target_repo"))
+        _send_derived(_job_events(record, root), notify.repository_name(root),
                       run_id=record.get("run_id") or run_id, recovered=recovered)
     except Exception:  # noqa: BLE001
         pass
@@ -5938,6 +6259,8 @@ def notify_refusal(repo: "str | os.PathLike", exc: ControllerError) -> None:
 def _outcome_lines(runtime_root: Path, run_id: str) -> "list[dict] | None":
     """The lines of ``runs/<run_id>/notifications.jsonl``, or ``None`` when
     the log does not exist or cannot be read."""
+    if not runtime.plain_name(run_id):
+        return None
     path = Path(runtime_root) / "runs" / run_id / notify.NOTIFICATIONS_LOG
     try:
         if path.stat().st_size > (1 << 22):
@@ -6016,11 +6339,7 @@ def _recover_job_notices(results: "list[JobRecord]", runtime_root: Path, managed
                     continue
                 if age > RECOVERY_WINDOW_SECONDS:
                     continue
-            new_id = None
-            if (record.get("status") == STATUS_FINISHED and not record.get("work_item_id")
-                    and _record_command(record) == "/milestone-plan"):
-                new_id = _bootstrap_work_item(record)
-            eligible = [e for e in derive_job_event(record, new_work_item_id=new_id)
+            eligible = [e for e in _job_events(record, managed_repo.root)
                         if _recoverable(record, runtime_root, e, repository, notifier.config.events, logs)]
             _send_derived(eligible, repository, run_id=record.get("run_id"), recovered=True)
     except Exception:  # noqa: BLE001
@@ -6908,7 +7227,7 @@ def _usage_ticker(runtime_root: Path, token: str, reservation_seconds: float) ->
 
 
 def _job_record_path(runtime_root: Path, job_id: Any) -> Path | None:
-    if not isinstance(job_id, str) or not job_id or "/" in job_id or job_id in (".", ".."):
+    if not runtime.plain_name(job_id):
         return None
     return runtime_root / "jobs" / f"{job_id}.json"
 
@@ -7458,9 +7777,9 @@ def _run_review_job(
     # D6: the last step before the spawn -- the gate must still be the Workflow's answer.
     try:
         currency = protocol_decision.check_currency(managed_repo, decision)
-    except ControllerError:
+    except ControllerError as exc:
         finish(STATUS_FAILED, review_fields={"not_started": True, "outcome": "stale"}, event="worker_not_started",
-               evidence_block={"code": WORKER_NOT_STARTED_CODE, "message": "the currency check could not run"})
+               evidence_block={"code": WORKER_NOT_STARTED_CODE, "message": _no_currency(exc)})
         raise
     if not currency.current:
         return stale_before_launch(str(currency.reason), currency.evidence())
@@ -8178,9 +8497,9 @@ def _run_functional(
 
     try:
         currency = protocol_decision.check_currency(managed_repo, decision)
-    except ControllerError:
+    except ControllerError as exc:
         finish(STATUS_FAILED, outcome=functional_review.OUTCOME_STALE, fields={"not_started": True}, event="worker_not_started",
-               evidence_block={"code": WORKER_NOT_STARTED_CODE, "message": "the currency check could not run"})
+               evidence_block={"code": WORKER_NOT_STARTED_CODE, "message": _no_currency(exc)})
         raise
     if not currency.current:
         return stale_before_launch(str(currency.reason), currency.evidence())
@@ -8317,6 +8636,32 @@ def _conclude_functional(
                            "next step re-decides"})
         return finish(STATUS_FAILED, outcome=functional_review.OUTCOME_ERROR, fields=common, evidence_block={
             "code": type(exc).__name__, "message": exc.message, "evidence": exc.evidence})
+    # The findings go to the Workflow before the results: findings alone are applied, then retested, and results of a
+    # defect without findings are a gate that nothing opens.
+    defects = {entry.flow_id for entry in functional_review.defect_entries(entries)}
+    findings_path: str | None = None
+    earlier_findings: bytes | None = None
+    if defects:
+        text = functional_review.findings_text(entries, flows, head=candidate.head,
+                                               checklist_blob=candidate.checklist_blob, job_id=job_id)
+        findings_path = protocol.resolve_artifact(root, work_item_id, "functional_review", expected_digests=digests).path
+        if findings_path:
+            with contextlib.suppress(FileNotFoundError):
+                earlier_findings = (Path(root) / findings_path).read_bytes()
+            runtime.write_bytes(root, findings_path, text.encode("utf-8"))
+            common["findings_path"] = findings_path
+
+    def refused(recorded: list[str], detail: str) -> JobRecord:
+        """A result that the Workflow did not take. The findings stay only when a defect was recorded."""
+        if findings_path and not defects.intersection(recorded):
+            common.pop("findings_path", None)
+            if earlier_findings is None:
+                runtime.remove_file(root, findings_path)
+            else:
+                runtime.write_bytes(root, findings_path, earlier_findings)
+        return stop(functional_review.GATE_RECORDING_REFUSED, functional_review.OUTCOME_REFUSED,
+                    fields={**common, "recorded": recorded}, detail=detail, recorded=", ".join(recorded))
+
     recorded: list[str] = []
     phase_after = None
     for entry in entries:
@@ -8330,25 +8675,14 @@ def _conclude_functional(
                 root, work_item_id, protocol.FUNCTIONAL_EVIDENCE_KIND, path,
                 run_ref=functional_review.run_ref(job_id), expected_digests=digests)
         except ControllerError as exc:
-            return stop(functional_review.GATE_RECORDING_REFUSED, functional_review.OUTCOME_REFUSED,
-                        fields={**common, "recorded": recorded}, detail=f"{type(exc).__name__}: {exc.message}",
-                        recorded=", ".join(recorded))
+            return refused(recorded, f"{type(exc).__name__}: {exc.message}")
         if ingested.outcome != "recorded":
             refusal = ingested.refusal
-            return stop(functional_review.GATE_RECORDING_REFUSED, functional_review.OUTCOME_REFUSED,
-                        fields={**common, "recorded": recorded}, detail=f"{refusal.code}: {refusal.message}",
-                        recorded=", ".join(recorded))
+            return refused(recorded, f"{refusal.code}: {refusal.message}")
         recorded.append(entry.flow_id)
         phase_after = None if ingested.basis is None else ingested.basis.phase
     verdict = functional_review.outcome_of(entries)
     fields = {**common, "recorded": recorded, "all_recorded": True}
-    if verdict == functional_review.FINDINGS:
-        text = functional_review.findings_text(entries, flows, head=candidate.head,
-                                               checklist_blob=candidate.checklist_blob, job_id=job_id)
-        artifact = protocol.resolve_artifact(root, work_item_id, "functional_review", expected_digests=digests)
-        if artifact.path:
-            runtime.write_bytes(root, artifact.path, text.encode("utf-8"))
-            fields["findings_path"] = artifact.path
     if verdict == functional_review.ENVIRONMENT_LIMITED:
         names = [entry.flow_id for entry in functional_review.environment_entries(entries)]
         return stop(functional_review.GATE_FLOWS_NOT_RUNNABLE, functional_review.ENVIRONMENT_LIMITED,
@@ -9180,6 +9514,16 @@ def _delete_landing_ref(managed_repo: Any, runtime_root: Path, job_id: str) -> b
     return True
 
 
+def _end_landing_ref(recovery: codex_worker_landing.Recovery, *, managed_repo: Any, runtime_root: Path,
+                     job_id: str) -> dict:
+    """Delete the landing ref when ``recovery`` says so, and return the recovery's ``landing`` block, which names a
+    ref that could not be deleted (``ref_left``, ``ref`` and the ``message``)."""
+    block = dict(recovery.landing)
+    if recovery.delete_ref and not _delete_landing_ref(managed_repo, runtime_root, job_id):
+        block.update(codex_worker_landing.ref_left_fields(block.get("message"), job_id))
+    return block
+
+
 def _apply_codex_landing(record: JobRecord, *, managed_repo: Any, runtime_root: Path,
                          ) -> tuple[JobRecord, codex_worker_landing.Recovery]:
     """The applying part of D7's recovery helper: take ``codex_worker_landing.recover``'s decision for a
@@ -9189,15 +9533,12 @@ def _apply_codex_landing(record: JobRecord, *, managed_repo: Any, runtime_root: 
     first. A failed ref delete is ``ref_left`` and a failed tree removal ``tree_left``; neither changes the ending."""
     recovery = codex_worker_landing.recover(managed_repo, record)
     job_id = str(record["job_id"])
-    block = dict(recovery.landing)
+    block = _end_landing_ref(recovery, managed_repo=managed_repo, runtime_root=runtime_root, job_id=job_id)
     if recovery.refused and recovery.clone is None:
         # A malformed `clone` block names no usable path; the guide's `rm -rf` needs one, derived from the job id.
         block["clone"] = _codex_clone_path(record, runtime_root)
         recovery = codex_worker_landing.Recovery(recovery.landing, recovery.cause, recovery.refused, recovery.delete_ref,
                                                  recovery.remove_tree, block["clone"], recovery.message)
-    if recovery.delete_ref and not _delete_landing_ref(managed_repo, runtime_root, job_id):
-        block["ref_left"] = True
-        block["ref"] = f"{gitrepo.LANDING_REF_PREFIX}{job_id}"
     if recovery.remove_tree:
         block = _remove_landed_clone(runtime_root, job_id, record, block, recovery.clone)
     else:
@@ -9720,15 +10061,18 @@ _SELF_REVIEW_DEFAULT_TARGET_PHASE = "AWAITING_EXTERNAL_IMPLEMENTATION_REVIEW"
 
 
 def _first_parent_commits(root: Path, spec: str, *extra: str) -> list[str] | None:
-    """The first-parent commits of ``spec``, newest first; ``None`` when Git cannot say."""
-    result = evidence._run_git(root, ["log", "--first-parent", "--format=%H", *extra, spec])
+    """The first-parent commits of ``spec``, newest first; ``None`` when Git cannot say. ``extra`` are options;
+    ``spec``, which may come from a record, is never one."""
+    result = evidence._run_git(root, ["log", "--first-parent", "--format=%H", *extra, "--end-of-options", spec, "--"])
     return result.stdout.split() if result.returncode == 0 else None
 
 
 def _generation_record_at(root: Path, work_item_id: str, rev: str) -> str | None:
     """The newest first-parent commit at or before ``rev`` that carries ``work_item_id``'s generation-record trailer
-    (the item's current record, as the supersession chain's tip is the newest), read with plain Git."""
-    commits = _first_parent_commits(root, rev, "--grep", f"Workflow-Bundle-Generation-Record: {work_item_id}/")
+    (the item's current record, as the supersession chain's tip is the newest), read with plain Git. The text is
+    searched as it is written, whatever ``grep.patternType`` says."""
+    commits = _first_parent_commits(root, rev, "--fixed-strings", "--grep",
+                                    f"Workflow-Bundle-Generation-Record: {work_item_id}/")
     for commit in commits or []:
         if evidence.bundle_generation_record_role(evidence.commit_trailers(root, commit), work_item_id) is not None:
             return commit
@@ -9913,11 +10257,10 @@ def _complete_codex_carry(managed_repo: Any, *, runtime_root: Path, job_id: str,
                 "codex_landed" if landing.outcome == "landed" else "codex_nothing_to_land")
         else:
             recovery = codex_worker_landing.recover(managed_repo, current)
-            if recovery.delete_ref:
-                _delete_landing_ref(managed_repo, runtime_root, job_id)
+            final, event = _end_landing_ref(recovery, managed_repo=managed_repo, runtime_root=runtime_root,
+                                            job_id=job_id), "codex_landed"
             if recovery.refused:
-                raise _CarryLandingRefused(recovery.landing)
-            final, event = dict(recovery.landing), "codex_landed"
+                raise _CarryLandingRefused(final)
         holder["record"] = _persist(runtime_root, job_id, {
             **holder["record"], "codex_worker": {**holder["record"]["codex_worker"], "landing": final},
             "updated_at": _now()}, event=event, details={"commits": len(final.get("commits") or [])})
@@ -10156,9 +10499,9 @@ def _end_carry_without_carry_out(record: JobRecord, *, managed_repo: Any, runtim
     block = (record.get("codex_worker") or {}).get("landing")
     if ran and _carries_landed_commits(str(record["codex_carry"].get("role"))) and isinstance(block, Mapping):
         recovery = codex_worker_landing.recover(managed_repo, record)
-        if recovery.delete_ref:
-            _delete_landing_ref(managed_repo, runtime_root, str(record["job_id"]))
-        record = {**record, "codex_worker": {**record["codex_worker"], "landing": dict(recovery.landing)}}
+        landing = _end_landing_ref(recovery, managed_repo=managed_repo, runtime_root=runtime_root,
+                                   job_id=str(record["job_id"]))
+        record = {**record, "codex_worker": {**record["codex_worker"], "landing": landing}}
     _settle_codex_worker_dir(runtime_root, str(record["job_id"]), keep_tree=ran)
     return record, recovery
 

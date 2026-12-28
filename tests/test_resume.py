@@ -29,6 +29,7 @@ import subprocess
 import sys
 import threading
 import time
+import types
 import unittest
 import unittest.mock
 from pathlib import Path
@@ -2962,6 +2963,42 @@ class ReattachAfterControllerLossTest(_LostControllerCase):
         self.assertFalse(job.worker.identity_alive(record["worker_anchor"]["pid"],
                                                    record["worker_anchor"]["start_ticks"]))
 
+    def test_resume_follows_no_worker_whose_anchor_has_no_start_time(self) -> None:
+        lc = self.seed("nameless-anchor", IMPLEMENTING)
+        release = lc.case_dir / "release"
+        self.addCleanup(release.touch)
+        record = self.lose_controller(lc, [
+            [_verification(release), lifecycle.SAYS_IT_WILL_CONTINUE],
+            [{"step": "actions", "actions": lc.implement("CP1")}],
+        ], until=self.at_state(WAITING))
+        job_id, anchor, process = record["job_id"], record["worker_anchor"], record["worker_process"]
+        path = lc.runtime / "jobs" / f"{job_id}.json"
+        runtime_module.write_json(lc.runtime, f"jobs/{job_id}.json",
+                                  {**record, "worker_anchor": {**anchor, "start_ticks": None}})
+        before = path.read_bytes()
+
+        release.touch()  # the worker goes on to the end of its last turn, where its stdin would be closed
+        child = self.child(lc, "resume")
+        self.assertEqual(child.wait(timeout=30), cli.EXIT_WORKER_ACTIVE, self.child_stderr(child))
+        self.assertIn(
+            f"job {job_id}'s stdin anchor (pid {anchor['pid']}) was recorded without its start time: the process with "
+            f"that number may be another program's and gets no signal, so the job was not followed and nothing was "
+            f"reconciled. Its worker may still be doing good work: watch its log with `",
+            self.child_stderr(child))
+        self.assertIn(
+            f"` and let its turn finish. It does not end by itself then, because its input stays open: when its turn "
+            f"has finished, or to stop it now, end it (`kill -TERM -- -{process['pgid']}`); then wait up to 60 s, in which the anchor ends "
+            f"itself, and run `workflow-controller resume {lc.root}`",
+            self.child_stderr(child))
+        self.assertEqual(path.read_bytes(), before)
+        for running in (process, anchor):
+            self.assertTrue(worker.identity_alive(running["pid"], running["start_ticks"]))
+
+        runtime_module.write_json(lc.runtime, f"jobs/{job_id}.json", record)
+        result, _writes = self.resume(lc)
+        self.assertEqual(result.code, cli.EXIT_OK, result.stderr)
+        self.assert_reattached_finished(lc, job_id)
+
     def test_resume_re_attaches_while_draining_and_waits_for_the_orphan(self) -> None:
         lc = self.seed("r15-draining", IMPLEMENTING)
         orphan_done = lc.case_dir / "orphan-done"
@@ -3443,6 +3480,27 @@ class DrainDetachedReattachTest(_LostControllerCase):
         result, _writes = self.resume(lc)
         self.assertEqual(result.code, cli.EXIT_OK, result.stderr)
         self.assert_reattached_finished(lc, record["job_id"])
+
+
+class AnchorWithoutAStartTimeTest(unittest.TestCase):
+    def test_abandon_ends_nothing_by_its_number_and_goes_on_only_when_told(self) -> None:
+        other = process_fixtures.spawn_sleeper(self)
+        repo = types.SimpleNamespace(root=Path("/nowhere"))
+        record = {"job_id": "j1", "status": job.STATUS_LAUNCHED, "worker_state": {},
+                  "worker_anchor": {"pid": other.pid, "start_ticks": None}}
+
+        def abandon(acknowledge: bool) -> None:
+            with unittest.mock.patch.object(job, "_supervision_candidate", return_value=record), \
+                    unittest.mock.patch.object(job, "_supervisor_lock", return_value=contextlib.nullcontext()), \
+                    unittest.mock.patch.object(job, "_scan_record_owned", return_value=([], True)):
+                job._abandon_supervision(repo, identity=None, runtime_root=Path("/nowhere"), path=Path("j1.json"),
+                                         acknowledge=acknowledge)
+
+        with self.assertRaises(LifecycleWorkerUnverifiableError) as raised:
+            abandon(False)
+        self.assertIn("--acknowledge-unverifiable-worker", raised.exception.message)
+        abandon(True)
+        self.assertIsNone(other.poll())
 
 
 class InterruptWhileWaitingTest(_LostControllerCase):

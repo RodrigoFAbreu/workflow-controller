@@ -10,11 +10,12 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from controller import gitrepo  # noqa: E402
+from controller import evidence, gitrepo, review  # noqa: E402
 from controller.errors import GitOperationError  # noqa: E402
 from tests.fixtures import build_origin_pair, commit_all, current_head, git_clone, git_init, run  # noqa: E402
 
@@ -110,10 +111,10 @@ class ReadTest(_Case):
         gitrepo.head_state(self.clone, runner=spy, no_optional_locks=True)
         gitrepo.ref_commit(self.clone, "HEAD", runner=spy, no_optional_locks=True)
         for argv in spy.calls:
-            self.assertEqual(argv[3:5], ["-c", "core.fsmonitor=false"], argv)
+            self.assertEqual(argv[3:5], ["-c", "core.fsmonitor="], argv)
         spy = _Spy()
         gitrepo.tracked_changes(self.clone, runner=spy)
-        self.assertNotIn("core.fsmonitor=false", spy.calls[0])
+        self.assertNotIn("core.fsmonitor=", spy.calls[0])
 
     def test_a_quiet_read_does_not_fire_post_index_change_on_a_stale_index(self) -> None:
         marker = self.tmp / "fired"
@@ -140,6 +141,26 @@ class ReadTest(_Case):
         run(["git", "config", "hook.x.event", "post-merge"], cwd=self.clone)
         self.assertEqual(gitrepo.config_probe(self.clone, ["--get-regexp", r"^hook\."]), "hook.x.event post-merge\n")
 
+    def test_no_read_or_landing_starts_a_program_named_false(self) -> None:
+        """Git before 2.36 reads every value of ``core.fsmonitor`` but the empty one as the name of a program."""
+        if gitrepo.git_version(self.clone) >= (2, 36, 0):
+            self.skipTest("this Git reads false as a boolean")
+        programs, mark = self.tmp / "programs", self.tmp / "started"
+        programs.mkdir()
+        (programs / "false").write_text(f"#!/bin/sh\n: > '{mark}'\nexit 1\n")
+        (programs / "false").chmod(0o755)
+        self.enterContext(unittest.mock.patch.dict(os.environ, {"PATH": f"{programs}:{os.environ['PATH']}"}))
+        head = current_head(self.clone)
+        for name, call in {
+            "quiet read": lambda: gitrepo.tracked_changes(self.clone, no_optional_locks=True),
+            "landing": lambda: gitrepo.landing_merge(self.clone, head),
+            "snapshot": lambda: review.snapshot_repository(self.clone),
+        }.items():
+            with self.subTest(name):
+                mark.unlink(missing_ok=True)
+                call()
+                self.assertFalse(mark.exists())
+
     def test_show_distinguishes_absent_from_failure(self) -> None:
         self.assertEqual(gitrepo.show(self.clone, "HEAD", "README.md"), b"fixture\n")
         self.assertIsNone(gitrepo.show(self.clone, "HEAD", "missing.txt"))
@@ -154,6 +175,26 @@ class ReadTest(_Case):
         self.assertEqual(gitrepo.commit_trailers(self.clone, "HEAD"),
                          [("Workflow-Checkpoint", "CP3"), ("Workflow-Work-Item", "wi-1")])
         self.assertEqual(gitrepo.commit_trailers(self.clone, self.base), [])
+
+    def test_a_trailer_ends_at_a_line_feed_only(self) -> None:
+        for separator in ("\u2028", "\x85", "\x0b", "\x0c", "\x1c", "\r"):
+            with self.subTest(separator=separator):
+                value = f"wi-1{separator}Workflow-Bundle-Generation-Record: wi-1/1"
+                message = f"Subject\n\nWorkflow-Work-Item: {value}\n"
+                run(["git", "commit", "-q", "--allow-empty", "--cleanup=verbatim", "-m", message], cwd=self.clone)
+                self.assertEqual(gitrepo.commit_trailers(self.clone, "HEAD"), [("Workflow-Work-Item", value)])
+                self.assertEqual(evidence.commit_trailers(self.clone, "HEAD"), {"Workflow-Work-Item": value})
+
+    def test_a_message_with_carriage_returns_at_its_line_ends_keeps_its_trailers(self) -> None:
+        run(["git", "commit", "-q", "--allow-empty", "--cleanup=verbatim", "-m",
+             "Subject\r\n\r\nWorkflow-Checkpoint: CP3\r\nWorkflow-Work-Item: wi-1\r\n"], cwd=self.clone)
+        self.assertEqual(evidence.commit_trailers(self.clone, "HEAD"),
+                         {"Workflow-Checkpoint": "CP3", "Workflow-Work-Item": "wi-1"})
+
+    def test_a_ref_name_ends_at_a_line_feed_only(self) -> None:
+        name = f"x\u2028{self.base}"
+        run(["git", "push", "-q", "origin", f"HEAD:refs/tags/{name}"], cwd=self.clone)
+        self.assertIn(name, gitrepo.ls_remote_tags(self.clone, "origin"))
 
     def test_ls_remote_peels_annotated_tags_and_omits_absent_refs(self) -> None:
         run(["git", "tag", "-a", "-m", "v", "v1.0.0"], cwd=self.clone)
@@ -648,7 +689,7 @@ class LandingWritesTest(_Case):
 
     def test_the_landing_config_switches_off_hooks_fsmonitor_maintenance_and_each_listed_event(self) -> None:
         pairs = [gitrepo.LANDING_CONFIG[i + 1] for i in range(0, len(gitrepo.LANDING_CONFIG), 2)]
-        for expected in ("core.hooksPath=/dev/null", "core.fsmonitor=false", "gc.auto=0", "maintenance.auto=false"):
+        for expected in ("core.hooksPath=/dev/null", "core.fsmonitor=", "gc.auto=0", "maintenance.auto=false"):
             self.assertIn(expected, pairs)
         for event in ("reference-transaction", "post-index-change", "post-merge", "pre-merge-commit",
                       "post-checkout", "post-commit", "post-rewrite", "pre-auto-gc"):

@@ -99,10 +99,11 @@ def _cmdline(pid: int) -> list[str]:
 
 def _stat(pid: int) -> tuple[str, int] | None:
     """``(state, start_ticks)`` of ``pid``, or ``None`` when it is gone or
-    its ``stat`` line does not parse."""
+    its ``stat`` line does not parse. The process name in it may be any
+    bytes."""
     try:
-        with open(f"/proc/{pid}/stat") as fh:
-            text = fh.read()
+        with open(f"/proc/{pid}/stat", "rb") as fh:
+            text = fh.read().decode("utf-8", errors="replace")
     except OSError:
         return None
     rest = text[text.rfind(")") + 1:].split()

@@ -333,13 +333,14 @@ reconciled or abandoned. Its message names:
   job record's worker is `active` (see [Job dispositions](#job-dispositions)). When the
   recorded leader process itself is running, the message says to wait
   for it, or to end that group (`kill -TERM -- -<pgid>`), then run
-  `resume`. When the leader is gone and only other running members of
-  the recorded group were found, that group number may have been reused
-  since the job started, so the message lists the members and asks you
-  to verify them (`ps -o pid,pgid,lstart,args -g <pgid>`) before ending
-  the group;
-- no process group at all for any other verdict. After a reboot, a
-  recorded group number may name an unrelated live group of yours;
+  `resume`. When that leader is a zombie, it names the running members of
+  its group, and says how long `resume` waits for them;
+- no command that ends anything for any other verdict. When the leader has
+  ended and processes run in its group without a readable mark of the job,
+  the message lists their pids, asks you to look at them
+  (`ps -o pid,pgid,lstart,args -p <pids>`) and names the flag for the case
+  that they are not the job's. After a reboot, a recorded group number may
+  name an unrelated live group of yours;
 - after a drain detach, the owned processes still alive, each with its
   command line.
 
@@ -396,8 +397,11 @@ recorded in ADR 0004:
   supervises (it is not the worker's ancestor, so its subreaper adopts
   nothing), and was never seen owned, is not owned. A per-job cgroup
   would close this;
-- a tagged descendant that makes itself non-dumpable and has left the
-  worker's process group is not owned by tag;
+- a tagged descendant that makes itself non-dumpable is not owned by tag.
+  While it is in the group of a worker that runs, or of a zombie leader, it
+  is owned as a member of the group. When the leader has ended, it cannot be
+  decided: `resume` exits 45 and names it. When it has left the group, no
+  command sees it;
 - daemon recognition is by name;
 - where `/proc` shows another pid namespace than the Controller's own (a
   container started with the host's `/proc`), its numbers name other
@@ -588,7 +592,9 @@ is added as soon as it is spawned, and `resume` never launches a worker.
   status, an unparseable file, and a record whose worker is
   `unverifiable`. `JOB_ID` is the bare stem of a regular file directly
   under `jobs/`. A record is marked `FAILED` (`OperatorAbandoned`) in
-  place. A file with no trustworthy field (unparseable, or an unknown
+  place. The file's name is the job's id: `resume` refuses (exit 20) a
+  pending record that names another job, and `--abandon` sets the name
+  right. A file with no trustworthy field (unparseable, or an unknown
   schema) has its bytes set aside under `jobs/abandoned/` and is replaced
   by a minimal terminal record; its target cannot be read, so any
   target's `--abandon` accepts it. `--abandon` launches nothing and
@@ -600,15 +606,16 @@ is added as soon as it is spawned, and `resume` never launches a worker.
   `landing_unreadable` landing block and the clone kept, never stopping on
   the unreadable part ([A Codex worker's private clone and its
   landing](harnesses.md#a-codex-workers-private-clone-and-its-landing)). It refuses (exit 20) a terminal
-  record, another target's record, a `JOB_ID` that names no pending file
-  directly, and a record written by a newer Controller generation (that
-  generation's own `resume` clears it). It refuses with exit 45 while the
-  lock is held, while the recorded worker is `active` (no flag overrides
-  that), and while it is `unverifiable` without the flag below. For a
-  record carrying `worker_state`, it also refuses (exit 45, naming the
-  pids) while any owned process is alive. Once the worker and every
-  owned process are gone, it ends a leftover stdin anchor itself, before
-  taking the lock, so it never waits for the anchor to end on its own.
+  record, another target's record, a `JOB_ID` that names no pending
+  file directly, and a record written by a newer Controller generation
+  (that generation's own `resume` clears it). It refuses with exit 45
+  while the lock is held, while the recorded worker is `active` (no
+  flag overrides that), and while something that may be the job's is
+  `unverifiable` without the flag below. For a record carrying
+  `worker_state`, it also refuses (exit 45, naming the pids) while any
+  owned process is alive. Once the worker and every owned process are
+  gone, it ends a leftover stdin anchor itself, before taking the lock,
+  so it never waits for the anchor to end on its own.
 - **A launch that never started a worker** (for example a wrong
   `--claude-binary`) is `FAILED` (`WorkerNotStarted`) at once, with the
   same exit code as before, and needs no `resume`.
@@ -616,28 +623,68 @@ is added as soon as it is spawned, and `resume` never launches a worker.
 **The liveness verdict** of a recorded worker compares the context
 recorded at spawn with the current one, boot first:
 
-- **`active`**: a running member of the recorded process group is
-  observed in this boot and pid namespace. A worker that exited but was
-  never reaped (a zombie, for example under a container PID 1 that does
-  not reap) does not count as running, so it never holds a record
-  `active`.
-- **`inactive`**: no running member exists. After a reboot, crash or
-  power loss during a worker, the recorded boot is over, so on the same
-  host `resume` alone reconciles the record.
+- **`active`**: the recorded process runs: the number, the start time and
+  the boot match. A worker that exited but was never reaped (a zombie, for
+  example under a container PID 1 that does not reap) counts only while
+  another member of its group runs.
+- **`inactive`**: the recorded process is gone, or its number belongs to
+  another process now. After a reboot, crash or power loss during a worker,
+  the recorded boot is over, so on the same host `resume` alone reconciles
+  the record.
 - **`unverifiable`**: the record comes from another host or pid
-  namespace, or has no boot identity while its recorded group may be
-  live, or only `killpg` could be asked and it cannot tell a running
-  member from a zombie. A host is its hostname *and* its
+  namespace, is damaged, or has no start time or no boot identity while a
+  process with its number may be live, or only `killpg` could be asked and it
+  cannot tell a running member from a zombie. A host is its hostname *and* its
   `/etc/machine-id` together, so a host with no readable machine id, or
   two machines sharing a hostname, fall here too; such a host pays one
   acknowledged `--abandon` after a reboot during a worker. `resume` exits
   45 without naming a process group, and
   `workflow-controller resume --abandon JOB_ID --acknowledge-unverifiable-worker <repo>`
-  is your statement that the worker is gone. The flag never overrides an
-  `active` worker or a held lock.
+  is your statement that the worker is gone. The flag never overrides a
+  held lock, or an `active` worker that is surely the job's.
 
-**No job file wedges a target permanently**, with the two exceptions at
-the end of this paragraph. Every refusal above either ends by itself
+**What is a job's** follows one rule, for `resume`, `--abandon` and its flag
+and for every kind of job:
+
+- A process is the job's when it is the recorded worker or stdin anchor with
+  the same start time in the same boot, when it carries the job's mark in its
+  environment, or when the record names it with its start time in this boot.
+- A process group is the job's while its recorded leader is matched so (a
+  zombie leader counts). After a restart of the computer, or when another
+  process has the leader's number, that group is over: its number is no reason
+  to end anything and no reason to refuse. When the leader has only ended, a
+  member of its group that carries no readable mark may be the job's or not.
+- What cannot be decided is never ended and never waited for: such a member, no
+  start time, a `/proc` of another pid namespace or one that cannot be read, a
+  damaged block.
+
+`resume` ends what is the job's for a review, a tester and a Codex job, and
+follows a Claude worker. What it has ended stays the job's until it has gone,
+for at most 5 s: a process that exits loses its mark before it is gone. Then, if something cannot be decided, it exits 45
+and names `--abandon` with `--acknowledge-unverifiable-worker`. That command
+closes the record and signals no process that cannot be decided: it is your
+statement that the job's processes are gone or that what runs is not the
+job's. It is refused while a process of
+the job runs.
+
+Two records need you to act on a process first:
+
+- A process of the job that no signal ends. End it with the account that may,
+  wait until it has ended, or restart the computer; then run `resume`. While
+  the process is still on its way out, a second `resume` says that it cannot be
+  judged.
+- A Claude worker that runs while its stdin anchor is gone or cannot be
+  decided. It is not followed, because its session could not be ended. The
+  refusal names its log and the command that ends it: let its turn finish,
+  end it (it does not end by itself, because its input stays open), and then
+  run `resume`.
+
+A stdin anchor that gets no signal ends itself within 60 s of the last
+process that carries the job's mark, and holds the lifecycle lock until
+then. The open record keeps `step` away until it is closed.
+
+**No job file wedges a target permanently**, apart from these two and the
+two exceptions at the end of this paragraph. Every refusal above either ends by itself
 (the lock is held, or a running worker is observed, and either ends when
 that process exits or is ended), or names the Controller generation that
 can act, or the acknowledgement that overrides it, or the pending files a

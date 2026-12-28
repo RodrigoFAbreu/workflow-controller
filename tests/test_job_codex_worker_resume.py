@@ -174,7 +174,7 @@ class VerdictRowsTest(OrphanFixture):
         self.assertEqual(resumed["status"], job.STATUS_INTERRUPTED)
         self.assertFalse((self.layout_of(record).codex_home / "auth.json").exists())
 
-    def test_unverifiable_is_refused_before_anything_is_ended_or_written(self) -> None:
+    def test_unverifiable_is_refused_before_anything_is_written(self) -> None:
         record = self.orphan()
         recorded = dict(record["worker_process"], pid_namespace="pid:[4026539999]")
         self.rewrite(record, worker_process=recorded)
@@ -183,7 +183,7 @@ class VerdictRowsTest(OrphanFixture):
             self.resume()
         # a LifecycleWorkerActiveError subclass: the CLI maps it to exit 45, never the blanket 20
         self.assertIsInstance(raised.exception, LifecycleWorkerActiveError)
-        self.assertTrue(self.alive(self.leader.pid) and self.alive(self.child))
+        self.assertFalse(self.alive(self.leader.pid) or self.alive(self.child))  # they carry the mark of the job
         self.assertEqual(self.only_record(), before)
         self.assertTrue((self.layout_of(record).codex_home / "auth.json").exists())
 
@@ -464,6 +464,54 @@ class AbandonTest(OrphanFixture):
         self.assertTrue((self.layout_of(record).codex_home / "auth.json").exists())
         self.assert_abandoned(record, self.abandon(record, acknowledge=True))
         self.assertIn("rotated-by-the-worker", (self.operator / "auth.json").read_text())
+
+    def a_group_without_its_recorded_leader(self) -> tuple[dict, int]:
+        """A record whose own processes have ended, and a member of another program's group with its number."""
+        record = self.orphan()
+        self.end_and_reap()
+        pgid, member = process_fixtures.spawn_group_without_leader(self)
+        self.rewrite(record, worker_process={**record["worker_process"], "pid": pgid, "pgid": pgid})
+        return record, member
+
+    def test_a_group_without_its_recorded_leader_gets_no_signal_and_is_abandoned_with_the_acknowledgement(self) -> None:
+        record, member = self.a_group_without_its_recorded_leader()
+        for call in (self.resume, lambda: self.abandon(record)):
+            self.assert_not_judged(record, member, call, f"run `workflow-controller resume {self.managed.root}`")
+        self.assert_abandoned(record, self.abandon(record, acknowledge=True))
+        self.assertTrue(self.alive(member))
+
+    def assert_not_judged(self, record: dict, member: int, call, then: str) -> None:
+        before = self.only_record()
+        with self.assertRaises(LifecycleWorkerUnverifiableError) as raised:
+            call()
+        self.assertIn(f"running process(es) {member} have the number of its process group", raised.exception.message)
+        self.assertIn(f"When they have ended, {then}. If they are not the job's, state so with `workflow-controller "
+                      f"resume --abandon {record['job_id']} --acknowledge-unverifiable-worker {self.managed.root}`",
+                      raised.exception.message)
+        self.assertEqual(self.only_record(), before)
+        self.assertTrue(self.alive(member))
+
+    def test_a_missing_root_with_a_group_without_its_recorded_leader_needs_the_acknowledgement(self) -> None:
+        record, member = self.a_group_without_its_recorded_leader()
+        shutil.rmtree(self.managed.root)
+        then = f"run `workflow-controller resume --abandon {record['job_id']} {self.managed.root}`"
+        self.assert_not_judged(record, member, lambda: self.abandon(record), then)
+        abandoned = self.abandon(record, acknowledge=True)
+        self.assert_abandoned(record, abandoned)
+        self.assertTrue(abandoned["worker_liveness"]["acknowledged"])
+        self.assertTrue(self.alive(member))
+
+    def test_a_marked_process_beside_a_group_without_its_leader_is_never_abandoned(self) -> None:
+        record = self.orphan()
+        self.end_and_reap_leader_only()
+        pgid, member = process_fixtures.spawn_group_without_leader(self)
+        self.rewrite(record, worker_process={**record["worker_process"], "pid": pgid, "pgid": pgid})
+        before = self.only_record()
+        with self.assertRaises(LifecycleWorkerActiveError) as raised:
+            self.abandon(record, acknowledge=True)
+        self.assertIn(f"`kill {self.child}`", raised.exception.message)
+        self.assertTrue(self.alive(self.child) and self.alive(member))
+        self.assertEqual(self.only_record(), before)
 
     def test_inactive_is_marked_failed_with_the_credential_copy_gone(self) -> None:
         record = self.orphan()

@@ -513,6 +513,13 @@ def _snapshot_ids(snapshot: Mapping[str, Any]) -> tuple[str, ...]:
     return tuple(snapshot.get("work_item_ids") or ())
 
 
+def _current_with_scripts(managed_repo: Any, answer: Any) -> Currency:
+    admitted = _admitted_digests(managed_repo)
+    if admitted is not None:
+        protocol.require_digests(managed_repo.root, admitted)
+    return Currency(True, None, answer)
+
+
 def check_currency(managed_repo: Any, decision: Decision, *, timeout: float | None = None) -> Currency:
     """The currency check of plan D.2, against the decision as received.
 
@@ -520,7 +527,9 @@ def check_currency(managed_repo: Any, decision: Decision, *, timeout: float | No
     --expect-state-identity <identity>`` must not refuse ``stale_decision``
     and must answer what the decision says. A decision without one (the
     ``plan.start`` rows): ``next-action`` with no work item must answer the
-    same row, disposition, action id and ``snapshot.work_item_ids``."""
+    same row, disposition, action id and ``snapshot.work_item_ids``. Last, the
+    scripts are read once more: the answer took time, and a script that changed
+    meanwhile is :class:`~controller.errors.WorkflowReleaseChangedError`."""
     info = decision.protocol
     if info is None:
         raise ValueError("check_currency needs a protocol decision")
@@ -532,7 +541,7 @@ def check_currency(managed_repo: Any, decision: Decision, *, timeout: float | No
             return Currency(False, "work_items_changed", answer)
         if _differs(info, answer):
             return Currency(False, "answer_changed", answer)
-        return Currency(True, None, answer)
+        return _current_with_scripts(managed_repo, answer)
     try:
         answer = protocol.next_action(managed_repo.root, basis["work_item_id"],
                                       expect_state_identity=info.state_identity, timeout=timeout,
@@ -543,7 +552,7 @@ def check_currency(managed_repo: Any, decision: Decision, *, timeout: float | No
         raise
     if _differs(info, answer):
         return Currency(False, "answer_changed", answer)
-    return Currency(True, None, answer)
+    return _current_with_scripts(managed_repo, answer)
 
 
 def gate_for(managed_repo: Any, work_item: Any, decision: Decision, code: str, text: str, *,

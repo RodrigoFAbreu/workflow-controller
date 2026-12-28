@@ -769,6 +769,8 @@ class WorkflowQueryError(ControllerError):
       would have run: the query ran, Git started the Controller's probe
       instead (``filters``), and the answer is discarded. ``facility``
       names which, and ``detail`` says what was found;
+    - ``query_root_unusable``: the repository's path holds a ``:``, which
+      separates the folders of ``PYTHONPATH``; nothing was executed;
     - ``query_launch_failed`` and ``query_timeout``: the interpreter could
       not be started, or the query did not finish in time;
     - ``query_failed``: an exit status the query's contract does not
@@ -826,10 +828,9 @@ class WorkflowProtocolFailedError(ControllerError):
     Controller may act on, or gave a refusal (exit ``20``, fail closed).
 
     ``evidence['reason']`` names the step: ``protocol_script_modified`` (a
-    managed script is missing or not a regular file, or the native
-    executable ``scripts/workflow`` differs from the installation record;
-    nothing ran), ``protocol_executable_record_invalid`` (the record has no
-    valid ``sha256`` for ``scripts/workflow``),
+    managed script is missing or not a regular file, or differs from the
+    installation record; nothing ran), ``protocol_executable_record_invalid`` (the record has no
+    valid ``sha256`` for a managed script),
     ``protocol_private_copy_failed``, ``protocol_private_dir_noexec``, ``protocol_git_not_isolated``,
     ``protocol_launch_failed``, ``protocol_timeout``,
     ``protocol_no_document`` (the script printed no single JSON document,

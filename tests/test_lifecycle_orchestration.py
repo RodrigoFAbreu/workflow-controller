@@ -2041,7 +2041,14 @@ class ResumingWorkerTest(_WaitingWorkerCase):
         ])
         self.assertEqual(result.code, cli.EXIT_OK, result.stderr)
         self.assert_finished(record, IMPLEMENTING)
-        self.assertEqual(self.history(lc, record["job_id"]), [RUNNING, WAITING, RUNNING, ENDING, ENDED])
+        # The turn's result and its bracket's completed(X) are two lines. A read between them sees no open turn and an
+        # open bracket, which is owned work: `_Supervision._decide` reports WAITING until the second line is there.
+        history = self.history(lc, record["job_id"])
+        self.assertIn(history, ([RUNNING, WAITING, RUNNING, ENDING, ENDED],
+                                [RUNNING, WAITING, RUNNING, WAITING, ENDING, ENDED]))
+        if history.count(WAITING) == 2:
+            extra = [e for e in self.events(lc, record["job_id"]) if e["event"] == "worker_waiting" and e["state_changed"]][1]
+            self.assertEqual((extra["wakeups"], len(extra["command_lifecycles"])), ([], 1))
         diagnosis = record["worker"]["stream_diagnosis"]
         [bracket] = diagnosis["command_lifecycles"]
         [wakeup] = diagnosis["wakeups_seen"]

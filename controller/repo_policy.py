@@ -131,12 +131,14 @@ def _check_ref_format(args: list[str], *, invalid: tuple[int, bytes | None]) -> 
 
 
 def _valid_branch(name: str) -> bool:
-    # ``--branch`` reports an invalid name as a fatal error, exit 128.
-    return _check_ref_format(["--branch", name], invalid=(128, b"is not a valid branch name"))
+    # ``--branch`` reports an invalid name as a fatal error, exit 128, and
+    # expands ``@{-1}`` to another name, which is the branch of the moment.
+    return "@{" not in name and _check_ref_format(["--branch", name], invalid=(128, b"is not a valid branch name"))
 
 
 def _valid_tag(name: str) -> bool:
-    return _check_ref_format([f"refs/tags/{name}"], invalid=(1, None))
+    # A leading ``-`` is valid in a ref but reads as an option, as Git's own ``git tag`` refuses it.
+    return not name.startswith("-") and _check_ref_format([f"refs/tags/{name}"], invalid=(1, None))
 
 
 # ---------------------------------------------------------------------------

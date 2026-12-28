@@ -324,9 +324,10 @@ def child_environment(layout: TesterLayout, binary: Path, ownership_tag: str, in
 
 
 def command_environment(layout: TesterLayout) -> dict[str, str]:
-    """What the commands inside the sandbox see (``shell_environment_policy``): nothing inherited."""
+    """What the commands inside the sandbox see (``shell_environment_policy``): nothing inherited, and the
+    mark of the job, by which `resume` finds them."""
     return {"PATH": f"{layout.bin}:{review.SYSTEM_PATH}", "HOME": str(layout.home), "TMPDIR": str(layout.scratch_tmp),
-            "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8"}
+            "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8", review.OWNERSHIP_VAR: layout.job_id}
 
 
 def shell_policy_overrides(layout: TesterLayout) -> list[str]:

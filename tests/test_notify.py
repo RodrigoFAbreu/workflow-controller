@@ -507,6 +507,15 @@ class CredentialsTest(unittest.TestCase):
     def test_url_userinfo_is_redacted(self) -> None:
         self.assertEqual(notify.redact_url("https://user:pw@host/x"), "https://host/x")
         self.assertEqual(notify.redact_url("http://host:80/x"), "http://host:80/x")
+        self.assertEqual(notify.redact_url("HTTPS://user:pw@host/x"), "HTTPS://host/x")
+        self.assertEqual(notify.redact_url("https://user:p@w@host:8/x?y=1"), "https://host:8/x?y=1")
+        self.assertIsNone(notify.redact_url(None))
+
+    def test_an_address_whose_userinfo_cannot_be_told_apart_is_not_shown(self) -> None:
+        for url in ("https://user:p/w@host/x", "https://user:p?w@host", "https://user:p#w@host", "user:pw@host/x",
+                    " https://user:pw@host", "https:/user:pw@host", "https://host/x@y"):
+            with self.subTest(url=url):
+                self.assertEqual(notify.redact_url(url), notify.URL_NOT_SHOWN)
 
     def test_credentials_repr_hides_the_key(self) -> None:
         self.assertNotIn(CANARY, repr(self.find({"SIGNALHUB_API_KEY": CANARY})))

@@ -248,6 +248,11 @@ class RefusalTest(Fixture):
         git(self.root, "config", "hook.audit.command", "true")
         self.assertRefused("managed_hooks_configured")
 
+    def test_a_hook_whose_name_holds_a_line_separator_is_one_hook(self) -> None:
+        git(self.root, "config", "hook.a\x0cb.event", "post-merge")
+        runner = tree.scrubbed_runner(self.tmp)
+        self.assertEqual(tree.managed_hooks(self.root, runner), ["hook.a\x0cb.event post-merge"])
+
     def test_a_config_hook_in_an_included_file(self) -> None:
         included = self.tmp / "extra.gitconfig"
         included.write_text("[hook \"audit\"]\n\tevent = post-merge\n\tcommand = true\n")

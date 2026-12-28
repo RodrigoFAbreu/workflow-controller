@@ -77,7 +77,7 @@ def managed_hooks(repo_root: Path, runner: gitrepo.Runner) -> list[str]:
     """The ``hook.*`` keys of the managed repository's configuration (``git config --get-regexp '^hook\\.'``,
     without ``--local``, so a hook in a file reached by ``include.path`` is found), empty for none."""
     out = gitrepo.config_probe(repo_root, ["--get-regexp", r"^hook\."], runner=runner)
-    return [line for line in (out or "").splitlines() if line]
+    return [line for line in gitrepo._lines(out or "") if line]
 
 
 def runtime_is_inside(runtime_root: Path, managed_root: Path) -> bool:

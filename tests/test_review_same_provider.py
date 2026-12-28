@@ -272,7 +272,7 @@ class ClaudeRecoveryTest(SameProviderCase):
                 job._end_review_group(record, Path(record["target_repo"]))
         self.assertIn("Claude review process", str(raised.exception))
         self.assertNotIn("Codex", str(raised.exception))
-        owned = [{"pid": 4242}]
+        owned = [{"pid": 4242, "start_ticks": 1}]
         with mock.patch.object(job, "_scan_record_owned", return_value=(owned, True)), \
                 mock.patch.object(job.os, "kill"), mock.patch.object(job, "_REVIEW_KILL_SETTLE_SECONDS", 0.0):
             with self.assertRaises(job.LifecycleWorkerActiveError) as raised:

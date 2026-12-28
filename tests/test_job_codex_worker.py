@@ -8,7 +8,6 @@ reaches the branch: the real registry is asserted unchanged at the end.
 from __future__ import annotations
 
 import dataclasses
-import hashlib
 import json
 import os
 import sys
@@ -29,6 +28,7 @@ from controller.decision import phase_from_wire  # noqa: E402
 from controller.errors import WorkerLaunchError  # noqa: E402
 from tests import test_codex_worker as cwtest  # noqa: E402
 from tests import process_fixtures  # noqa: E402
+from tests.process_fixtures import per_test_job_id  # noqa: E402
 from tests.test_codex_worker_sandbox import make_clone  # noqa: E402
 from tests.test_job import FAKE_IDENTITY, _build_target  # noqa: E402
 from tests.test_protocol_decision import IDENTITY  # noqa: E402
@@ -37,19 +37,6 @@ from tests.test_protocol_outcome import _Env  # noqa: E402
 FIXTURE = "codex-fixture"
 EIGHT = {"runtime_root", "job_id", "operator_home", "cwd", "timeout", "on_spawn", "model", "effort"}
 GENERIC_COMMAND = "---\ndescription: a fixture command\nargument-hint: \"<x>\"\nstate_writer: false\n---\nRun: $ARGUMENTS\n"
-
-
-def per_test_job_id(test_id: str, n: int) -> str:
-    """A job id that is the test's own: `t-<test name, last 24 characters>-<8 hex digits of sha256(test_id)>-<pid>-<n>`.
-
-    The job id is the ownership tag `resume` and the tag scans use, so two tests (or two parallel copies of one) must
-    never share it. The `t-` prefix is load-bearing: the id is a landing ref component and must pass
-    `gitrepo._LANDING_JOB_ID` (`^[A-Za-z0-9][A-Za-z0-9._-]*$`), while a test name's tail can start with `_`. The tail is
-    only for a human reading a tag; the digest of the full test id (module.class.method) is what keeps two names that end
-    alike apart.
-    """
-    digest = hashlib.sha256(test_id.encode()).hexdigest()[:8]
-    return f"t-{test_id.rsplit('.', 1)[-1][-24:]}-{digest}-{os.getpid()}-{n}"
 
 
 class FixtureLauncher(cw.CodexLauncher):
@@ -100,7 +87,7 @@ class JobFixture(cwtest.LaunchFixture):
 
     def next_id(self) -> str:
         self.ids += 1
-        return f"job{self.ids}"
+        return per_test_job_id(self.id(), self.ids)
 
     def prepare(self, managed_repo, layout, base):
         if not layout.worktree.exists():
@@ -155,7 +142,7 @@ class CleanRunTest(JobFixture):
         self.assertEqual(block["result_excerpt"], "all done")
         self.assertEqual(block["stream_diagnosis"]["harness"], "codex")
         self.assertEqual(record["worker_state"]["state"], worker.ENDED)
-        self.assertEqual(record["ownership_tag"], "job1")
+        self.assertEqual(record["ownership_tag"], self.job1)
         self.assertIn("pid", record["worker_process"])
         self.assertEqual(record["worker_streams"]["format"], "text")
         (result,) = self.launcher.results
@@ -181,7 +168,7 @@ class CleanRunTest(JobFixture):
         (options,) = self.launcher.calls
         self.assertEqual(set(options), EIGHT)
         self.assertEqual(options["operator_home"], self.operator)
-        self.assertEqual(options["cwd"], ws.WorkerLayout(self.runtime, "job1").worktree)
+        self.assertEqual(options["cwd"], ws.WorkerLayout(self.runtime, self.job1).worktree)
         self.assertEqual((options["model"], options["effort"]), (review.DEFAULT_MODEL, review.DEFAULT_EFFORT))
         self.assertEqual(options["timeout"], 30)
 
@@ -260,7 +247,7 @@ class OutcomeTest(JobFixture):
         record = self.run_step(timeout=2)
         self.assertEqual(record["status"], job.STATUS_FAILED)
         self.assertEqual((record["worker_outcome"], record["worker"]["subtype"]), (worker.INTERRUPTED, "timeout"))
-        self.assertEqual(self.tagged("job1"), [])
+        self.assertEqual(self.tagged(self.job1), [])
         self.assert_no_copy()
 
     def test_a_limit_record_with_no_derivable_window_is_a_failure_with_the_limit_subtype_and_no_usage_limit_fact(self) -> None:
@@ -277,7 +264,7 @@ class OutcomeTest(JobFixture):
                 mock.patch.object(job, "_postcondition_for_phase", return_value=None):
             clean = self.run_step()
             self.assertEqual(clean["status"], job.STATUS_FINISHED)  # the control: this run verifies
-            self.script(message="done", write_outside=[str(self.worktree.parent.parent / "job2" / "tree" / ".git"
+            self.script(message="done", write_outside=[str(self.worktree.parent.parent / self.job2 / "tree" / ".git"
                                                            / "hooks" / "pre-commit")])
             self.recorded = False  # a new script is a new build digest
             breached = self.run_step()
@@ -395,7 +382,7 @@ class UnexpectedPathsTest(JobFixture):
         record = self.only_record()
         self.assertEqual(record["status"], job.STATUS_LAUNCHED)
         self.assertEqual(record["worker_process"]["pid"], os.getpid())
-        self.assertEqual(record["ownership_tag"], "job1")
+        self.assertEqual(record["ownership_tag"], self.job1)
 
     def test_any_other_exception_after_the_spawn_ends_the_record_failed_naming_it(self) -> None:
         def behaviour(options):

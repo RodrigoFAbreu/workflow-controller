@@ -30,7 +30,7 @@ from typing import Any
 
 from controller import (
     claude_build, codex_build, codex_verify, evidence, functional_review, handoff, host_programs, identity, job, lock, managed_repo, milestone_branch, model_discovery, notify,
-    observe, programs, protocol, protocol_decision, review, review_mode, review_rounds, route_select, routing, runtime, settings, target_state,
+    observe, protocol, protocol_decision, review, review_mode, review_rounds, route_select, routing, runtime, settings, target_state,
     telemetry, usage, usage_probe, worker,
 )
 from controller.decision import Decision, decide_no_work_item, phase_to_wire
@@ -3040,6 +3040,14 @@ def _dispatch(args: argparse.Namespace, argv: list[str]) -> int:
     return _DISPATCH[command](args, runtime_root, ident)
 
 
+def _set_target(repo: str | None) -> None:
+    """:func:`controller.host_programs.set_target`, before any program is started."""
+    try:
+        host_programs.set_target(repo)
+    except FileNotFoundError as exc:
+        raise managed_repo.working_folder_gone(repo) from exc
+
+
 def main(argv: list[str] | None = None) -> int:
     host_programs.keep_exit_codes()
     raw_argv = sys.argv[1:] if argv is None else argv
@@ -3057,11 +3065,11 @@ def main(argv: list[str] | None = None) -> int:
     _open_run = None
     notify.uninstall()  # an earlier invocation's notifier never serves this one
     _stop_follower(join=False)
-    host_programs.set_target(getattr(args, "repo", None))
     exit_code: int | None = None
     interrupted = False
     try:
         try:
+            _set_target(getattr(args, "repo", None))
             exit_code = _dispatch(args, raw_argv)
         except LifecycleWorkerActiveError as exc:
             # CP5: its own clause, *before* the blanket handler below, so a
@@ -3071,7 +3079,7 @@ def main(argv: list[str] | None = None) -> int:
             exit_code = EXIT_WORKER_ACTIVE
         except ControllerError as exc:
             print(f"error: {exc.message}", file=sys.stderr)
-            note = programs.unused_repository(getattr(args, "repo", None) or ".")
+            note = host_programs.unused_repository(getattr(args, "repo", None) or ".")
             if note is not None:
                 print(note, file=sys.stderr)
             exit_code = EXIT_FAIL_CLOSED

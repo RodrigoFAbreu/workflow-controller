@@ -246,6 +246,18 @@ class ValidationRefusalTest(_RefusalCase):
         self.assertRefuses(self.mutate(lambda d: d["trunk"].__setitem__("remote", "-o")),
                            "trunk.remote", "not a remote name")
 
+    def test_a_name_that_git_would_expand_is_no_branch_name(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixtures.git_init(Path(tmp))
+            fixtures.commit_all(Path(tmp), "seed", allow_empty=True)
+            for args in (["-b", "one"], ["-b", "two"]):
+                fixtures.run(["git", "checkout", "-q", *args], cwd=Path(tmp))
+            self.addCleanup(os.chdir, os.getcwd())
+            os.chdir(tmp)
+            self.assertRefuses(self.mutate(lambda d: d["trunk"].__setitem__("branch", "@{-1}")),
+                               "trunk.branch", "not a valid branch name")
+            os.chdir("/")
+
     # -- tag format -------------------------------------------------------
 
     def test_tag_format_must_be_invertible(self) -> None:
@@ -255,7 +267,7 @@ class ValidationRefusalTest(_RefusalCase):
                 self.assertRefuses(data, "release.tag_format", "not invertible")
 
     def test_tag_format_must_render_a_valid_tag(self) -> None:
-        for value in ("v {version}", "v{version}.lock", "v{version}/", "v{version}~"):
+        for value in ("v {version}", "v{version}.lock", "v{version}/", "v{version}~", "-{version}", "--{version}"):
             with self.subTest(value=value):
                 data = self.mutate(lambda d: d["release"].__setitem__("tag_format", value))
                 self.assertRefuses(data, "release.tag_format", "not a valid tag name")

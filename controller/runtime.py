@@ -35,6 +35,12 @@ _ENV_HOME = "WORKFLOW_CONTROLLER_HOME"
 _RUNTIME_KIND_SOURCE = "source"
 
 
+def plain_name(name: object) -> bool:
+    """Whether an id from a record or a command line may name a file or a folder: one path component and no way out
+    of the folder that it is looked for in."""
+    return isinstance(name, str) and name not in ("", ".", "..") and "/" not in name and "\0" not in name
+
+
 def signalable_group(pgid: object) -> bool:
     """Whether ``pgid`` may be handed to ``os.killpg`` with a signal. ``killpg(1, sig)`` is ``kill(-1, sig)``,
     which signals every process the user may signal: it ends the whole desktop session. Group 0 is the caller's

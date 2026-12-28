@@ -125,7 +125,7 @@ from pathlib import Path
 
 from controller import anchor as anchor_module
 from controller import host_programs, lock, runtime, worker_stream
-from controller.errors import UserOnlyCommandError, WorkerLaunchError
+from controller.errors import LifecycleWorkerUnverifiableError, UserOnlyCommandError, WorkerLaunchError
 
 #: The four outcomes :func:`launch` classifies a completed (or interrupted)
 #: worker run into, by ``controller.worker_stream.classify``'s ordered rows:
@@ -313,6 +313,10 @@ def _kill_drained_group(pgid: int) -> None:
         pass
 
 
+#: The ``pgid`` of a followed worker whose recorded group number says nothing.
+_NO_GROUP = -1
+
+
 def _group_members(worker_process: WorkerProcess) -> tuple[bool, list[int]]:
     """``(empty, members)`` for the worker's process group after its
     leader was reaped, through :func:`process_test`. Only ``not live``
@@ -320,7 +324,10 @@ def _group_members(worker_process: WorkerProcess) -> tuple[bool, list[int]]:
     drain waiting (a zombie member included), as
     :func:`assess_worker_liveness` never reads it as gone. ``members`` is
     the ``/proc`` member scan's list, and empty under the ``killpg`` form,
-    which has none."""
+    which has none. A followed worker without a group of its own
+    (:func:`recorded_group`) has none."""
+    if worker_process.pgid == _NO_GROUP:
+        return True, []
     answer = process_test(worker_process.pid, worker_process.pid, worker_process.start_ticks)
     return answer.answer == NOT_LIVE, list(answer.members)
 
@@ -1884,16 +1891,24 @@ def identity_alive(pid: object, start_ticks: object) -> bool | None:
     return start_ticks is None or stat.start_ticks == start_ticks
 
 
+def start_recorded(identity: Mapping) -> bool:
+    """Whether a recorded identity names a process: its number and its start time. A number alone may be anybody's
+    now, so nothing is ended by it."""
+    ticks = identity.get("start_ticks")
+    return isinstance(ticks, int) and not isinstance(ticks, bool)
+
+
 def end_recorded_process(identity: Mapping | None, *, settle_seconds: float = _DRAIN_KILL_SETTLE_SECONDS) -> bool:
     """Identity-checked ``SIGKILL`` of a recorded process this Controller
     did not spawn (a lost Controller's stdin anchor), then wait up to
     ``settle_seconds`` until it is gone (a zombie counts as gone: its
     descriptors, the lifecycle lock's included, are closed by then).
-    Returns whether it is gone."""
+    Without a recorded start time nothing is signalled. Returns whether it
+    is gone."""
     if not isinstance(identity, Mapping):
         return True
     pid, start_ticks = identity.get("pid"), identity.get("start_ticks")
-    if identity_alive(pid, start_ticks):
+    if start_recorded(identity) and identity_alive(pid, start_ticks):
         with contextlib.suppress(ProcessLookupError, PermissionError):
             os.kill(pid, signal.SIGKILL)
     deadline = time.monotonic() + settle_seconds
@@ -1902,6 +1917,63 @@ def end_recorded_process(identity: Mapping | None, *, settle_seconds: float = _D
             return False
         time.sleep(_DRAIN_KILL_POLL_SECONDS)
     return True
+
+
+def recorded_anchor_state(record: Mapping) -> str:
+    """What runs of ``record``'s stdin anchor: :data:`LIVE`, :data:`NOT_LIVE` or, when that cannot be decided,
+    :data:`POSSIBLY_LIVE`. The anchor is judged as the worker is (:func:`assess_worker_liveness`); one recorded
+    without a context is read in the worker's. A record without an anchor has none that runs."""
+    anchor, process = record.get("worker_anchor"), record.get("worker_process")
+    if anchor is None:
+        return NOT_LIVE
+    if not isinstance(anchor, Mapping):
+        return POSSIBLY_LIVE
+    if not any(anchor.get(field) for field in CONTEXT_FIELDS) and isinstance(process, Mapping):
+        anchor = {**anchor, **{field: process.get(field) for field in CONTEXT_FIELDS}}
+    assessment = assess_worker_liveness(anchor)
+    if assessment.process is not None and assessment.process.basis == "leader_gone":
+        return NOT_LIVE  # the anchor is one process
+    if assessment.verdict == UNVERIFIABLE:
+        return POSSIBLY_LIVE
+    # A zombie has closed its descriptors, the lifecycle lock's included.
+    return LIVE if assessment.process is not None and assessment.process.basis == "leader_running" else NOT_LIVE
+
+
+def recorded_group(worker_process: object, assessment: LivenessAssessment | None = None) -> int | None:
+    """The process group of a recorded worker, or ``None`` when its number says nothing: it counts only while the
+    recorded leader, running or a zombie, still has its number, start time and boot, and leads that group. A worker
+    leads its own group, whatever number the record has for it."""
+    if not isinstance(worker_process, Mapping):
+        return None
+    assessment = assessment or assess_worker_liveness(worker_process)
+    if assessment.verdict != ACTIVE:
+        return None
+    try:
+        group = os.getpgid(worker_process["pid"])
+    except OSError:
+        return None
+    return group if group == worker_process["pid"] else None
+
+
+class SignalledProcesses:
+    """What a command ended while it was surely the job's. It stays the job's until it is seen gone: a process that
+    exits has an empty environment, so its mark is gone before it is. A group that is not empty keeps its number,
+    since Linux gives no new process a number that names a group."""
+
+    def __init__(self) -> None:
+        self.group: int | None = None
+        self.entries: set[tuple[int, object]] = set()
+
+    def running(self) -> list[int]:
+        """Those that still run. The number of a group that is seen empty is forgotten."""
+        members: tuple[int, ...] = ()
+        if self.group is not None:
+            answer = _proc_form(self.group, self.group, None)
+            if answer is not None:
+                members = answer.members
+                self.group = self.group if members else None
+        self.entries = {entry for entry in self.entries if identity_alive(*entry) is not False}
+        return sorted({*members, *(pid for pid, _ in self.entries)})
 
 
 class _FollowedProcess:
@@ -1937,11 +2009,23 @@ class _FollowedProcess:
         return None
 
     def send_signal(self, sig: int) -> None:
-        if identity_alive(self.pid, self.start_ticks):
+        if start_recorded({"start_ticks": self.start_ticks}) and identity_alive(self.pid, self.start_ticks):
             os.kill(self.pid, sig)
 
     def kill(self) -> None:
         self.send_signal(signal.SIGKILL)
+
+
+class _FollowedAnchor(_FollowedProcess):
+    """The recorded anchor. One without a start time gets no signal: the follow ends with a refusal."""
+
+    def send_signal(self, sig: int) -> None:
+        if not start_recorded({"start_ticks": self.start_ticks}) and identity_alive(self.pid, self.start_ticks):
+            raise LifecycleWorkerUnverifiableError(
+                f"the stdin anchor (pid {self.pid}) was recorded without its start time: the process with that number "
+                f"may be another program's and got no signal. It ends itself "
+                f"{int(anchor_module.ANCHOR_ORPHAN_SECONDS)} s after the last process of the job; then run this again")
+        super().send_signal(sig)
 
 
 #: What :meth:`_FollowedProcess.poll` answers for a followed process that is
@@ -1964,8 +2048,9 @@ def replay_stream(data: bytes, settled_wakeups: Iterable[str] = ()) -> worker_st
     return stream
 
 
-def _recorded_worker_process(identity: Mapping | None) -> "WorkerProcess":
-    identity = identity if isinstance(identity, Mapping) else {}
+def _recorded_worker_process(identity: Mapping | None, *, group: int | None) -> "WorkerProcess":
+    """The recorded worker, followed in ``group`` (:func:`recorded_group`)."""
+    identity = {**(identity if isinstance(identity, Mapping) else {}), "pgid": group or _NO_GROUP}
     fields = {field.name: identity.get(field.name) for field in dataclasses.fields(WorkerProcess)}
     if not isinstance(fields["pid"], int) or isinstance(fields["pid"], bool):
         fields["pid"] = -1
@@ -1997,27 +2082,66 @@ def _recorded_ownership(*, tag: str | None, worker_process: "WorkerProcess", anc
     return ownership
 
 
+def _split_recorded_entries(entries: Iterable, assessment: LivenessAssessment | None) -> tuple[list[dict], list[int]]:
+    """A record's ``owned_processes``: ``(those that name a process here, the pids that cannot be decided)``. An
+    entry names a process by its number and its start time, in the boot and pid namespace of the worker: a start
+    time counts from the start of the computer. Without one of these it may be another program's, and is undecided
+    while a process has the number."""
+    named, undecided = [], []
+    here = None if assessment is None else assessment.same_context
+    if here is False:
+        return [], []
+    for entry in entries:
+        if not isinstance(entry, Mapping):
+            continue
+        if here and start_recorded(entry):
+            named.append(dict(entry))
+        elif identity_alive(entry.get("pid"), entry["start_ticks"] if start_recorded(entry) else None):
+            undecided.append(entry["pid"])
+    return named, undecided
+
+
 def scan_recorded_owned_processes(*, ownership_tag: str | None, worker_process: Mapping | None,
                                   anchor: Mapping | None, owned_processes: Iterable[Mapping] = ()
                                   ) -> tuple[list[dict], bool]:
+    """:func:`scan_recorded_processes` as ``(live owned entries, verifiable)``: a recorded number that cannot be
+    decided makes it unverifiable."""
+    entries, verifiable, undecided = scan_recorded_processes(
+        ownership_tag=ownership_tag, worker_process=worker_process, anchor=anchor, owned_processes=owned_processes)
+    return entries, verifiable and not undecided
+
+
+def scan_recorded_processes(*, ownership_tag: str | None, worker_process: Mapping | None, anchor: Mapping | None,
+                            owned_processes: Iterable[Mapping] = ()) -> tuple[list[dict], bool, list[int]]:
     """One ownership scan for a job record, by a Controller that is not
     supervising it (``resume``'s and ``--abandon``'s ownership hold, and
     ``pending_reconciliation_jobs``' report; plan E): ``(live owned
-    entries, verifiable)``. The owned set is C step 3's without adoption:
-    the worker's recorded process group (its leader excluded), the job's
-    tag, and every recorded entry whose ``(pid, start_ticks)`` still
-    matches; recognised daemons and the anchor are never owned. ``verifiable``
-    is ``False`` when ``/proc`` could not be listed, does not number this pid
-    namespace, or a same-uid ``stat`` could not be read -- never "none alive" (I7)."""
+    entries, verifiable, undecided)``. The owned set is C step 3's without
+    adoption: the worker's process group while its recorded leader is
+    matched (:func:`recorded_group`; the leader excluded), the job's tag,
+    and every recorded entry whose ``(pid, start_ticks)`` still matches in
+    the worker's boot; recognised daemons and the anchor are never owned.
+    ``verifiable`` is ``False`` when ``/proc`` could not be listed, does not
+    number this pid namespace, or a same-uid ``stat`` could not be read --
+    never "none alive" (I7). ``undecided`` are the pids of recorded entries
+    that may name another program's process."""
     if not _proc_numbers_own_namespace(_proc_root()):
-        return [], False  # its numbers name other processes here
-    anchor_pid = anchor.get("pid") if isinstance(anchor, Mapping) else None
+        return [], False, []  # its numbers name other processes here
+    assessment = assess_worker_liveness(worker_process) if isinstance(worker_process, Mapping) else None
+    is_led = assessment is not None and assessment.verdict == ACTIVE
+    process = _recorded_worker_process(worker_process if is_led else None,
+                                       group=recorded_group(worker_process, assessment) if is_led else None)
+    has_anchor = recorded_anchor_state({"worker_anchor": anchor, "worker_process": worker_process}) != NOT_LIVE
+    anchor_pid = anchor.get("pid") if has_anchor and isinstance(anchor, Mapping) else None
+    named, undecided = _split_recorded_entries(owned_processes, assessment)
     ownership = _recorded_ownership(
-        tag=ownership_tag, worker_process=_recorded_worker_process(worker_process),
-        anchor_pid=anchor_pid if isinstance(anchor_pid, int) else None, owned_processes=owned_processes,
+        tag=ownership_tag, worker_process=process,
+        anchor_pid=anchor_pid if isinstance(anchor_pid, int) else None, owned_processes=named,
     )
     ownership.scan()
-    return ownership.entries(), ownership.verifiable
+    entries = ownership.entries()
+    found = {entry["pid"] for entry in entries}
+    return entries, ownership.verifiable, [pid for pid in undecided if pid not in found]
 
 
 class _ReattachedSupervision(_Supervision):
@@ -2081,8 +2205,8 @@ def reattach(
     already recorded (a supervisor ended the session), follow the worker to
     its exit, re-sending the release in case the lost Controller died
     before sending it. Once it is gone, drain the owned processes (the
-    recorded group, the tag, and the recorded ``owned_processes``; this
-    Controller adopted nothing) for at most ``drain_detach_seconds``
+    group, when the recorded leader was matched, the tag, and the recorded
+    ``owned_processes``; this Controller adopted nothing) for at most ``drain_detach_seconds``
     (``None``: :data:`DRAIN_DETACH_SECONDS`),
     returning :class:`DrainDetached` and ending nothing if any outlives the
     bound. Otherwise end the recorded anchor (identity-checked) and, with
@@ -2091,16 +2215,23 @@ def reattach(
     plan E's "no re-attach"), return ``None``.
 
     ``on_state_change`` is :func:`launch`'s; if it raises, nothing is ended
-    and the exception propagates."""
-    worker = _recorded_worker_process(worker_process)
-    anchor_proc = _FollowedProcess(anchor)
+    and the exception propagates. An anchor that must be signalled and was
+    recorded without its start time raises
+    :class:`~controller.errors.LifecycleWorkerUnverifiableError`."""
+    assessment = assess_worker_liveness(worker_process)
+    worker = _recorded_worker_process(worker_process, group=recorded_group(worker_process, assessment))
+    owned_processes, _undecided = _split_recorded_entries(owned_processes, assessment)
+    # A number of another boot, or one that is used again, is followed as gone.
+    has_anchor = recorded_anchor_state({"worker_anchor": anchor, "worker_process": worker_process}) != NOT_LIVE
+    anchor_proc = _FollowedAnchor(anchor if has_anchor else None)
     ownership = _recorded_ownership(
         tag=ownership_tag, worker_process=worker, anchor_pid=anchor_proc.pid if anchor_proc.pid > 0 else None,
         owned_processes=owned_processes, seen_count=owned_processes_seen_count,
     )
     with open(stdout_path, "rb") as reader:
         supervision = _ReattachedSupervision(
-            classify=classify, proc=_FollowedProcess(worker_process), anchor=anchor_proc, worker_process=worker,
+            classify=classify, proc=_FollowedProcess(worker_process if assessment.verdict == ACTIVE else None),
+            anchor=anchor_proc, worker_process=worker,
             reader=reader, stdout_path=stdout_path, stderr_path=stderr_path, timeout=None,
             on_state_change=on_state_change, on_group_drain=None, ownership=ownership,
             drain_detach_seconds=drain_detach_seconds,
@@ -2236,13 +2367,14 @@ def _parse_stat(text: str) -> _ProcStat:
 def _read_stat(path: Path) -> _ProcStat | None:
     """``None`` when the entry vanished (the process exited); ``_NoAnswer``
     for any other read failure or an unparseable line -- never silently
-    skipped (round 1's O1 of the manual external plan review)."""
+    skipped (round 1's O1 of the manual external plan review). The process
+    name in the line may be any bytes."""
     try:
-        with open(path) as fh:
-            text = fh.read()
+        with open(path, "rb") as fh:
+            text = fh.read().decode("utf-8", errors="replace")
     except (FileNotFoundError, ProcessLookupError):
         return None
-    except (OSError, UnicodeDecodeError) as exc:
+    except OSError as exc:
         raise _NoAnswer(f"{path} could not be read: {exc}") from exc
     return _parse_stat(text)
 
@@ -2298,9 +2430,11 @@ _NOT_RUNNING_STATES = frozenset({"Z", "X", "x"})
 class ProcessAnswer:
     """The process test's answer, and which case produced it: ``basis`` is
     one of ``leader_running`` (the recorded leader, matched by its
-    ``start_ticks``), ``member_scan`` (running members of the recorded
-    group, listed in ``members``, with no matched leader), ``leader_pid_
-    reused``, ``no_running_member``, ``killpg_no_such_group`` or
+    ``start_ticks``), ``member_scan`` (running members of the group, listed
+    in ``members``, with no leader that runs), ``leader_gone`` (a recorded
+    leader has ended, and ``members`` run in a group with its number),
+    ``leader_start_unknown`` (a process has the number of a leader that was
+    recorded without its start time), ``leader_pid_reused``, ``no_running_member``, ``killpg_no_such_group`` or
     ``killpg_possibly_live``."""
 
     answer: str
@@ -2403,6 +2537,26 @@ def process_test(pid: int, pgid: int, start_ticks: int | None) -> ProcessAnswer:
     return _killpg_form(pgid)
 
 
+def _recorded_test(pid: int, pgid: int, start_ticks: int | None) -> ProcessAnswer:
+    """:func:`process_test` for a process that another Controller recorded. The group's members are the job's while the
+    recorded leader is there with its start time, running or a zombie. While another process has the leader's number,
+    the group is over: Linux gives no new process a number that still names a group. Without either, the members may
+    be the job's or another program's."""
+    root = _proc_root()
+    leader = None
+    if _proc_numbers_own_namespace(root):
+        try:
+            leader = _read_stat(root / str(pid) / "stat")
+            if leader is not None and start_ticks is None and _is_running(root, pid, leader):
+                return ProcessAnswer(POSSIBLY_LIVE, "leader_start_unknown")
+        except _NoAnswer:
+            return _killpg_form(pgid)
+    answer = process_test(pid, pgid, start_ticks)
+    if answer.basis == "member_scan" and (leader is None or leader.start_ticks != start_ticks):
+        return ProcessAnswer(POSSIBLY_LIVE, "leader_gone", answer.members)
+    return answer
+
+
 @dataclasses.dataclass(frozen=True)
 class LivenessAssessment:
     """:func:`assess_worker_liveness`'s full answer: the ``verdict``, the
@@ -2430,6 +2584,14 @@ class LivenessAssessment:
             "current": dict(self.current),
         }
 
+    @property
+    def same_context(self) -> bool | None:
+        """Whether the recorded numbers are of this boot and pid namespace; ``None`` when that is not known."""
+        if self.row == "other_boot_same_host":
+            return False
+        ours = all(_equal(self.recorded.get(field), self.current.get(field)) for field in ("boot_id", "pid_namespace"))
+        return True if ours else None
+
 
 def _equal(a: object, b: object) -> bool:
     """Both read and the same; a ``None`` on either side is never equal."""
@@ -2438,6 +2600,13 @@ def _equal(a: object, b: object) -> bool:
 
 def _valid_number(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value > 1
+
+
+def _leader_gone(members: Iterable[int]) -> str:
+    """Why running members of a group whose recorded leader has ended are not judged."""
+    return (f"the recorded leader has ended, and running process(es) {', '.join(str(pid) for pid in members)} have the "
+            f"number of its process group without a readable mark of the job, so they may be the job's or another "
+            f"program's")
 
 
 def assess_worker_liveness(worker_process: Mapping) -> LivenessAssessment:
@@ -2460,8 +2629,11 @@ def assess_worker_liveness(worker_process: Mapping) -> LivenessAssessment:
        O4 of the manual external plan review) or any other combination is
        ``unverifiable``.
 
-    A ``worker_process`` whose ``pid``/``pgid`` are not usable numbers is
-    ``unverifiable`` (row ``malformed``) -- never guessed ``inactive``."""
+    The process test is :func:`_recorded_test`: the recorded leader decides,
+    by its number and its start time, and its group counts only while it is
+    there. A ``worker_process`` whose ``pid`` or ``start_ticks`` is no usable
+    number is ``unverifiable`` (row ``malformed``) -- never guessed
+    ``inactive``."""
     recorded_context = {field: worker_process.get(field) for field in CONTEXT_FIELDS}
     recorded = {
         "pid": worker_process.get("pid"), "pgid": worker_process.get("pgid"),
@@ -2474,13 +2646,14 @@ def assess_worker_liveness(worker_process: Mapping) -> LivenessAssessment:
                                   recorded=recorded, current=current)
 
     pid, pgid, start_ticks = recorded["pid"], recorded["pgid"], recorded["start_ticks"]
-    if not _valid_number(pid) or not _valid_number(pgid) or not (
+    if not _valid_number(pid) or not (
         start_ticks is None or (isinstance(start_ticks, int) and not isinstance(start_ticks, bool))
     ):
         return verdict(UNVERIFIABLE, "malformed",
                        f"the recorded worker_process carries no usable pid/pgid/start_ticks "
                        f"(pid={pid!r}, pgid={pgid!r}, start_ticks={start_ticks!r})")
 
+    group = pid  # a worker leads its own group, whatever number the record has for it
     same_host = (_equal(recorded["hostname"], current["hostname"])
                  and _equal(recorded["machine_id"], current["machine_id"]))
     recorded_boot, current_boot = recorded["boot_id"], current["boot_id"]
@@ -2492,7 +2665,12 @@ def assess_worker_liveness(worker_process: Mapping) -> LivenessAssessment:
                                "same boot, but the recorded pid namespace differs from this one or "
                                "could not be read on one side -- the recorded numbers may belong to "
                                "another container")
-            process = process_test(pid, pgid, start_ticks)
+            process = _recorded_test(pid, group, start_ticks)
+            if process.basis == "leader_gone":
+                return verdict(UNVERIFIABLE, "same_boot", _leader_gone(process.members), process)
+            if process.basis == "leader_start_unknown":
+                return verdict(UNVERIFIABLE, "same_boot", "a process has the recorded number, and the record has no "
+                               "start time for it, so it may be another program's", process)
             if process.answer == LIVE:
                 return verdict(ACTIVE, "same_boot", "a running member of the recorded process group "
                                "is observed in this boot and pid namespace", process)
@@ -2520,12 +2698,34 @@ def assess_worker_liveness(worker_process: Mapping) -> LivenessAssessment:
         return verdict(UNVERIFIABLE, "no_boot_identity",
                        "no boot identity, and the recorded pid namespace differs from this one or "
                        "could not be read on one side")
-    process = process_test(pid, pgid, start_ticks)
+    process = _recorded_test(pid, group, start_ticks)
     if process.answer == NOT_LIVE:
         return verdict(INACTIVE, "no_boot_identity", "no running member of the recorded process "
                        "group exists now, whichever boot recorded it", process)
+    if process.basis == "leader_gone":
+        return verdict(UNVERIFIABLE, "no_boot_identity", _leader_gone(process.members), process)
     return verdict(UNVERIFIABLE, "no_boot_identity", "without a boot identity, a live member of the "
                    "recorded group may be a later boot's reuse of the same number", process)
+
+
+def rest_of_group(assessment: LivenessAssessment, *, owned: Iterable[int], tags: Iterable[str]) -> LivenessAssessment:
+    """``assessment`` of a worker whose recorded leader has ended, without the members of its group that are surely the
+    job's: those of ``owned``, and those that carry one of ``tags`` (a recognised daemon is one of these). It is
+    ``inactive`` when nothing else runs in the group."""
+    process = assessment.process
+    if process is None or process.basis != "leader_gone":
+        return assessment
+    root, owned, tags = _proc_root(), set(owned), tuple(tags)
+    rest = tuple(pid for pid in process.members
+                 if pid not in owned and not any(_carries_tag(root, pid, tag) for tag in tags))
+    if rest:
+        verdict, reason, answer = assessment.verdict, _leader_gone(rest), POSSIBLY_LIVE
+    else:
+        verdict, answer = INACTIVE, NOT_LIVE
+        reason = "the recorded leader has ended, and nothing runs in its process group but the job's marked processes"
+    return LivenessAssessment(verdict=verdict, row=assessment.row, reason=reason,
+                              process=ProcessAnswer(answer, "leader_gone", rest),
+                              recorded=assessment.recorded, current=assessment.current)
 
 
 def classify_worker_liveness(worker_process: Mapping) -> str:

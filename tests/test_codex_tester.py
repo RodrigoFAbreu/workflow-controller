@@ -92,7 +92,8 @@ class OutcomeTest(TesterFixture):
         for entry in Path("/proc").iterdir():
             if entry.name.isdigit():
                 try:
-                    if f"{review.OWNERSHIP_VAR}={tag}".encode() in (entry / "environ").read_bytes().split(b"\0"):
+                    if any(item.startswith(f"{review.OWNERSHIP_VAR}={tag}".encode())
+                           for item in (entry / "environ").read_bytes().split(b"\0")):
                         found.append(int(entry.name))
                 except OSError:
                     continue
@@ -107,7 +108,7 @@ class OutcomeTest(TesterFixture):
         for name, spec in {"absent": {"verdict": "none"}, "empty": {"message": ""}, "blank": {"message": " \n\t "}}.items():
             with self.subTest(name=name):
                 self.script(**spec)
-                outcome = self.run_tester(self.bridge_for(job_id=f"job-{name}"))
+                outcome = self.run_tester(self.bridge_for(job_id=f"{self.job1}-{name}"))
                 self.assertEqual(outcome["outcome"], ct.FAILED)
                 self.assertIn("no final message", outcome["detail"])
 
@@ -205,7 +206,7 @@ class SettleTest(TesterFixture):
         self.assertEqual(outcome["credentials"], "copied")
         self.assertIn("rotated-", (self.operator / "auth.json").read_text())
         self.script(message="m")
-        self.assertEqual(self.run_tester(self.bridge_for(job_id="job2"))["credentials"], "unchanged")
+        self.assertEqual(self.run_tester(self.bridge_for(job_id=self.job2))["credentials"], "unchanged")
 
     def test_an_operator_file_changed_meanwhile_is_reported_and_not_written(self) -> None:
         self.script(message="m", refresh_auth=True)
@@ -219,12 +220,12 @@ class SettleTest(TesterFixture):
         bridge = self.bridge_for()
         self.run_tester(bridge)
         self.assertFalse(self.copy(bridge).exists())
-        refused = self.bridge_for(job_id="job2")
+        refused = self.bridge_for(job_id=self.job2)
         with self.assertRaises(ReviewLaunchRefusedError):
             self.run_tester(refused, run=lambda c, **kw: result(b"zz   enabled   stdio\n"))
         self.assertFalse(self.copy(refused).exists())
         self.script(verdict="hang")
-        hung = self.bridge_for(job_id="job3")
+        hung = self.bridge_for(job_id=f"{self.job1}-3")
         self.assertEqual(self.run_tester(hung, timeout=2)["outcome"], ct.TIMEOUT)
         self.assertFalse(self.copy(hung).exists())
 
@@ -233,7 +234,7 @@ class SettleTest(TesterFixture):
         with mock.patch.object(review, "copy_back_credentials", side_effect=OSError("copy-back")):
             with self.assertRaisesRegex(OSError, "copy-back"):
                 self.run_tester(self.bridge_for())
-            refused = self.bridge_for(job_id="job2")
+            refused = self.bridge_for(job_id=self.job2)
             with self.assertRaises(ReviewLaunchRefusedError):  # the refusal wins; the copy is still removed
                 self.run_tester(refused, run=lambda c, **kw: result(b"zz   enabled   stdio\n"))
             self.assertFalse(self.copy(refused).exists())

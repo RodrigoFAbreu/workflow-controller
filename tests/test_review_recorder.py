@@ -29,7 +29,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from controller import protocol, review_recorder, workflow_contract  # noqa: E402
-from controller.errors import ControllerError, WorkflowQueryError  # noqa: E402
+from controller.errors import ControllerError, WorkflowProtocolFailedError, WorkflowQueryError  # noqa: E402
 from tests import fixtures  # noqa: E402
 
 WID = "wi-1"
@@ -200,7 +200,8 @@ class RecorderCase(unittest.TestCase):
         return path
 
     def record(self, text: str, values: dict, **kwargs) -> review_recorder.RecorderResult:
-        kwargs.setdefault("state_identity", self.identity())
+        if "state_identity" not in kwargs:
+            kwargs["state_identity"] = self.identity()
         kwargs.setdefault("digests", values["digests"])
         return review_recorder.record(self.root, self.STAGE, WID, self.verdict_file(text), **kwargs)
 
@@ -376,6 +377,7 @@ class PlanStageTest(RecorderCase):
         self.assertIn("verdict_text: str | None = None", source)
         script.write_text(source.replace("def record_local_plan_review(", "def record_local_plan_review_renamed(", 1)
                           + "\n")
+        fixtures.record_scripts(self.root)
         result = self.check()
         self.assertEqual((result.ok, result.cause, result.workflow_class),
                          (False, "recorder_interface_changed", None))
@@ -388,12 +390,22 @@ class PlanStageTest(RecorderCase):
         self.assertIn(old, source[source.index("def record_local_plan_review("):])
         head = source.index("def record_local_plan_review(")
         script.write_text(source[:head] + source[head:].replace(old, "    verdict_body: str | None = None,\n", 1))
+        fixtures.record_scripts(self.root)
         result = self.check()
         self.assertEqual((result.ok, result.cause, result.workflow_class),
                          (False, "recorder_interface_changed", None))
         self.assertIn("workflow_state.record_local_plan_review", result.message)
         self.assertIn("verdict_body", result.message)
         self.assertIn("verdict_text", result.message)
+
+    def test_a_script_that_differs_from_the_record_does_not_run(self) -> None:
+        marker = self.root.parent / "ran"
+        with (self.root / "scripts" / "workflow_state.py").open("a", encoding="utf-8") as handle:
+            handle.write(f"\nopen({str(marker)!r}, 'w').close()\n")
+        with self.assertRaises(WorkflowProtocolFailedError) as raised:
+            self.check()
+        self.assertEqual(raised.exception.evidence["reason"], "protocol_script_modified")
+        self.assertFalse(marker.exists())
 
     def test_a_moved_state_is_state_identity_changed_and_nothing_is_written(self) -> None:
         values = self.check().values

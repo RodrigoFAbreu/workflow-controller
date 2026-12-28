@@ -354,6 +354,7 @@ The evidence's `reason` names the step that failed:
 | `query_script_modified` | the target's `scripts/workflow_state.py` or `scripts/workflow_fingerprint.py` is missing, unreadable, or not the admitted release's bytes (the evidence has the path and both digests). Nothing was executed | run Workflow Manager's `verify`; restore the file, then run again |
 | `query_private_copy_failed` | the Controller could not create, write or remove its private copy in the temporary directory (for example a full disk) | free space in `$TMPDIR`, then run again |
 | `query_git_not_isolated` | the query's Git would run a program the target or the operator configures, and the Controller cannot switch it off without perhaps changing Workflow's answer, or cannot switch it off at all. The evidence's `facility` says which: `hook` (an executable `post-index-change` hook, with its `path`: `git diff` fires it when it refreshes the index), a `hook.<name>.event` key (a configured hook for that event, from any configuration file, with its `scope`), `fsmonitor` (a `core.fsmonitor` program, or `GIT_TEST_FSMONITOR`, with the `program`; with Git before 2.36, which runs a boolean value as a program, any non-empty `core.fsmonitor`, with `git_release` too), `filter` (a filter program Git would have run on a path the query hashes, with the drivers in `filters`: the query ran, Git started the Controller's probe instead, and the answer is discarded), a `hook.<name>.command` key (a configured hook in the target's own `.git/config`, `config.worktree` or a file they include), `submodule` (a populated submodule, with its `path`), a Git setting (Git ignored the Controller's override: Git before 2.31, or a later `GIT_CONFIG_PARAMETERS` in the environment), `GIT_CONFIG_COUNT` (not a count), `index` (the target's index is not a regular file) or `git` (a Git command failed; `git_argv` and `detail` say which). No program the facility names was run. Two hook refusals are stricter than Git: a `hook.<name>.event` whose hook `hook.<name>.enabled = false` turns off, and, with `core.hooksPath` set empty (Git then runs no hook), an executable `post-index-change` at the worktree's root | for `hook`, remove the hook or its executable bit; for a hook key, remove the hook or its `post-index-change` event; for `fsmonitor`, unset `core.fsmonitor` or set it to `true` (Git's own daemon, which needs Git 2.36 or later; with an older Git, unset it or set it empty), or unset `GIT_TEST_FSMONITOR`. For `filter`, remove the `filter=` attribute from the plan-stage files, which the status query hashes. `git diff` also re-hashes any tracked file whose index entry is stale: refresh the index in the target (`git update-index --refresh`, which runs the filter there, under your control) for a file whose content is unchanged, and stage, commit or restore an edited one. For `submodule`, deinitialize it in the target (`git submodule deinit <path>`, which empties its directory). Otherwise run the Controller with Git 2.31 or later and without a conflicting `GIT_CONFIG_PARAMETERS`. Then run again |
+| `query_root_unusable` | the review bundle has to be regenerated and the repository's path holds a colon, which separates the folders of `PYTHONPATH`. Nothing was executed | move the repository to a path without a colon, then run again |
 | `query_launch_failed`, `query_timeout` | the interpreter could not start, or the query did not finish in time (the `timeouts.workflow_query_seconds` setting, 120 s by default) | run again; if it persists, run the query by hand (below) |
 | `query_failed` | Workflow's query exited non-zero without an answer, usually with a traceback: for example an undecidable state file, an unknown or `null` `feedback_layout`, or a deleted plan document | the evidence's `stderr` tail has Workflow's own error; fix what it names, or run Workflow's own command yourself |
 | `query_output_invalid` | the answer did not have the documented shape | a contract change the Controller does not act on: report it |
@@ -379,12 +380,13 @@ by a rule of the Controller's own:
   evidence.
 
 The evidence's `reason` names the step: `protocol_script_modified` (a
-managed script is missing or not a regular file, or the native executable
-`scripts/workflow` differs from the installation record; nothing ran: the
-installation was changed after it was recorded, so reinstall or update the
-release with Workflow Manager),
+managed script is missing or not a regular file, or
+differs from the installation record; nothing ran. A file that was edited has
+to be restored. When the file is the release's own, the record is wrong:
+`workflow-manager --release-version VERSION update TARGET` with the installed
+release writes it again, and refuses when a file was edited),
 `protocol_executable_record_invalid` (the record has no valid `sha256` for
-`scripts/workflow`: reinstall the release),
+a managed script: reinstall the release),
 `protocol_private_copy_failed`,
 `protocol_private_dir_noexec` (the temporary directory is on a `noexec`
 mount, so the executable's private copy cannot run: set `TMPDIR` to a

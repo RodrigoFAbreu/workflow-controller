@@ -186,6 +186,9 @@ sys.exit(0 if forge.index_stays(sys.argv[1]) else 1)' "$REPO_ROOT"; then
   unset GIT_INDEX_FILE
 fi
 cd "$REPO_ROOT"
+# Each Python program below that imports a module of the Workflow gets PYTHONPATH with
+# the scripts folder alone, so it finds the module also under PYTHONSAFEPATH, and takes
+# none from a PYTHONPATH of the caller. An empty entry would mean the working directory.
 
 if ! BASE_SHA=$(git rev-parse --verify "${BASE_SHA}^{commit}" 2>/dev/null); then
   echo "error: base-sha '$REQUESTED_BASE_SHA' does not resolve to a commit" >&2
@@ -203,7 +206,7 @@ fi
 # reader.
 if [[ "$STAGE" == "plan" ]]; then
   PLAN_STAGE_BASE_CHECK=$(
-    PYTHONPATH="$REPO_ROOT/scripts${PYTHONPATH:+:$PYTHONPATH}" python3 - "$WORK_ITEM_ID" "$BASE_SHA" "$REPO_ROOT" <<'PYEOF'
+    PYTHONPATH="$REPO_ROOT/scripts" python3 - "$WORK_ITEM_ID" "$BASE_SHA" "$REPO_ROOT" <<'PYEOF'
 import sys; sys.path[:] = [entry for entry in sys.path if entry]  # no module of the working directory
 import json
 import sys
@@ -359,7 +362,7 @@ mkdir -p "$FILES_DIR"
 # --write-manifest time) can never independently disagree about which
 # bytes they describe (OPUS-R89-001 through OPUS-R92-003).
 if [[ "$STAGE" == "plan" ]]; then
-  python3 "$REPO_ROOT/scripts/workflow_fingerprint.py" "$BASE_SHA" \
+  PYTHONPATH="$REPO_ROOT/scripts" python3 "$REPO_ROOT/scripts/workflow_fingerprint.py" "$BASE_SHA" \
     --work-item-id "$WORK_ITEM_ID" --derive-plan-stage-document --staging-token "$STAGING_TOKEN"
 fi
 
@@ -375,7 +378,7 @@ fi
 # of the repository (an untracked file would change the next bundle_id). The
 # governing version is read inside the function, never named here.
 if [[ "$STAGE" == "plan" ]]; then
-  PYTHONPATH="$REPO_ROOT/scripts${PYTHONPATH:+:$PYTHONPATH}" python3 -B - "$REPO_ROOT" "$WORK_ITEM_ID" "$STAGING_PIN_DIR" <<'PYEOF'
+  PYTHONPATH="$REPO_ROOT/scripts" python3 -B - "$REPO_ROOT" "$WORK_ITEM_ID" "$STAGING_PIN_DIR" <<'PYEOF'
 import sys; sys.path[:] = [entry for entry in sys.path if entry]  # no module of the working directory
 import sys
 from pathlib import Path
@@ -482,7 +485,7 @@ if [[ ( "$STAGE" == "implementation" || "$STAGE" == "post-fix" ) && -n "$WORK_IT
   fi
 
   GUARD_CHECK=$(
-    python3 - "$REPO_ROOT" "$WORK_ITEM_ID" "$HEAD_SHA" "$PREV_HEAD" "$PREV_REVISION" "$BASE_SHA" <<'PYEOF'
+    PYTHONPATH="$REPO_ROOT/scripts" python3 - "$REPO_ROOT" "$WORK_ITEM_ID" "$HEAD_SHA" "$PREV_HEAD" "$PREV_REVISION" "$BASE_SHA" <<'PYEOF'
 import sys; sys.path[:] = [entry for entry in sys.path if entry]  # no module of the working directory
 import json
 import sys
@@ -597,7 +600,7 @@ fi
 # else stubbed empty -- so bundle_id covers exactly the bytes an in-place
 # generation would have hashed (INV-8), and nothing writes current/.
 if [[ "$STAGE" == "plan" ]]; then
-  PYTHONPATH="$REPO_ROOT/scripts${PYTHONPATH:+:$PYTHONPATH}" python3 - "$REPO_ROOT" "$WORK_ITEM_ID" "$BUNDLE_DIR" <<'PYEOF'
+  PYTHONPATH="$REPO_ROOT/scripts" python3 - "$REPO_ROOT" "$WORK_ITEM_ID" "$BUNDLE_DIR" <<'PYEOF'
 import sys; sys.path[:] = [entry for entry in sys.path if entry]  # no module of the working directory
 import sys
 from pathlib import Path
@@ -760,7 +763,7 @@ done < <(git diff --name-status -z "$BASE_SHA" -- .)
 # does not otherwise touch. A protected path absent from files/ (not part
 # of this round's diff) is left absent.
 if [[ "$STAGE" == "plan" ]]; then
-  PYTHONPATH="$REPO_ROOT/scripts${PYTHONPATH:+:$PYTHONPATH}" python3 - "$REPO_ROOT" "$WORK_ITEM_ID" "$BUNDLE_DIR" "$STAGING_PIN_DIR" <<'PYEOF'
+  PYTHONPATH="$REPO_ROOT/scripts" python3 - "$REPO_ROOT" "$WORK_ITEM_ID" "$BUNDLE_DIR" "$STAGING_PIN_DIR" <<'PYEOF'
 import sys; sys.path[:] = [entry for entry in sys.path if entry]  # no module of the working directory
 import sys
 from pathlib import Path
@@ -857,11 +860,11 @@ fi
 # exist under $BUNDLE_DIR -- see that block's own note for why.
 MANIFEST_WRITTEN=0
 if [[ "$STAGE" == "plan" ]]; then
-  python3 "$REPO_ROOT/scripts/workflow_fingerprint.py" "$BASE_SHA" \
+  PYTHONPATH="$REPO_ROOT/scripts" python3 "$REPO_ROOT/scripts/workflow_fingerprint.py" "$BASE_SHA" \
     --work-item-id "$WORK_ITEM_ID" --write-manifest --staging-token "$STAGING_TOKEN"
   MANIFEST_WRITTEN=1
 elif [[ ( "$STAGE" == "implementation" || "$STAGE" == "post-fix" ) && -n "$WORK_ITEM_ID" ]]; then
-  python3 "$REPO_ROOT/scripts/workflow_fingerprint.py" "$BASE_SHA" \
+  PYTHONPATH="$REPO_ROOT/scripts" python3 "$REPO_ROOT/scripts/workflow_fingerprint.py" "$BASE_SHA" \
     --work-item-id "$WORK_ITEM_ID" --stage implementation --write-manifest
   MANIFEST_WRITTEN=1
 fi
@@ -937,7 +940,7 @@ fi
 # have an open amendment is exactly what a reviewer needs to see.
 if [[ "$STAGE" == "plan" ]]; then
   AMENDMENT_DIFF_FILE="$ARCHIVE_ROOT/AMENDMENT_DIFF.patch"
-  PYTHONPATH="$REPO_ROOT/scripts${PYTHONPATH:+:$PYTHONPATH}" python3 - \
+  PYTHONPATH="$REPO_ROOT/scripts" python3 - \
       "$REPO_ROOT" "$WORK_ITEM_ID" "$AMENDMENT_DIFF_FILE" "$BUNDLE_DIR/MANIFEST.md" <<'PYEOF'
 import sys; sys.path[:] = [entry for entry in sys.path if entry]  # no module of the working directory
 import json
@@ -1009,7 +1012,7 @@ fi
 # the file alone. The writer never fails a generation: on any error it deletes
 # the file, prints one warning and returns.
 if [[ "$STAGE" == "plan" ]]; then
-  PYTHONPATH="$REPO_ROOT/scripts${PYTHONPATH:+:$PYTHONPATH}" python3 -B - \
+  PYTHONPATH="$REPO_ROOT/scripts" python3 -B - \
       "$REPO_ROOT" "$WORK_ITEM_ID" "$ARCHIVE_ROOT/CHANGES_SINCE_REVIEW.md" "$ROOT_DIR/current" \
       "$ROOT_DIR/.pin" "$STAGING_PIN_DIR" <<'PYEOF'
 import sys; sys.path[:] = [entry for entry in sys.path if entry]  # no module of the working directory
@@ -1026,7 +1029,7 @@ fingerprint.write_changes_since_review(
 )
 PYEOF
 elif [[ ( "$STAGE" == "implementation" || "$STAGE" == "post-fix" ) && -n "$WORK_ITEM_ID" && "$MANIFEST_WRITTEN" == 1 ]]; then
-  PYTHONPATH="$REPO_ROOT/scripts${PYTHONPATH:+:$PYTHONPATH}" python3 -B - \
+  PYTHONPATH="$REPO_ROOT/scripts" python3 -B - \
       "$REPO_ROOT" "$WORK_ITEM_ID" "$ROOT_DIR/CHANGES_SINCE_REVIEW.md" "$OUTGOING_DIR" "$BUNDLE_DIR/MANIFEST.md" <<'PYEOF'
 import sys; sys.path[:] = [entry for entry in sys.path if entry]  # no module of the working directory
 import re
@@ -1140,7 +1143,7 @@ if (( MANIFEST_WRITTEN )); then
     FINALIZE_ARGS+=(--staging-token "$STAGING_TOKEN")
   fi
   set +e
-  FINALIZE_CHECK=$(python3 "$REPO_ROOT/scripts/workflow_fingerprint.py" "${FINALIZE_ARGS[@]}")
+  FINALIZE_CHECK=$(PYTHONPATH="$REPO_ROOT/scripts" python3 "$REPO_ROOT/scripts/workflow_fingerprint.py" "${FINALIZE_ARGS[@]}")
   FINALIZE_EXIT=$?
   set -e
   FINALIZE_STATUS=$(printf '%s\n' "$FINALIZE_CHECK" | sed -n 's/^status: //p')

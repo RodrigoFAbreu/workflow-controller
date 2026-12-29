@@ -27,6 +27,7 @@ import os
 import shutil
 import stat
 import subprocess
+import sys
 import tarfile
 import tempfile
 import unittest
@@ -1437,13 +1438,13 @@ class TestPrepareAiReviewShAmendmentDiffWorkingTreeAnchor(unittest.TestCase):
         plan_path = repo.root / self.PLAN
         plan_path.write_text(plan_path.read_text() + f"{line}\n")
 
-    def _generate(self, repo, script_path, *, as_bytes=False, env=None):
+    def _generate(self, repo, script_path, *, as_bytes=False, env=None, cwd=None):
         """Writes the two author-written plan-stage preconditions for the
         current working tree, runs the real script, and returns the
         patch's text (its bytes with `as_bytes`), or `None` when the
         script wrote none. `env`, when given, replaces the script's own
         environment -- the preconditions above are always computed under
-        the caller's."""
+        the caller's. `cwd` is the folder it starts in, else the top one."""
         digest, _ = fingerprint.compute_review_content_id_plan_stage_for_work_item(
             repo.root, self.ITEM,
         )
@@ -1454,7 +1455,7 @@ class TestPrepareAiReviewShAmendmentDiffWorkingTreeAnchor(unittest.TestCase):
         (bundle_dir / "TEST_RESULTS.md").write_text(f"stage: plan (revision 1)\nhead: {current_head}\n")
         result = subprocess.run(
             ["bash", str(script_path), repo.base, "plan", self.ITEM],
-            cwd=repo.root, capture_output=True, text=True, env=env,
+            cwd=cwd or repo.root, capture_output=True, text=True, env=env,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         patch_path = repo.root / ".ai-review" / self.ITEM / "AMENDMENT_DIFF.patch"
@@ -3981,6 +3982,81 @@ class TestPrepareAiReviewShCopyContainment(unittest.TestCase):
             "warning: skipping changed path (its real path lies outside the repository): vendor/page.md",
         ])
         self.assertEqual(copied, {})
+
+
+class TestPrepareAiReviewShModuleSearch(unittest.TestCase):
+    """workflow-2.29.25: every Python program that `prepare-ai-review.sh`
+    starts and that imports a module of the Workflow gets `PYTHONPATH` with
+    the installed scripts folder and nothing else. The script starts in a
+    folder below the top one, in a repository whose path holds a space."""
+
+    #: Programs with a module of the Workflow: the plan stage of an open
+    #: amendment, and a post-fix round of a work item.
+    STARTS = {"plan": 9, "post-fix": 4}
+
+    def setUp(self):
+        self.top = Path(tempfile.mkdtemp(prefix="wf-module-search-")).resolve()
+        self.addCleanup(shutil.rmtree, self.top, ignore_errors=True)
+        spaced = self.top / "a folder"
+        spaced.mkdir()
+        temporary = mock.patch.object(tempfile, "tempdir", str(spaced))
+        temporary.start()
+        self.addCleanup(temporary.stop)
+        # A python3 that writes down the PYTHONPATH it gets. `-I` ignores it.
+        self.seen = self.top / "seen"
+        program = self.top / "programs" / "python3"
+        program.parent.mkdir()
+        program.write_text(
+            "#!/bin/sh\n"
+            f"[ \"$1\" = -I ] || printf '%s\\n' \"${{PYTHONPATH-unset}}\" >> '{self.seen}'\n"
+            f"exec '{sys.executable}' \"$@\"\n"
+        )
+        program.chmod(0o755)
+
+    def _run(self, stage, python_path):
+        """One successful generation of `stage`; returns the scripts folder."""
+        self.seen.unlink(missing_ok=True)
+        env = dict(os.environ, PATH=f"{self.top}/programs{os.pathsep}{os.environ['PATH']}",
+                   PYTHONSAFEPATH="1", PYTHONPATH=python_path)
+        env.pop("GIT_INDEX_FILE", None)
+        with h.ScratchRepo() as repo:
+            self.assertIn(" ", str(repo.root))
+            if stage == "plan":
+                fixture = TestPrepareAiReviewShAmendmentDiffWorkingTreeAnchor(
+                    "test_uncommitted_plan_edit_gives_a_non_empty_patch_containing_it")
+                script_path, _ = fixture._seed_open_amendment(repo)
+                fixture._amend_plan(repo)
+                patch = fixture._generate(repo, script_path, env=env, cwd=repo.root / "docs")
+                self.assertIn("+amended design line\n", patch)
+            else:
+                fixture = TestPrepareAiReviewShImplementationStageHeadGuard(
+                    "test_matching_reviewed_implementation_head_succeeds")
+                head = fixture._seed_and_implement(repo)
+                fixture._write_review_request(repo, "wi", repo.base, head)
+                fixture._write_state_entry(repo, "wi", base=repo.base, head=head, revision=1)
+                script_path = fixture._install_scripts(repo)
+                done = subprocess.run(["bash", str(script_path), repo.base, stage, "wi"],
+                                      cwd=repo.root / "docs", env=env, capture_output=True, text=True)
+                self.assertEqual(done.returncode, 0, done.stderr)
+            return str(repo.root.resolve() / "scripts")
+
+    def test_the_modules_are_found_without_the_folder_of_the_program(self):
+        for stage, starts in self.STARTS.items():
+            with self.subTest(stage):
+                scripts = self._run(stage, "")
+                self.assertEqual(self.seen.read_text().splitlines(), [scripts] * starts)
+
+    def test_no_module_comes_from_the_python_path_of_the_caller(self):
+        other, mark = self.top / "other", self.top / "mark"
+        other.mkdir()
+        for name in ("json", "workflow_fingerprint", "workflow_forge", "workflow_state"):
+            (other / f"{name}.py").write_text(f"open({str(mark)!r}, 'a').write({name!r})\nraise SystemExit(3)\n")
+        for stage, starts in self.STARTS.items():
+            for python_path in (str(other), f"{os.pathsep}{other}"):
+                with self.subTest(stage, python_path=python_path):
+                    scripts = self._run(stage, python_path)
+                    self.assertFalse(mark.exists())
+                    self.assertEqual(self.seen.read_text().splitlines(), [scripts] * starts)
 
 if __name__ == "__main__":
     unittest.main()
